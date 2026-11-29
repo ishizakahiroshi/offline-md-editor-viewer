@@ -13239,11 +13239,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       // Copy source file handle into targetParentHandle, auto-resolving name collisions.
       async function copyFileHandleToDirectory(sourceHandle, targetParentHandle, name) {
         const destName = await resolveUniqueWebName(targetParentHandle, name);
+        // Pass the File (Blob) through so the writable streams it instead of
+        // allocating the whole file; tree copies have no size limit.
         const sourceFile = await sourceHandle.getFile();
-        const sourceBytes = await sourceFile.arrayBuffer();
         const targetHandle = await targetParentHandle.getFileHandle(destName, { create: true });
         try {
-          await writeFileHandleBytes(targetHandle, sourceBytes);
+          await writeFileHandleBytes(targetHandle, sourceFile);
         } catch (err) {
           try {
             await targetParentHandle.removeEntry(destName);
@@ -13260,9 +13261,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         for await (const child of sourceHandle.values()) {
           if (child.kind === "file") {
             const childFile = await child.getFile();
-            const childBytes = await childFile.arrayBuffer();
             const childDest = await targetHandle.getFileHandle(child.name, { create: true });
-            await writeFileHandleBytes(childDest, childBytes);
+            await writeFileHandleBytes(childDest, childFile);
           } else if (child.kind === "directory") {
             const subDir = await targetHandle.getDirectoryHandle(child.name, { create: true });
             await copyDirectoryContents(child, subDir);
@@ -13292,10 +13292,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (entry.isFile) {
           const file = await getFileFromEntry(entry);
           const destName = await resolveUniqueWebName(targetParentHandle, entry.name);
-          const sourceBytes = await file.arrayBuffer();
           const targetHandle = await targetParentHandle.getFileHandle(destName, { create: true });
           try {
-            await writeFileHandleBytes(targetHandle, sourceBytes);
+            await writeFileHandleBytes(targetHandle, file);
           } catch (err) {
             try {
               await targetParentHandle.removeEntry(destName);
@@ -13628,8 +13627,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           error.code = "ALREADY_EXISTS";
           throw error;
         }
-        const sourceBytes = await oldFile.arrayBuffer();
-        await writeFileHandleBytes(newHandle, sourceBytes);
+        try {
+          await writeFileHandleBytes(newHandle, oldFile);
+        } catch (err) {
+          // Remove only the empty file this rename just created; the original stays.
+          const created = await parentHandle.getFileHandle(newName).catch(() => null);
+          if (created && await created.isSameEntry(newHandle) && (await created.getFile()).size === 0) {
+            await parentHandle.removeEntry(newName).catch(() => {});
+          }
+          throw err;
+        }
         await parentHandle.removeEntry(entry.name);
         return { handle: newHandle };
       }

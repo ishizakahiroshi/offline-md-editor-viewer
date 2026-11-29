@@ -1,6 +1,6 @@
 # offline-md-editor-viewer の製品・配布ルール
 
-> 最終更新: 2026-08-19(水) 20:37:18
+> 最終更新: 2026-11-30(月) 00:14:02
 
 `CLAUDE.md` から降格した、ブラウザ版・Tauri 版・配布物で共有する規約の正本。実装の詳細はコードと CI の検査へ委ね、ここでは判断の境界だけを固定する。
 
@@ -12,7 +12,7 @@
 
 ## Browser / Tauri runtime safety
 
-- Browser の全量ファイル読み込みは Desktop と同じ 64 MiB 上限を、`arrayBuffer()` より前に検査する。
+- Browser の全量ファイル読み込み（開く・読む経路）は Desktop と同じ 64 MiB 上限を、`arrayBuffer()` より前に検査する。ツリーの移動・コピー・名前変更・外部ドロップは中身を読まないので、`arrayBuffer()` を使わず `File`（Blob）をそのまま writable へ渡す。
 - Browser の `localStorage` 操作は `safeLocalStorageGet` / `safeLocalStorageSet` / `safeLocalStorageRemove` 経由に限定し、既存のキー接頭辞・JSON 形式を変えない。
 - ファイル・フォルダ機能の変更は Browser / Tauri の backend、state、context menu、keyboard shortcut、README 英日、HTML 内蔵英日を一組で確認する。
 - この領域を変更したら `node scripts/ci/check-browser-runtime-safety.mjs` を更新・実行する。

@@ -69,6 +69,15 @@ const loaded = await new vm.Script("readMarkdownFile(testFile)").runInContext(re
 assert.equal(loaded.text, "decoded");
 assert.equal(loaded.buffer.byteLength, 4);
 
+// Tree move / copy / rename / external drop stream the File into the writable
+// instead of allocating it whole, so they need no size limit.
+for (const name of ["copyFileHandleToDirectory", "copyDirectoryContents", "copyWebkitEntryToHandle", "fsRenameEntry"]) {
+  const start = html.indexOf(`async function ${name}(`);
+  assert.notEqual(start, -1, `missing tree function: ${name}`);
+  const end = html.indexOf("\n      async function ", start + 1);
+  assert.ok(!html.slice(start, end).includes(".arrayBuffer()"), `${name} must not read the whole file with arrayBuffer()`);
+}
+
 // Image maps: a click on <area href> is not an <a>, so it skipped the link handler and
 // navigated the whole app page. The sanitizer must drop map/area/usemap, and the link
 // handlers must treat <area> the same as <a> if one ever appears.

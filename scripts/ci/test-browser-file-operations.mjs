@@ -262,6 +262,111 @@ await assert.rejects(
 );
 assert.equal(createTrueCalls, 0, "rename collision is rejected before create:true");
 
+// Tree move / copy / rename / external drop must hand the File (Blob) straight to
+// the writable instead of loading the whole file with arrayBuffer() first.
+function makeStreamOnlyFile(label) {
+  return {
+    label,
+    size: 5,
+    async arrayBuffer() { throw new Error(`whole-file arrayBuffer() used for ${label}`); },
+  };
+}
+
+function makeRecordingFileHandle(name, writes, options = {}) {
+  const handle = {
+    name,
+    async createWritable() {
+      return {
+        async write(data) {
+          if (options.failWrite) throw new Error("fixture write failure");
+          writes.push({ name, data });
+        },
+        async close() {},
+        async abort() {},
+      };
+    },
+    async getFile() { return { size: options.size ?? 0 }; },
+    async isSameEntry(other) { return other === handle; },
+  };
+  return handle;
+}
+
+const copyContext = {
+  console,
+  isTauri: false,
+  resolveUniqueWebName: async (_parent, name) => name,
+  getFileFromEntry: async (entry) => entry.file,
+  readEntriesBatch: async () => [],
+};
+for (const name of [
+  "writeFileHandleBytes",
+  "copyFileHandleToDirectory",
+  "copyDirectoryContents",
+  "copyWebkitEntryToHandle",
+  "webDirectoryEntryExists",
+  "fsRenameEntry",
+]) {
+  const code = extractFunction(name);
+  vm.runInNewContext(`${code}\nthis[${JSON.stringify(name)}] = ${name};`, copyContext);
+}
+
+const copyWrites = [];
+const copyParent = {
+  async getFileHandle(name) { return makeRecordingFileHandle(name, copyWrites); },
+  async removeEntry() {},
+};
+const copiedSource = makeStreamOnlyFile("copy");
+await copyContext.copyFileHandleToDirectory({ async getFile() { return copiedSource; } }, copyParent, "copy.bin");
+assert.equal(copyWrites.at(-1)?.data, copiedSource, "file copy streams the source File");
+
+const childSource = makeStreamOnlyFile("child");
+await copyContext.copyDirectoryContents({
+  async *values() {
+    yield { kind: "file", name: "child.bin", async getFile() { return childSource; } };
+  },
+}, copyParent);
+assert.equal(copyWrites.at(-1)?.data, childSource, "folder copy streams each child File");
+
+const droppedSource = makeStreamOnlyFile("drop");
+await copyContext.copyWebkitEntryToHandle({ isFile: true, name: "drop.bin", file: droppedSource }, copyParent);
+assert.equal(copyWrites.at(-1)?.data, droppedSource, "external drop streams the dropped File");
+
+function makeRenameParent(options = {}) {
+  const parent = { removed: [], writes: [], created: null };
+  parent.getFileHandle = async (name, opts) => {
+    if (opts && opts.create === true) {
+      parent.created = makeRecordingFileHandle(name, parent.writes, options);
+      return parent.created;
+    }
+    if (parent.created && parent.created.name === name) return parent.created;
+    throw { name: "NotFoundError" };
+  };
+  parent.getDirectoryHandle = async () => { throw { name: "NotFoundError" }; };
+  parent.removeEntry = async (name) => { parent.removed.push(name); };
+  return parent;
+}
+
+const renameSource = makeStreamOnlyFile("rename");
+const renameParent = makeRenameParent();
+await copyContext.fsRenameEntry({
+  name: "old.bin",
+  fileHandle: { async getFile() { return renameSource; } },
+  parentDirectoryHandle: renameParent,
+}, "new.bin");
+assert.equal(renameParent.writes.at(-1)?.data, renameSource, "rename streams the source File");
+assert.deepEqual(renameParent.removed, ["old.bin"], "successful rename removes only the old name");
+
+const failedRenameParent = makeRenameParent({ failWrite: true });
+await assert.rejects(
+  copyContext.fsRenameEntry({
+    name: "old.bin",
+    fileHandle: { async getFile() { return makeStreamOnlyFile("failed-rename"); } },
+    parentDirectoryHandle: failedRenameParent,
+  }, "new.bin"),
+  /fixture write failure/
+);
+assert.deepEqual(failedRenameParent.removed, ["new.bin"], "failed rename removes the empty new name and keeps the original");
+
 let dbClosed = 0;
 const fakeDb = { close() { dbClosed += 1; } };
 context.openDirectoryDb = async () => fakeDb;

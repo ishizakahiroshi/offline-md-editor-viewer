@@ -1,5 +1,12 @@
 # 変更履歴
 
+## Unreleased
+
+### 修正
+
+- デスクトップ版で正規表現検索が再び使えます。デスクトップ版の Content Security Policy で、検索を動かす `blob:` の Worker を許可しました（0.3.0 で追加した `worker-src 'none'` を `worker-src blob:` に変更。`child-src 'none'` はそのままです）。
+- デスクトップ版で、同梱するページ側の Content Security Policy でもアプリ内部の IPC を許可しました。大きなファイルの読み込みと保存が、遅い予備の経路を通らなくなります。
+
 ## 0.5.0 - 2026-11-25
 
 ### 追加

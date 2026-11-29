@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
+import nodePath from "node:path";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 const htmlPath = new URL("../../apps/browser/offline-md-editor-viewer.html", import.meta.url);
@@ -145,5 +149,41 @@ assert.match(rust, /fn pending_launch_queue_drops_new_entries_once_full/);
 assert.match(rust, /fn is_app_navigation_allowed\(url: &tauri::Url\) -> bool/);
 assert.match(rust, /\.on_navigation\(\|_webview, url\| is_app_navigation_allowed\(url\)\)/);
 assert.match(rust, /fn app_navigation_stays_on_the_app_origin/);
+
+// The HTML meta CSP applies on top of the Tauri CSP in the desktop WebView. Its
+// connect-src 'none' blocked the IPC endpoint and forced the postMessage fallback, so the
+// staged desktop copy must allow the same IPC-only connect-src as tauri.conf.json.
+const tauriConf = JSON.parse(fs.readFileSync(new URL("../../apps/desktop/src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+const desktopConnectSrc = tauriConf.app.security.csp.split(";").map((part) => part.trim()).find((part) => part.startsWith("connect-src "));
+assert.equal(desktopConnectSrc, "connect-src ipc: http://ipc.localhost");
+const metaLine = html.split("\n").find((line) => line.includes('http-equiv="Content-Security-Policy"'));
+assert.ok(metaLine && metaLine.includes("connect-src 'none';"), "browser HTML keeps connect-src 'none'");
+const stageScript = fileURLToPath(new URL("../release/stage-desktop-frontend.ps1", import.meta.url));
+const stageRoot = fs.mkdtempSync(nodePath.join(os.tmpdir(), "omev-stage-"));
+try {
+  const runStage = (source, stageDir) => spawnSync(
+    "pwsh",
+    ["-NoProfile", "-NonInteractive", "-File", stageScript, "-SourceHtml", source, "-StageDir", stageDir],
+    { encoding: "utf8" }
+  );
+  const sourceHtml = nodePath.join(stageRoot, "source.html");
+  const body = "<p>connect-src 'none'; stays in the body</p>";
+  fs.writeFileSync(sourceHtml, `<!doctype html>\n<html>\n<head>\n${metaLine}\n</head>\n<body>${body}</body>\n</html>\n`);
+  const stageDir = nodePath.join(stageRoot, "stage");
+  const staged = runStage(sourceHtml, stageDir);
+  assert.equal(staged.status, 0, `stage script failed: ${staged.stderr || staged.stdout}`);
+  const stagedHtml = fs.readFileSync(nodePath.join(stageDir, "offline-md-editor-viewer.html"), "utf8");
+  const stagedMeta = stagedHtml.split("\n").find((line) => line.includes('http-equiv="Content-Security-Policy"'));
+  assert.equal(stagedMeta, metaLine.replace("connect-src 'none';", `${desktopConnectSrc};`));
+  assert.ok(stagedHtml.includes(body), "only the CSP meta may change");
+
+  const noMetaHtml = nodePath.join(stageRoot, "no-meta.html");
+  fs.writeFileSync(noMetaHtml, "<!doctype html>\n<html><head></head><body></body></html>\n");
+  const rejected = runStage(noMetaHtml, nodePath.join(stageRoot, "stage-rejected"));
+  assert.notEqual(rejected.status, 0, "staging must stop when the CSP meta cannot be rewritten");
+  assert.ok(!fs.existsSync(nodePath.join(stageRoot, "stage-rejected", "offline-md-editor-viewer.html")));
+} finally {
+  fs.rmSync(stageRoot, { recursive: true, force: true });
+}
 
 console.log("OK Tauri IPC and lifecycle contracts");

@@ -35,6 +35,11 @@ requireText(moveSection, "move_across_devices", "cross-volume move fallback");
 requireText(rust, "unique_temp_sibling", "owned move temporary");
 requireText(rust, "copy_file_no_replace", "copy no-clobber");
 assert.doesNotMatch(rust, /fs::copy\s*\(/, "filesystem copies must claim destinations atomically");
+// Copies and cross-drive moves must keep the Mark-of-the-Web (Zone.Identifier stream).
+const copyFileSection = functionSection(rust, "copy_file_no_replace", "copy_dir_recursive");
+requireText(copyFileSection, "read_zone_identifier(source)?", "copy keeps the download mark");
+requireText(copyFileSection, "write_zone_identifier(destination, mark)?", "copy keeps the download mark");
+requireText(rust, "copies_and_cross_volume_moves_keep_the_download_mark", "download mark unit test");
 
 requireText(rust, "truncated: bool", "listing truncation contract");
 requireText(rust, "warnings: Vec<String>", "listing warning contract");

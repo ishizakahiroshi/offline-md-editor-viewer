@@ -1380,8 +1380,83 @@ fn resolve_unique_name(dir: &Path, name: &str) -> String {
 
 const MAX_COPY_DEPTH: usize = 64;
 
+// Windows keeps the "downloaded from the internet" mark (Mark-of-the-Web) in the
+// Zone.Identifier alternate data stream. copy_file_no_replace writes only the main stream,
+// so the mark is carried over explicitly: a copy or a cross-drive move must not make a
+// downloaded file look local. If the source has a mark that the destination volume cannot
+// store (for example FAT/exFAT), the copy fails instead of dropping it.
+#[cfg_attr(not(windows), allow(dead_code))]
+const ZONE_IDENTIFIER_STREAM: &str = ":Zone.Identifier";
+#[cfg_attr(not(windows), allow(dead_code))]
+const MAX_ZONE_IDENTIFIER_BYTES: u64 = 64 * 1024;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn stream_path(path: &Path, stream: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(stream);
+    PathBuf::from(name)
+}
+
+#[cfg(windows)]
+fn read_zone_identifier(source: &Path) -> Result<Option<Vec<u8>>, String> {
+    const ERROR_NOT_SUPPORTED: i32 = 50;
+    const ERROR_INVALID_PARAMETER: i32 = 87;
+    const ERROR_INVALID_NAME: i32 = 123;
+    let stream = match fs::File::open(stream_path(source, ZONE_IDENTIFIER_STREAM)) {
+        Ok(stream) => stream,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        // Volumes without alternate data streams cannot hold a mark in the first place.
+        Err(err)
+            if matches!(
+                err.raw_os_error(),
+                Some(ERROR_NOT_SUPPORTED | ERROR_INVALID_PARAMETER | ERROR_INVALID_NAME)
+            ) =>
+        {
+            return Ok(None)
+        }
+        Err(err) => {
+            return Err(format!(
+                "Could not read the download mark (Zone.Identifier) of the source: {}",
+                err
+            ))
+        }
+    };
+    read_bounded(stream, None, MAX_ZONE_IDENTIFIER_BYTES)
+        .map(Some)
+        .map_err(|_| "The download mark (Zone.Identifier) of the source is too large.".to_string())
+}
+
+#[cfg(not(windows))]
+fn read_zone_identifier(_source: &Path) -> Result<Option<Vec<u8>>, String> {
+    Ok(None)
+}
+
+#[cfg(windows)]
+fn write_zone_identifier(destination: &Path, mark: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let failed = |err: io::Error| {
+        format!(
+            "Could not keep the download mark (Zone.Identifier) on the copy, so the copy was not made: {}",
+            err
+        )
+    };
+    let mut stream = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(stream_path(destination, ZONE_IDENTIFIER_STREAM))
+        .map_err(failed)?;
+    stream.write_all(mark).map_err(failed)?;
+    stream.sync_all().map_err(failed)
+}
+
+#[cfg(not(windows))]
+fn write_zone_identifier(_destination: &Path, _mark: &[u8]) -> Result<(), String> {
+    Ok(())
+}
+
 fn copy_file_no_replace(source: &Path, destination: &Path) -> Result<(), String> {
     let mut source_file = fs::File::open(source).map_err(|err| err.to_string())?;
+    let zone_identifier = read_zone_identifier(source)?;
     let mut destination_file = match fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1393,6 +1468,9 @@ fn copy_file_no_replace(source: &Path, destination: &Path) -> Result<(), String>
     let result = (|| -> Result<(), String> {
         io::copy(&mut source_file, &mut destination_file).map_err(|err| err.to_string())?;
         destination_file.sync_all().map_err(|err| err.to_string())?;
+        if let Some(mark) = zone_identifier.as_deref() {
+            write_zone_identifier(destination, mark)?;
+        }
         Ok(())
     })();
     drop(destination_file);
@@ -2062,6 +2140,47 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn copies_and_cross_volume_moves_keep_the_download_mark() {
+        let root = test_directory("zone-identifier");
+        let mark = b"[ZoneTransfer]\r\nZoneId=3\r\n".to_vec();
+        let marked = root.join("downloaded.md");
+        fs::write(&marked, b"downloaded").unwrap();
+        fs::write(stream_path(&marked, ZONE_IDENTIFIER_STREAM), &mark).unwrap();
+        let plain = root.join("local.md");
+        fs::write(&plain, b"local").unwrap();
+        let read_mark = |path: &Path| fs::read(stream_path(path, ZONE_IDENTIFIER_STREAM)).ok();
+
+        let copied = root.join("copied.md");
+        copy_file_no_replace(&marked, &copied).unwrap();
+        assert_eq!(fs::read(&copied).unwrap(), b"downloaded");
+        assert_eq!(read_mark(&copied), Some(mark.clone()));
+
+        let plain_copy = root.join("plain-copy.md");
+        copy_file_no_replace(&plain, &plain_copy).unwrap();
+        assert_eq!(read_mark(&plain_copy), None);
+
+        let folder = root.join("folder");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("inner.md"), b"inner").unwrap();
+        fs::write(
+            stream_path(&folder.join("inner.md"), ZONE_IDENTIFIER_STREAM),
+            &mark,
+        )
+        .unwrap();
+        let folder_copy = root.join("folder-copy");
+        copy_dir_recursive(&folder, &folder_copy, DirectoryCopyMode::Copy).unwrap();
+        assert_eq!(read_mark(&folder_copy.join("inner.md")), Some(mark.clone()));
+
+        let moved = root.join("moved.md");
+        move_across_devices(&marked, &moved, false).unwrap();
+        assert!(!marked.exists());
+        assert_eq!(read_mark(&moved), Some(mark.clone()));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn cross_volume_move_keeps_directory_containing_a_link() {
         let root = test_directory("move-link");
@@ -2143,8 +2262,12 @@ mod tests {
     #[test]
     fn app_navigation_stays_on_the_app_origin() {
         let allowed = |url: &str| is_app_navigation_allowed(&tauri::Url::parse(url).unwrap());
-        assert!(allowed("http://tauri.localhost/offline-md-editor-viewer.html"));
-        assert!(allowed("https://tauri.localhost/offline-md-editor-viewer.html#heading"));
+        assert!(allowed(
+            "http://tauri.localhost/offline-md-editor-viewer.html"
+        ));
+        assert!(allowed(
+            "https://tauri.localhost/offline-md-editor-viewer.html#heading"
+        ));
         assert!(allowed("tauri://localhost/offline-md-editor-viewer.html"));
         assert!(!allowed("https://example.invalid/"));
         assert!(!allowed("http://tauri.localhost.example.invalid/"));

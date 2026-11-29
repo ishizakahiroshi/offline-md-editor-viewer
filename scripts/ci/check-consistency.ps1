@@ -23,7 +23,20 @@
 
   Run locally exactly as CI does:
     pwsh -NoProfile -File scripts/ci/check-consistency.ps1
+
+  The release workflow also passes the tag it is about to publish, so a tag
+  whose version differs from the source (a missed bump or a mistyped tag)
+  stops before any asset or npm version is published:
+    pwsh -NoProfile -File scripts/ci/check-consistency.ps1 -Tag v1.2.3
+
+.PARAMETER Tag
+  Optional release tag (vMAJOR.MINOR.PATCH). When given, it must equal "v" plus
+  the Cargo.toml version.
 #>
+
+param(
+  [string]$Tag
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -100,6 +113,18 @@ foreach ($check in $checks) {
     Add-Failure "$($check.Label): expected $expected but found $actual"
   } elseif ($actual) {
     Write-Host "OK   $($check.Label) = $actual"
+  }
+}
+
+# --- Release tag must name the source version -------------------------------
+
+if ($PSBoundParameters.ContainsKey("Tag")) {
+  if ($Tag -cnotmatch '^v(\d+\.\d+\.\d+)$') {
+    Add-Failure "release tag '$Tag' is not of the form vMAJOR.MINOR.PATCH"
+  } elseif ($Matches[1] -ne $expected) {
+    Add-Failure "release tag $Tag does not match the source version v$expected (Cargo.toml)"
+  } else {
+    Write-Host "OK   release tag $Tag matches the source version"
   }
 }
 

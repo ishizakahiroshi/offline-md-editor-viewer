@@ -19,15 +19,76 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # リリースの関門。tag の commit が origin/main に取り込み済みであること（main の取り込み後に tag、の運用を機械で守る）と、
+  # tag 名がソースの版（Cargo.toml ほか check-consistency.ps1 の対象）と一致することを確かめ、
+  # 確かめた commit SHA を後続の job に渡す。後続はこの SHA を checkout するので、確認後に tag を付け替えても届かない。
+  verify-release-source:
+    name: Verify release source
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+
+    steps:
+      - name: Check release tag format
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! [[ "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tag must be of the form vMAJOR.MINOR.PATCH." >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require the tag commit to be on main
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse --verify 'HEAD^{commit}')"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            pushed="$(git rev-parse --verify "${GITHUB_SHA}^{commit}")"
+            if [ "${sha}" != "${pushed}" ]; then
+              echo "Tag ${RELEASE_TAG} points at ${sha}, not the pushed commit ${pushed}." >&2
+              exit 1
+            fi
+          fi
+          if ! git merge-base --is-ancestor "${sha}" origin/main; then
+            echo "Tag ${RELEASE_TAG} (${sha}) is not on origin/main. Merge the release commit into main before tagging." >&2
+            exit 1
+          fi
+          echo "OK: ${RELEASE_TAG} -> ${sha} is on origin/main"
+          echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
+
+      - name: Require the tag to match the source version
+        shell: pwsh
+        run: ./scripts/ci/check-consistency.ps1 -Tag "$env:RELEASE_TAG"
+
   build-browser:
     name: Build browser package
     runs-on: ubuntu-latest
+    needs:
+      - verify-release-source
     # workflow_dispatch（npm-only 再実行）ではビルド系 job を走らせない
     if: github.event_name == 'push'
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify-release-source.outputs.sha }}
+          persist-credentials: false
 
       - name: Build and package single HTML
         shell: pwsh
@@ -52,12 +113,17 @@ jobs:
   build-desktop-windows:
     name: Build Windows desktop portable exe
     runs-on: windows-latest
+    needs:
+      - verify-release-source
     # workflow_dispatch（npm-only 再実行）ではビルド系 job を走らせない
     if: github.event_name == 'push'
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify-release-source.outputs.sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -264,28 +330,35 @@ jobs:
             rm -f "${notes_file}"
           }
 
+          # 公開済みの Release の資産は上書きしない。同じ tag で作り直さず、版を上げて出し直す。
+          # Release の作成後にノートの更新だけが失敗した場合は、再実行せずノートを手で直す。
           if gh release view "${tag}" >/dev/null 2>&1; then
-            gh release upload "${tag}" "${assets[@]}" --clobber
-            update_release_notes
-          else
-            # Create with auto-generated notes first, then append checksum section
-            gh release create "${tag}" "${assets[@]}" --title "${tag}" --generate-notes
-            update_release_notes
+            echo "Release ${tag} already exists. Published assets are never overwritten; release a new version instead." >&2
+            exit 1
           fi
+          # Create with auto-generated notes first, then append checksum section
+          gh release create "${tag}" "${assets[@]}" --title "${tag}" --generate-notes
+          update_release_notes
 
   publish-npm:
     name: Publish npm launcher package
     runs-on: ubuntu-latest
     needs:
+      - verify-release-source
       - publish-release
     # 正本先行（P3）: タグ push 時は GitHub Release 完了後にのみ実行。
     # workflow_dispatch 時は needs が skip されても単独で実行する（npm-only 再実行・P6）。
+    # どちらの場合も verify-release-source（main の祖先・tag と版の一致）が通ったときだけ。
     if: >-
       always() &&
+      needs.verify-release-source.result == 'success' &&
       (
         (github.event_name == 'push' && needs.publish-release.result == 'success') ||
         github.event_name == 'workflow_dispatch'
       )
+    # npm への公開は取り消せないので、保護された environment で承認を待つ。
+    # 必須の承認者・対象の tag の制限は GitHub の environment 設定で、npm 側は trusted publisher の Environment name で絞る。
+    environment: release
     permissions:
       contents: read
       # npm trusted publishing（OIDC）用。認証の正本はこれ 1 本（P8・長寿命トークン排除）。
@@ -301,7 +374,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          # verify-release-source が確かめた commit（refs/tags/<tag> を解決したもの）
+          ref: ${{ needs.verify-release-source.outputs.sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0

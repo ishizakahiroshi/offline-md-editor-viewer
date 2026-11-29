@@ -119,7 +119,8 @@ foreach ($check in $checks) {
 # --- Release tag must name the source version -------------------------------
 
 if ($PSBoundParameters.ContainsKey("Tag")) {
-  if ($Tag -cnotmatch '^v(\d+\.\d+\.\d+)$') {
+  # \A and \z, not ^ and $: in .NET, $ also matches before a trailing newline.
+  if ($Tag -cnotmatch '\Av(\d+\.\d+\.\d+)\z') {
     Add-Failure "release tag '$Tag' is not of the form vMAJOR.MINOR.PATCH"
   } elseif ($Matches[1] -ne $expected) {
     Add-Failure "release tag $Tag does not match the source version v$expected (Cargo.toml)"

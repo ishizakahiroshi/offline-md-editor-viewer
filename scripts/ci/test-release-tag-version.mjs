@@ -35,7 +35,8 @@ const mismatched = runWithTag(bumped);
 assert.equal(mismatched.status, 1, `tag ${bumped} should fail:\n${mismatched.output}`);
 assert.match(mismatched.output, /FAIL release tag/);
 
-for (const malformed of [version, `v${version}-rc.1`, `v${major}.${minor}`]) {
+// A trailing newline must not slip through (.NET's $ matches before a final \n).
+for (const malformed of [version, `v${version}-rc.1`, `v${major}.${minor}`, `v${version}\n`]) {
   const result = runWithTag(malformed);
   assert.equal(result.status, 1, `tag ${malformed} should fail:\n${result.output}`);
   assert.match(result.output, /FAIL release tag/);

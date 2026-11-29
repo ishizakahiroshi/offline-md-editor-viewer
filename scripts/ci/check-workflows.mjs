@@ -72,6 +72,14 @@ assert.match(gate, /git merge-base --is-ancestor/, `${gateJob} must require the 
 assert.match(gate, /origin\/main/, `${gateJob} must compare against origin/main`);
 assert.match(gate, /check-consistency\.ps1[^\n]*-Tag/, `${gateJob} must compare the tag with the source version`);
 assert.match(gate, /outputs:\s*\n\s+sha:/, `${gateJob} must expose the verified commit SHA`);
+// The script that runs is the one in the tag's commit. A version from before -Tag
+// existed drops the argument and exits 0, so the gate must also see the line that
+// proves the tag was compared, not only the exit code.
+assert.match(
+  gate,
+  /grep -Fqx "OK {3}release tag \$\{RELEASE_TAG\} matches the source version"/,
+  `${gateJob} must require check-consistency.ps1 to confirm the tag, not only exit 0`
+);
 
 for (const name of ["build-browser", "build-desktop-windows", "publish-npm"]) {
   assert.ok(jobs.has(name), `release.yml must define the ${name} job`);
@@ -112,6 +120,29 @@ assert.match(
   /needs\.verify-release-source\.result == 'success'/,
   "publish-npm must not run when the release source gate failed"
 );
+// Release assets (ZIP and SHA256SUMS.txt alike) can be replaced through the API,
+// so publish-npm must rebuild the single HTML from the verified commit and require
+// the release ZIP's HTML to be byte-identical before publishing it.
+{
+  const npmJob = jobs.get("publish-npm");
+  const rebuildAt = npmJob.search(/build-browser-single-html\.ps1/);
+  const downloadAt = npmJob.search(/gh release download/);
+  const compareAt = npmJob.search(
+    /cmp -s "\$\{GITHUB_WORKSPACE\}\/apps\/npm\/offline-md-editor-viewer\.html" \\\s*\n\s*"\$\{GITHUB_WORKSPACE\}\/dist\/browser\/offline-md-editor-viewer\.html"/
+  );
+  const publishAt = npmJob.search(/npm publish /);
+  assert.notEqual(rebuildAt, -1, "publish-npm must rebuild the single HTML at the verified commit");
+  assert.doesNotMatch(
+    npmJob.slice(rebuildAt, npmJob.indexOf("\n", rebuildAt)),
+    /-Package/,
+    "publish-npm must not package a new ZIP; it only rebuilds the reference HTML"
+  );
+  assert.notEqual(compareAt, -1, "publish-npm must compare the release ZIP HTML with the rebuilt HTML");
+  assert.ok(
+    rebuildAt < compareAt && downloadAt < compareAt && compareAt < publishAt,
+    "publish-npm must compare the HTML after rebuilding and downloading it, and before npm publish"
+  );
+}
 
 const dependabotPath = path.join(repoRoot, ".github", "dependabot.yml");
 const dependabot = fs.readFileSync(dependabotPath, "utf8");

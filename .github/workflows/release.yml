@@ -71,9 +71,21 @@ jobs:
           echo "OK: ${RELEASE_TAG} -> ${sha} is on origin/main"
           echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
 
+      # check-consistency.ps1 は tag の commit のものが動く。-Tag を知らない古い版は引数を黙って捨てて通るので、
+      # 終了コードだけでなく、tag を照合した 1 行が出たことまで確かめる（出なければ止める）。
       - name: Require the tag to match the source version
-        shell: pwsh
-        run: ./scripts/ci/check-consistency.ps1 -Tag "$env:RELEASE_TAG"
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! output="$(pwsh -NoProfile -NonInteractive -File ./scripts/ci/check-consistency.ps1 -Tag "${RELEASE_TAG}")"; then
+            printf '%s\n' "${output}"
+            exit 1
+          fi
+          printf '%s\n' "${output}"
+          if ! printf '%s\n' "${output}" | grep -Fqx "OK   release tag ${RELEASE_TAG} matches the source version"; then
+            echo "check-consistency.ps1 at ${RELEASE_TAG} did not confirm the tag version (it predates the -Tag check)." >&2
+            exit 1
+          fi
 
   build-browser:
     name: Build browser package
@@ -390,6 +402,13 @@ jobs:
           npm install -g npm@11.19.1
           npm --version
 
+      # Release の資産は write の役割で差し替えられ、SHA256SUMS.txt も同じ Release にあるので、それだけでは照合にならない。
+      # 確かめた commit から単一 HTML を作り直し（決定的な生成。ZIP は作らない）、Release の ZIP の HTML と一致することを求める。
+      - name: Rebuild single HTML at the verified commit (reference)
+        shell: pwsh
+        run: |
+          ./scripts/release/build-browser-single-html.ps1 -Clean -Verify
+
       - name: Download release assets (single source of truth)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -409,11 +428,18 @@ jobs:
           zip_name="offline-md-editor-viewer-browser-${RELEASE_TAG}.zip"
           # 正本 ZIP を SHA256SUMS.txt と照合（P9）
           grep "  ${zip_name}\$" SHA256SUMS.txt | sha256sum -c -
-          # ZIP から単一 HTML を抽出して npm パッケージへ同梱（repackager: 別ビルドはしない。P1/P2）
+          # ZIP から単一 HTML を抽出して npm パッケージへ同梱（repackager: 公開するのは Release の HTML。作り直した HTML は照合だけに使う。P1/P2）
           unzip -p "${zip_name}" \
             "offline-md-editor-viewer-browser-${RELEASE_TAG}/offline-md-editor-viewer.html" \
             > "${GITHUB_WORKSPACE}/apps/npm/offline-md-editor-viewer.html"
           test -s "${GITHUB_WORKSPACE}/apps/npm/offline-md-editor-viewer.html"
+          # Release の HTML が、確かめた commit から作った HTML と同じバイト列であること
+          if ! cmp -s "${GITHUB_WORKSPACE}/apps/npm/offline-md-editor-viewer.html" \
+                      "${GITHUB_WORKSPACE}/dist/browser/offline-md-editor-viewer.html"; then
+            echo "The HTML in the release ZIP does not match the HTML rebuilt from the verified commit." >&2
+            exit 1
+          fi
+          echo "OK: release ZIP HTML matches the HTML rebuilt from the verified commit"
 
       - name: Sync package version to tag
         working-directory: apps/npm

@@ -7,6 +7,7 @@
 - Desktop edition: regular-expression search works again. The desktop Content Security Policy now allows the `blob:` worker it runs in (`worker-src blob:`, replacing the `worker-src 'none'` added in 0.3.0); `child-src 'none'` is unchanged.
 - Desktop edition: the bundled page now allows the app's local IPC endpoint in its own Content Security Policy, so opening and saving large files no longer goes through the slower fallback channel.
 - Browser edition: moving, copying, pasting, renaming and dropping files in the folder tree no longer loads each whole file into memory first. A rename whose write fails removes the empty file it created and keeps the original.
+- Copying part of a paragraph as Markdown now escapes `<` and `&`, so text such as `<br>` or `&copy;` stays literal where you paste it.
 
 ## 0.5.0 - 2026-11-25
 

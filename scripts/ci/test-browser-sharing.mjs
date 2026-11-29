@@ -45,6 +45,21 @@ const repeated = "[a](x) [a](x)\n\n> [a](x)\n";
 assert.deepEqual(Array.from(context.sharingReferences(context.marked.lexer(repeated), repeated), ref => ref.offset), [0, 7, 17]);
 console.log("OK sharing link positions and rendered heading names");
 
+// Partial-selection Markdown copy rebuilds text nodes. Literal < and & in the
+// displayed text must stay literal after pasting into a Markdown renderer.
+{
+  const start = html.indexOf("      function sharingMarkdown(");
+  const end = html.indexOf("\n      function ", start + 1);
+  assert.ok(start >= 0 && end > start, "sharingMarkdown exists");
+  vm.runInContext("var Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 };\n" + html.slice(start, end), context);
+  const displayed = "Use <br> or &copy; in text";
+  const copied = context.sharingMarkdown({ nodeType: 3, data: displayed });
+  assert.equal(copied, "Use \\<br> or \\&copy; in text");
+  assert.equal(context.marked.parse(copied).trim(), "<p>Use &lt;br&gt; or &amp;copy; in text</p>",
+    "pasted Markdown renders the same text that was selected");
+  console.log("OK sharing Markdown copy keeps literal < and &");
+}
+
 // Real Range boundaries, including sub-character selection in formatted text,
 // require a browser DOM. Run with --chromium /path/to/chrome when available.
 if (process.argv[2] === "--chromium") {

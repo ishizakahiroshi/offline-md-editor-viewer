@@ -8739,7 +8739,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function sharingMarkdown(node) {
-        if (node.nodeType === Node.TEXT_NODE) return node.data.replace(/([\\`*_\[\]~])/g, "\\$1");
+        if (node.nodeType === Node.TEXT_NODE) return node.data.replace(/([\\`*_\[\]~<&])/g, "\\$1");
         if (node.nodeType !== Node.ELEMENT_NODE) return "";
         const inner = () => Array.from(node.childNodes, sharingMarkdown).join("");
         const destination = value => /[()<>\s]/.test(value || "")

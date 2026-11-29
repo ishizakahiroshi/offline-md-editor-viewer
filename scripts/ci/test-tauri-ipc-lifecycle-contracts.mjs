@@ -140,4 +140,10 @@ assert.match(rust, /fn placement_scoped_identifier_is_deterministic_and_placemen
 assert.match(rust, /fn secondary_instance_launch_paths_filters_and_dedupes/);
 assert.match(rust, /fn pending_launch_queue_drops_new_entries_once_full/);
 
+// The main WebView must never leave the app origin; external pages open through
+// desktop_open_external_url instead.
+assert.match(rust, /fn is_app_navigation_allowed\(url: &tauri::Url\) -> bool/);
+assert.match(rust, /\.on_navigation\(\|_webview, url\| is_app_navigation_allowed\(url\)\)/);
+assert.match(rust, /fn app_navigation_stays_on_the_app_origin/);
+
 console.log("OK Tauri IPC and lifecycle contracts");

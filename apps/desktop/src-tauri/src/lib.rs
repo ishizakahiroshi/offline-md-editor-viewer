@@ -1544,6 +1544,18 @@ fn desktop_open_external_url(url: String) -> Result<(), String> {
         .map_err(|err| err.to_string())
 }
 
+// The app WebView only ever shows the bundled HTML. Any top-level navigation away from the
+// app origin (a link or image map that slipped past the preview's link handling) would put
+// a remote page inside the app window, where it cannot call desktop_force_close_window and
+// the close button stops working. External pages go through desktop_open_external_url.
+fn is_app_navigation_allowed(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        "http" | "https" => url.host_str() == Some("tauri.localhost"),
+        _ => false,
+    }
+}
+
 #[tauri::command]
 fn desktop_get_launch_file_path(allowlist: tauri::State<'_, WorkspaceAllowlist>) -> Option<String> {
     let arg = std::env::args().nth(1)?;
@@ -1787,6 +1799,11 @@ pub fn run() {
         .manage(CloseGuardState::default())
         .manage(PendingLaunchPathsState::default())
         .manage(WorkspaceAllowlist::load())
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("app-navigation-guard")
+                .on_navigation(|_webview, url| is_app_navigation_allowed(url))
+                .build(),
+        )
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             // 2 本目の起動から届いたパスを既存ウィンドウへ渡す。フロントエンド準備前は
             // ペンディングキューへ積み、準備済みならイベントで即時通知する。
@@ -2121,6 +2138,20 @@ mod tests {
         assert!(decode_path_header_value("0").is_err());
         assert!(decode_path_header_value("GG").is_err());
         assert!(decode_path_header_value("FF").is_err());
+    }
+
+    #[test]
+    fn app_navigation_stays_on_the_app_origin() {
+        let allowed = |url: &str| is_app_navigation_allowed(&tauri::Url::parse(url).unwrap());
+        assert!(allowed("http://tauri.localhost/offline-md-editor-viewer.html"));
+        assert!(allowed("https://tauri.localhost/offline-md-editor-viewer.html#heading"));
+        assert!(allowed("tauri://localhost/offline-md-editor-viewer.html"));
+        assert!(!allowed("https://example.invalid/"));
+        assert!(!allowed("http://tauri.localhost.example.invalid/"));
+        assert!(!allowed("http://localhost/"));
+        assert!(!allowed("tauri://example.invalid/"));
+        assert!(!allowed("file:///C:/notes/a.md"));
+        assert!(!allowed("data:text/html,x"));
     }
 
     #[test]

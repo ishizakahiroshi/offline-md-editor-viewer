@@ -8702,7 +8702,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       document.getElementById("sharingClose").addEventListener("click", () => sharingDialog.close());
       sharingPrintButton.addEventListener("click", sharingPrintCurrent);
       sharingPaper.addEventListener("click", event => {
-        if (event.target.closest("a")) event.preventDefault();
+        if (event.target.closest("a, area")) event.preventDefault();
       });
 
       // Clone the selected nodes and their semantic ancestors. Range.cloneContents
@@ -9493,8 +9493,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const MAX_FILE_BYTES = 64 * 1024 * 1024;
       const MARKDOWN_SANITIZE_OPTIONS = {
         USE_PROFILES: { html: true },
-        FORBID_TAGS: ["base", "embed", "iframe", "link", "meta", "object", "script", "style"],
-        FORBID_ATTR: ["formaction", "srcdoc", "srcset", "style"]
+        // Image maps (<map>/<area href>/usemap) navigate the page on click without going
+        // through the <a> link handling, so they are not allowed in previews.
+        FORBID_TAGS: ["area", "base", "embed", "iframe", "link", "map", "meta", "object", "script", "style"],
+        FORBID_ATTR: ["formaction", "srcdoc", "srcset", "style", "usemap"]
       };
 
       function sanitizeMarkdownHtml(rawHtml) {
@@ -15082,7 +15084,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function handleLinkActivation(e) {
         if (e.defaultPrevented) return;
         if (e.type === "auxclick" && e.button !== 1) return;
-        const a = e.target.closest("a");
+        const a = e.target.closest("a, area");
         if (!a) return;
         if (preview.contains(a) && sharingFollowHeading(e, a)) return;
         if (handleDirectoryRelativeLinkClick(e, a)) return;

@@ -69,6 +69,24 @@ const loaded = await new vm.Script("readMarkdownFile(testFile)").runInContext(re
 assert.equal(loaded.text, "decoded");
 assert.equal(loaded.buffer.byteLength, 4);
 
+// Image maps: a click on <area href> is not an <a>, so it skipped the link handler and
+// navigated the whole app page. The sanitizer must drop map/area/usemap, and the link
+// handlers must treat <area> the same as <a> if one ever appears.
+const sanitizeOptionsSource = sourceBetween(
+  "const MARKDOWN_SANITIZE_OPTIONS = {",
+  "function sanitizeMarkdownHtml(rawHtml)"
+);
+const sanitizeContext = vm.createContext({});
+new vm.Script(`${sanitizeOptionsSource}\nthis.options = MARKDOWN_SANITIZE_OPTIONS;`).runInContext(sanitizeContext);
+for (const tag of ["area", "map"]) {
+  assert.ok(sanitizeContext.options.FORBID_TAGS.includes(tag), `sanitizer must forbid <${tag}>`);
+}
+assert.ok(sanitizeContext.options.FORBID_ATTR.includes("usemap"), "sanitizer must forbid usemap");
+const linkActivationSource = sourceBetween("function handleLinkActivation(e)", "document.addEventListener(\"click\", handleLinkActivation);");
+assert.ok(linkActivationSource.includes('e.target.closest("a, area")'), "link handler must cover <area>");
+const sharingPaperSource = sourceBetween("sharingPaper.addEventListener(\"click\"", "function sharingSelectedBlock(range, block)");
+assert.ok(sharingPaperSource.includes('event.target.closest("a, area")'), "sharing preview must cover <area>");
+
 // Folder rename is backed by the native command/state path only. Keep the UI
 // reachable on Desktop and keep the Browser limitation explicit in all READMEs.
 assert.ok(html.includes("renameFileMenuBtn.hidden = isEmpty || (isDir && !isTauri);"));

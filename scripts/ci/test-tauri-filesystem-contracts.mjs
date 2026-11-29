@@ -66,6 +66,12 @@ requireText(rust, "ensure_within_allowed_roots", "workspace allowlist enforce");
 requireText(rust, "authorize_workspace_path", "workspace allowlist authorize");
 requireText(rust, "WORKSPACE_ROOTS_FILE_NAME", "workspace allowlist persistence");
 requireText(rust, "allowlist_denies_paths_outside_authorized_roots", "workspace allowlist unit test");
+// A folder picked in the dialog that cannot be authorized must be reported, not returned.
+const folderDialog = functionSection(rust, "desktop_open_directory_dialog", "decode_hex_nibble");
+requireText(folderDialog, "Result<Option<String>, String>", "folder dialog reports authorization errors");
+assert.doesNotMatch(folderDialog, /let _ = allowlist\.authorize_workspace_path/, "folder dialog must not discard authorization errors");
+requireText(rust, "allowlist_accepts_a_junction_folder_chosen_in_the_dialog", "junction folder unit test");
+requireText(rust, "allowlist_keeps_remembered_folders_that_are_missing_at_startup", "unresolved root unit test");
 requireText(readSection, "ensure_within_allowed_roots", "read gated by allowlist");
 requireText(renameSection, "ensure_within_allowed_roots", "rename gated by allowlist");
 requireText(moveSection, "ensure_within_allowed_roots", "move gated by allowlist");

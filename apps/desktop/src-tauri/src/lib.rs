@@ -104,6 +104,11 @@ const WORKSPACE_ROOTS_FILE_NAME: &str = "workspace-roots.v1.txt";
 
 struct WorkspaceAllowlist {
     roots: Mutex<Vec<PathBuf>>,
+    // Remembered lines that could not be resolved at startup (an unplugged drive, a share
+    // that is offline). They never authorize anything, but they are written back so that the
+    // folder works again once the drive returns. Treated as older than every resolved root.
+    // Lock order: `roots` first, then `unresolved`.
+    unresolved: Mutex<Vec<String>>,
     persist_path: Option<PathBuf>,
 }
 
@@ -111,6 +116,7 @@ impl Default for WorkspaceAllowlist {
     fn default() -> Self {
         Self {
             roots: Mutex::new(Vec::new()),
+            unresolved: Mutex::new(Vec::new()),
             persist_path: None,
         }
     }
@@ -118,9 +124,15 @@ impl Default for WorkspaceAllowlist {
 
 impl WorkspaceAllowlist {
     fn load() -> Self {
-        let persist_path = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")
-            .map(|folder| PathBuf::from(folder).join(WORKSPACE_ROOTS_FILE_NAME));
+        Self::load_from(
+            std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")
+                .map(|folder| PathBuf::from(folder).join(WORKSPACE_ROOTS_FILE_NAME)),
+        )
+    }
+
+    fn load_from(persist_path: Option<PathBuf>) -> Self {
         let mut roots = Vec::new();
+        let mut unresolved: Vec<String> = Vec::new();
         if let Some(ref path) = persist_path {
             if let Ok(contents) = fs::read_to_string(path) {
                 for line in contents.lines() {
@@ -133,8 +145,10 @@ impl WorkspaceAllowlist {
                         if !roots.iter().any(|existing| existing == &canonical) {
                             roots.push(canonical);
                         }
+                    } else if !unresolved.iter().any(|existing| existing == trimmed) {
+                        unresolved.push(trimmed.to_string());
                     }
-                    if roots.len() >= MAX_WORKSPACE_ROOTS {
+                    if roots.len() + unresolved.len() >= MAX_WORKSPACE_ROOTS {
                         break;
                     }
                 }
@@ -142,20 +156,22 @@ impl WorkspaceAllowlist {
         }
         Self {
             roots: Mutex::new(roots),
+            unresolved: Mutex::new(unresolved),
             persist_path,
         }
     }
 
-    fn persist_locked(&self, roots: &[PathBuf]) {
+    fn persist_locked(&self, roots: &[PathBuf], unresolved: &[String]) {
         let Some(ref path) = self.persist_path else {
             return;
         };
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let body = roots
+        let body = unresolved
             .iter()
-            .map(|root| path_to_string(root))
+            .cloned()
+            .chain(roots.iter().map(|root| path_to_string(root)))
             .collect::<Vec<_>>()
             .join("\n");
         let tmp = path.with_extension("txt.tmp");
@@ -169,6 +185,13 @@ impl WorkspaceAllowlist {
             .roots
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut unresolved = self
+            .unresolved
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // A remembered folder that resolves again is now tracked as a normal root.
+        let canonical_text = path_to_string(&canonical_root);
+        unresolved.retain(|line| line != &canonical_text);
         if let Some(index) = roots
             .iter()
             .position(|existing| existing == &canonical_root)
@@ -177,17 +200,25 @@ impl WorkspaceAllowlist {
             let existing = roots.remove(index);
             roots.push(existing);
         } else {
-            if roots.len() >= MAX_WORKSPACE_ROOTS {
-                roots.remove(0);
+            if roots.len() + unresolved.len() >= MAX_WORKSPACE_ROOTS {
+                if unresolved.is_empty() {
+                    roots.remove(0);
+                } else {
+                    unresolved.remove(0);
+                }
             }
             roots.push(canonical_root);
         }
-        self.persist_locked(&roots);
+        self.persist_locked(&roots, &unresolved);
     }
 
     fn authorize_workspace_path(&self, path: &Path) -> Result<(), String> {
         reject_nul_in_path(&path_to_string(path))?;
-        let metadata = fs::symlink_metadata(path).map_err(|err| err.to_string())?;
+        // Follow links here: this decides which folder the user chose, not what to operate
+        // on. A junction folder picked in the folder dialog authorizes its target (the root is
+        // stored canonicalized). Launch argv and drag-and-drop reject links before calling
+        // this, and file operations keep rejecting link targets via reject_symlink_or_reparse.
+        let metadata = fs::metadata(path).map_err(|err| err.to_string())?;
         let root = if metadata.is_dir() {
             path.to_path_buf()
         } else if metadata.is_file() {
@@ -474,10 +505,16 @@ fn desktop_save_file_dialog(
 #[tauri::command]
 fn desktop_open_directory_dialog(
     allowlist: tauri::State<'_, WorkspaceAllowlist>,
-) -> Option<String> {
-    let path = rfd::FileDialog::new().pick_folder()?;
-    let _ = allowlist.authorize_workspace_path(&path);
-    Some(path_to_string(&path))
+) -> Result<Option<String>, String> {
+    let Some(path) = rfd::FileDialog::new().pick_folder() else {
+        return Ok(None);
+    };
+    // Report a failed authorization instead of returning a folder that every later
+    // listing would reject with NOT_AUTHORIZED.
+    allowlist
+        .authorize_workspace_path(&path)
+        .map_err(|err| format!("Could not open this folder: {}", err))?;
+    Ok(Some(path_to_string(&path)))
 }
 
 // BUG-RS-106: 巨大ファイルの一括メモリ展開で OOM / 長時間応答停止を起こすのを防ぐ。
@@ -2476,6 +2513,75 @@ mod tests {
 
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_dir_all(outside_root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn allowlist_accepts_a_junction_folder_chosen_in_the_dialog() {
+        let root = test_directory("allowlist-junction");
+        let real = root.join("real");
+        fs::create_dir(&real).unwrap();
+        fs::write(real.join("note.md"), b"note").unwrap();
+        // A junction exercises the Windows reparse-point path without administrator rights.
+        assert!(Command::new("pwsh")
+            .current_dir(&root)
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "New-Item -ItemType Junction -Path linked -Target (Resolve-Path real) -ErrorAction Stop | Out-Null"])
+            .status().unwrap().success());
+        let junction = root.join("linked");
+
+        let allowlist = WorkspaceAllowlist::default();
+        allowlist
+            .authorize_workspace_path(&junction)
+            .expect("a junction folder picked in the dialog is authorized");
+        assert!(allowlist
+            .ensure_within_allowed_roots(&junction.join("note.md"))
+            .is_ok());
+        assert!(allowlist
+            .ensure_within_allowed_roots(&real.join("note.md"))
+            .is_ok());
+        // Direct operations on the link itself stay rejected.
+        assert!(reject_symlink_or_reparse(&path_to_string(&junction)).is_err());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn allowlist_keeps_remembered_folders_that_are_missing_at_startup() {
+        let root = test_directory("allowlist-persist");
+        let present = root.join("present");
+        let later = root.join("later");
+        fs::create_dir(&present).unwrap();
+        fs::create_dir(&later).unwrap();
+        let missing = path_to_string(&root.join("unplugged-drive-folder"));
+        let persist = root.join(WORKSPACE_ROOTS_FILE_NAME);
+        fs::write(
+            &persist,
+            format!("{}\n{}\n", missing, path_to_string(&present)),
+        )
+        .unwrap();
+
+        let allowlist = WorkspaceAllowlist::load_from(Some(persist.clone()));
+        assert!(allowlist.ensure_within_allowed_roots(&present).is_ok());
+        allowlist.authorize_workspace_path(&later).unwrap();
+        let saved = fs::read_to_string(&persist).unwrap();
+        let lines: Vec<&str> = saved.lines().collect();
+        assert!(
+            lines.contains(&missing.as_str()),
+            "a folder that is missing now must stay remembered: {lines:?}"
+        );
+        assert_eq!(lines.len(), 3);
+
+        // The total stays within the cap even with unresolved lines.
+        for index in 0..MAX_WORKSPACE_ROOTS {
+            let folder = root.join(format!("folder-{index}"));
+            fs::create_dir(&folder).unwrap();
+            allowlist.authorize_workspace_path(&folder).unwrap();
+        }
+        let saved = fs::read_to_string(&persist).unwrap();
+        assert_eq!(saved.lines().count(), MAX_WORKSPACE_ROOTS);
+
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

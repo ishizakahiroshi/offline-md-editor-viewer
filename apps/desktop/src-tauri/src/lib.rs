@@ -708,6 +708,8 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     atomic_write_checked(path, data, None)
 }
 
+const ATOMIC_WRITE_TEMP_PREFIX: &str = ".offline-md-editor-viewer-save-";
+
 fn atomic_write_checked(path: &Path, data: &[u8], expected: Option<&str>) -> Result<(), String> {
     if expected == Some("new") {
         return publish_new_bytes(path, data);
@@ -716,17 +718,17 @@ fn atomic_write_checked(path: &Path, data: &[u8], expected: Option<&str>) -> Res
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .ok_or_else(|| "Target path has no parent directory.".to_string())?;
-    let file_name = path
-        .file_name()
+    path.file_name()
         .ok_or_else(|| "Target path has no file name.".to_string())?;
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let pid = std::process::id();
-    let mut tmp_name = std::ffi::OsString::from(file_name);
-    tmp_name.push(format!(".tmp.{}.{}", pid, nanos));
-    let tmp_path = parent.join(tmp_name);
+    // Fixed-length name that does not depend on the target's name, so a target whose name
+    // is already close to the 255-character limit can still be saved. Same folder, so the
+    // final rename stays on one volume.
+    let tmp_path = parent.join(format!("{}{}-{}.tmp", ATOMIC_WRITE_TEMP_PREFIX, pid, nanos));
 
     let result = (|| -> Result<(), String> {
         let mut file = fs::File::create(&tmp_path).map_err(|err| err.to_string())?;
@@ -2356,7 +2358,7 @@ mod tests {
             .expect("read dir")
             .filter_map(|entry| entry.ok())
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.contains(".tmp."))
+            .filter(|name| name.starts_with(ATOMIC_WRITE_TEMP_PREFIX))
             .collect();
         assert!(
             leftovers.is_empty(),
@@ -2372,6 +2374,22 @@ mod tests {
             let _ = fs::set_permissions(&target, perms);
         }
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn guarded_write_saves_a_file_whose_name_is_near_the_length_limit() {
+        use sha2::{Digest, Sha256};
+        let root = test_directory("long-name");
+        // 250 characters: allowed for the file itself, but too long for a temporary
+        // name built by appending a suffix to it.
+        let name = format!("{}.md", "n".repeat(247));
+        let path = root.join(&name);
+        fs::write(&path, b"current").unwrap();
+        let current = format!("{:x}", Sha256::digest(b"current"));
+        atomic_write_checked(&path, b"saved", Some(&current)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"saved");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

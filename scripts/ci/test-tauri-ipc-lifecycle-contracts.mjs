@@ -146,9 +146,12 @@ assert.match(rust, /fn pending_launch_queue_drops_new_entries_once_full/);
 
 // The main WebView must never leave the app origin; external pages open through
 // desktop_open_external_url instead.
-assert.match(rust, /fn is_app_navigation_allowed\(url: &tauri::Url\) -> bool/);
-assert.match(rust, /\.on_navigation\(\|_webview, url\| is_app_navigation_allowed\(url\)\)/);
+// `tauri dev` serves the page from its dev server, so only dev builds also allow that origin.
+assert.match(rust, /fn is_app_navigation_allowed\(url: &tauri::Url, dev_server: Option<&tauri::Url>\) -> bool/);
+assert.match(rust, /\.on_navigation\(\|webview, url\| \{\s*is_app_navigation_allowed\(url, app_dev_server_url\(webview\)\.as_ref\(\)\)\s*\}\)/);
+assert.match(rust, /#\[cfg\(dev\)\]\s*\{\s*webview\.config\(\)\.build\.dev_url\.clone\(\)\s*\}\s*#\[cfg\(not\(dev\)\)\]/);
 assert.match(rust, /fn app_navigation_stays_on_the_app_origin/);
+assert.match(rust, /fn app_navigation_allows_the_dev_server_only_when_one_is_given/);
 
 // The HTML meta CSP applies on top of the Tauri CSP in the desktop WebView. Its
 // connect-src 'none' blocked the IPC endpoint and forced the postMessage fallback, so the

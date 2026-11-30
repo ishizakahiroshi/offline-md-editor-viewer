@@ -40,6 +40,9 @@ const copyFileSection = functionSection(rust, "copy_file_no_replace", "copy_dir_
 requireText(copyFileSection, "read_zone_identifier(source)?", "copy keeps the download mark");
 requireText(copyFileSection, "write_zone_identifier(destination, mark)?", "copy keeps the download mark");
 requireText(rust, "copies_and_cross_volume_moves_keep_the_download_mark", "download mark unit test");
+// A destination without alternate data streams (FAT/exFAT) still receives the copy, as before.
+requireText(rust, "Err(err) if volume_lacks_streams(&err) => return Ok(()),", "copy to a volume without streams");
+requireText(rust, "copies_to_a_volume_without_streams_are_made_without_the_mark", "volume without streams unit test");
 
 requireText(rust, "truncated: bool", "listing truncation contract");
 requireText(rust, "warnings: Vec<String>", "listing warning contract");

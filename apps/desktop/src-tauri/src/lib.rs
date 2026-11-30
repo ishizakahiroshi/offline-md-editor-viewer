@@ -1422,8 +1422,10 @@ const MAX_COPY_DEPTH: usize = 64;
 // Windows keeps the "downloaded from the internet" mark (Mark-of-the-Web) in the
 // Zone.Identifier alternate data stream. copy_file_no_replace writes only the main stream,
 // so the mark is carried over explicitly: a copy or a cross-drive move must not make a
-// downloaded file look local. If the source has a mark that the destination volume cannot
-// store (for example FAT/exFAT), the copy fails instead of dropping it.
+// downloaded file look local. A destination volume that has no alternate data streams at
+// all (for example FAT/exFAT, or a share without stream support) cannot store the mark;
+// copies there are still made without it, as before the mark was carried over. Any other
+// failure to write the mark removes the copy.
 #[cfg_attr(not(windows), allow(dead_code))]
 const ZONE_IDENTIFIER_STREAM: &str = ":Zone.Identifier";
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -1436,23 +1438,25 @@ fn stream_path(path: &Path, stream: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+// Errors Windows returns for a stream name on a volume without alternate data streams.
 #[cfg(windows)]
-fn read_zone_identifier(source: &Path) -> Result<Option<Vec<u8>>, String> {
+fn volume_lacks_streams(err: &io::Error) -> bool {
     const ERROR_NOT_SUPPORTED: i32 = 50;
     const ERROR_INVALID_PARAMETER: i32 = 87;
     const ERROR_INVALID_NAME: i32 = 123;
+    matches!(
+        err.raw_os_error(),
+        Some(ERROR_NOT_SUPPORTED | ERROR_INVALID_PARAMETER | ERROR_INVALID_NAME)
+    )
+}
+
+#[cfg(windows)]
+fn read_zone_identifier(source: &Path) -> Result<Option<Vec<u8>>, String> {
     let stream = match fs::File::open(stream_path(source, ZONE_IDENTIFIER_STREAM)) {
         Ok(stream) => stream,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         // Volumes without alternate data streams cannot hold a mark in the first place.
-        Err(err)
-            if matches!(
-                err.raw_os_error(),
-                Some(ERROR_NOT_SUPPORTED | ERROR_INVALID_PARAMETER | ERROR_INVALID_NAME)
-            ) =>
-        {
-            return Ok(None)
-        }
+        Err(err) if volume_lacks_streams(&err) => return Ok(None),
         Err(err) => {
             return Err(format!(
                 "Could not read the download mark (Zone.Identifier) of the source: {}",
@@ -1472,18 +1476,29 @@ fn read_zone_identifier(_source: &Path) -> Result<Option<Vec<u8>>, String> {
 
 #[cfg(windows)]
 fn write_zone_identifier(destination: &Path, mark: &[u8]) -> Result<(), String> {
-    use std::io::Write;
+    store_zone_identifier(
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(stream_path(destination, ZONE_IDENTIFIER_STREAM)),
+        mark,
+    )
+}
+
+#[cfg(windows)]
+fn store_zone_identifier(stream: io::Result<fs::File>, mark: &[u8]) -> Result<(), String> {
     let failed = |err: io::Error| {
         format!(
             "Could not keep the download mark (Zone.Identifier) on the copy, so the copy was not made: {}",
             err
         )
     };
-    let mut stream = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(stream_path(destination, ZONE_IDENTIFIER_STREAM))
-        .map_err(failed)?;
+    let mut stream = match stream {
+        Ok(stream) => stream,
+        // The destination volume has no alternate data streams: copy without the mark.
+        Err(err) if volume_lacks_streams(&err) => return Ok(()),
+        Err(err) => return Err(failed(err)),
+    };
     stream.write_all(mark).map_err(failed)?;
     stream.sync_all().map_err(failed)
 }
@@ -1665,11 +1680,29 @@ fn desktop_open_external_url(url: String) -> Result<(), String> {
 // app origin (a link or image map that slipped past the preview's link handling) would put
 // a remote page inside the app window, where it cannot call desktop_force_close_window and
 // the close button stops working. External pages go through desktop_open_external_url.
-fn is_app_navigation_allowed(url: &tauri::Url) -> bool {
+// `dev_server` is the page origin `tauri dev` serves from; it is only passed in dev builds.
+fn is_app_navigation_allowed(url: &tauri::Url, dev_server: Option<&tauri::Url>) -> bool {
+    if dev_server.is_some_and(|dev_server| dev_server.origin() == url.origin()) {
+        return true;
+    }
     match url.scheme() {
         "tauri" => url.host_str() == Some("localhost"),
         "http" | "https" => url.host_str() == Some("tauri.localhost"),
         _ => false,
+    }
+}
+
+// In dev builds the WebView loads the page from the `tauri dev` server (build.devUrl, or the
+// CLI's built-in server when devUrl is not set). Release builds never allow it.
+fn app_dev_server_url<R: tauri::Runtime>(webview: &tauri::Webview<R>) -> Option<tauri::Url> {
+    #[cfg(dev)]
+    {
+        webview.config().build.dev_url.clone()
+    }
+    #[cfg(not(dev))]
+    {
+        let _ = webview;
+        None
     }
 }
 
@@ -1918,7 +1951,9 @@ pub fn run() {
         .manage(WorkspaceAllowlist::load())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("app-navigation-guard")
-                .on_navigation(|_webview, url| is_app_navigation_allowed(url))
+                .on_navigation(|webview, url| {
+                    is_app_navigation_allowed(url, app_dev_server_url(webview).as_ref())
+                })
                 .build(),
         )
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
@@ -2220,6 +2255,22 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn copies_to_a_volume_without_streams_are_made_without_the_mark() {
+        const ERROR_ACCESS_DENIED: i32 = 5;
+        let mark = b"[ZoneTransfer]\r\nZoneId=3\r\n";
+        // FAT/exFAT volumes and some shares refuse the stream name itself.
+        for code in [50, 87, 123] {
+            assert!(store_zone_identifier(Err(io::Error::from_raw_os_error(code)), mark).is_ok());
+        }
+        assert!(store_zone_identifier(
+            Err(io::Error::from_raw_os_error(ERROR_ACCESS_DENIED)),
+            mark
+        )
+        .is_err());
+    }
+
     #[test]
     fn cross_volume_move_keeps_directory_containing_a_link() {
         let root = test_directory("move-link");
@@ -2300,7 +2351,7 @@ mod tests {
 
     #[test]
     fn app_navigation_stays_on_the_app_origin() {
-        let allowed = |url: &str| is_app_navigation_allowed(&tauri::Url::parse(url).unwrap());
+        let allowed = |url: &str| is_app_navigation_allowed(&tauri::Url::parse(url).unwrap(), None);
         assert!(allowed(
             "http://tauri.localhost/offline-md-editor-viewer.html"
         ));
@@ -2314,6 +2365,27 @@ mod tests {
         assert!(!allowed("tauri://example.invalid/"));
         assert!(!allowed("file:///C:/notes/a.md"));
         assert!(!allowed("data:text/html,x"));
+    }
+
+    #[test]
+    fn app_navigation_allows_the_dev_server_only_when_one_is_given() {
+        let dev_server = tauri::Url::parse("http://127.0.0.1:1430").unwrap();
+        let allowed = |url: &str| {
+            is_app_navigation_allowed(&tauri::Url::parse(url).unwrap(), Some(&dev_server))
+        };
+        assert!(allowed(
+            "http://127.0.0.1:1430/offline-md-editor-viewer.html"
+        ));
+        assert!(allowed(
+            "http://tauri.localhost/offline-md-editor-viewer.html"
+        ));
+        assert!(!allowed("http://127.0.0.1:1431/"));
+        assert!(!allowed("https://127.0.0.1:1430/"));
+        assert!(!allowed("https://example.invalid/"));
+        assert!(!is_app_navigation_allowed(
+            &tauri::Url::parse("http://127.0.0.1:1430/").unwrap(),
+            None
+        ));
     }
 
     #[test]

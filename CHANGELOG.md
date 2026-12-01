@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- Preview: Markdown image maps (`<map>` / `<area>`) are no longer rendered, and `area` links go through the same link handling as other links. Clicking an image area could leave the app page without checking the External links setting.
+- Desktop edition: the app window stays on the app page. Navigation to any other page is refused; external links still open in your browser through the External links setting.
+- Desktop edition: copying, pasting or dropping files in the folder tree, and moving them across drives, keeps Windows' "downloaded from the internet" mark (Mark-of-the-Web), as Explorer does. On drives that cannot store the mark, such as FAT / exFAT USB drives, files are copied without it as before.
+
+### Fixed
+
+- Desktop edition: a junction folder chosen in the Open folder dialog now opens. When a chosen folder cannot be opened, an error is shown instead of an empty folder.
+- Desktop edition: files whose names are close to the 255-character limit can now be saved over.
+- Desktop edition: remembered folders on a drive or share that is not available at startup are kept, so they open again once it is back.
+- Desktop edition: regular-expression search works again. The desktop Content Security Policy now allows the `blob:` worker it runs in (`worker-src blob:`, replacing the `worker-src 'none'` added in 0.3.0); `child-src 'none'` is unchanged.
+- Desktop edition: the bundled page now allows the app's local IPC endpoint in its own Content Security Policy, so opening and saving large files no longer goes through the slower fallback channel.
+- Browser edition: moving, copying, pasting, renaming and dropping files in the folder tree no longer loads each whole file into memory first. A rename whose write fails removes the empty file it created and keeps the original.
+- Copying part of a paragraph as Markdown now escapes `<` and `&`, so text such as `<br>` or `&copy;` stays literal where you paste it.
+
 ## 0.5.0 - 2026-11-25
 
 ### Added

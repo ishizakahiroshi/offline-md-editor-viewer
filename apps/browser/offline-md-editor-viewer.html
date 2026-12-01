@@ -5393,7 +5393,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 
 - **No file uploads.** Markdown files are read and rendered locally in your browser or desktop WebView.
 - **No CDN.** Runtime libraries and icons are bundled with the app.
-- **No app network calls.** Release builds use \`connect-src 'none'\` in the Content Security Policy.
+- **No app network calls.** The browser edition uses \`connect-src 'none'\` in the Content Security Policy. The desktop edition allows only its own local IPC endpoint (\`connect-src ipc: http://ipc.localhost\`), which does not leave the app.
 - **External links are opt-in.** \`http\` / \`https\` links open only when you enable the External links setting and click a link.
 - **Desktop file access is scoped (Windows).** The desktop edition only reads and writes inside folders you authorized by opening, saving, launching, or dropping them. Paths outside those folders are rejected by the Rust backend. After updating to this version, reopen your folder once so it is authorized again.
 
@@ -5631,7 +5631,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 
 - **ファイルをアップロードしません。** Markdown ファイルはブラウザまたはデスクトップ WebView 内でローカルに読み込み・描画します。
 - **CDN を使いません。** 実行時ライブラリとアイコンはアプリに同梱しています。
-- **アプリから外部通信しません。** リリース版は Content Security Policy の \`connect-src 'none'\` を使います。
+- **アプリから外部通信しません。** ブラウザ版は Content Security Policy の \`connect-src 'none'\` を使います。デスクトップ版はアプリ内部の IPC（\`connect-src ipc: http://ipc.localhost\`）だけを許可し、アプリの外へは接続しません。
 - **外部リンクは任意です。** \`http\` / \`https\` リンクは、設定で「外部リンク」を有効にしてクリックした場合だけ開きます。
 - **デスクトップ版のファイルアクセスは範囲を限定します（Windows）。** デスクトップ版は、開く・保存する・関連付けで起動する・ドロップして認可したフォルダの中だけを読み書きします。その外のパスは Rust 側で拒否します。このバージョンへ更新した直後は、フォルダを一度開き直すと再び認可されます。
 
@@ -8702,7 +8702,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       document.getElementById("sharingClose").addEventListener("click", () => sharingDialog.close());
       sharingPrintButton.addEventListener("click", sharingPrintCurrent);
       sharingPaper.addEventListener("click", event => {
-        if (event.target.closest("a")) event.preventDefault();
+        if (event.target.closest("a, area")) event.preventDefault();
       });
 
       // Clone the selected nodes and their semantic ancestors. Range.cloneContents
@@ -8739,7 +8739,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function sharingMarkdown(node) {
-        if (node.nodeType === Node.TEXT_NODE) return node.data.replace(/([\\`*_\[\]~])/g, "\\$1");
+        if (node.nodeType === Node.TEXT_NODE) return node.data.replace(/([\\`*_\[\]~<&])/g, "\\$1");
         if (node.nodeType !== Node.ELEMENT_NODE) return "";
         const inner = () => Array.from(node.childNodes, sharingMarkdown).join("");
         const destination = value => /[()<>\s]/.test(value || "")
@@ -9493,8 +9493,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const MAX_FILE_BYTES = 64 * 1024 * 1024;
       const MARKDOWN_SANITIZE_OPTIONS = {
         USE_PROFILES: { html: true },
-        FORBID_TAGS: ["base", "embed", "iframe", "link", "meta", "object", "script", "style"],
-        FORBID_ATTR: ["formaction", "srcdoc", "srcset", "style"]
+        // Image maps (<map>/<area href>/usemap) navigate the page on click without going
+        // through the <a> link handling, so they are not allowed in previews.
+        FORBID_TAGS: ["area", "base", "embed", "iframe", "link", "map", "meta", "object", "script", "style"],
+        FORBID_ATTR: ["formaction", "srcdoc", "srcset", "style", "usemap"]
       };
 
       function sanitizeMarkdownHtml(rawHtml) {
@@ -13237,11 +13239,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       // Copy source file handle into targetParentHandle, auto-resolving name collisions.
       async function copyFileHandleToDirectory(sourceHandle, targetParentHandle, name) {
         const destName = await resolveUniqueWebName(targetParentHandle, name);
+        // Pass the File (Blob) through so the writable streams it instead of
+        // allocating the whole file; tree copies have no size limit.
         const sourceFile = await sourceHandle.getFile();
-        const sourceBytes = await sourceFile.arrayBuffer();
         const targetHandle = await targetParentHandle.getFileHandle(destName, { create: true });
         try {
-          await writeFileHandleBytes(targetHandle, sourceBytes);
+          await writeFileHandleBytes(targetHandle, sourceFile);
         } catch (err) {
           try {
             await targetParentHandle.removeEntry(destName);
@@ -13258,9 +13261,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         for await (const child of sourceHandle.values()) {
           if (child.kind === "file") {
             const childFile = await child.getFile();
-            const childBytes = await childFile.arrayBuffer();
             const childDest = await targetHandle.getFileHandle(child.name, { create: true });
-            await writeFileHandleBytes(childDest, childBytes);
+            await writeFileHandleBytes(childDest, childFile);
           } else if (child.kind === "directory") {
             const subDir = await targetHandle.getDirectoryHandle(child.name, { create: true });
             await copyDirectoryContents(child, subDir);
@@ -13290,10 +13292,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (entry.isFile) {
           const file = await getFileFromEntry(entry);
           const destName = await resolveUniqueWebName(targetParentHandle, entry.name);
-          const sourceBytes = await file.arrayBuffer();
           const targetHandle = await targetParentHandle.getFileHandle(destName, { create: true });
           try {
-            await writeFileHandleBytes(targetHandle, sourceBytes);
+            await writeFileHandleBytes(targetHandle, file);
           } catch (err) {
             try {
               await targetParentHandle.removeEntry(destName);
@@ -13626,8 +13627,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           error.code = "ALREADY_EXISTS";
           throw error;
         }
-        const sourceBytes = await oldFile.arrayBuffer();
-        await writeFileHandleBytes(newHandle, sourceBytes);
+        try {
+          await writeFileHandleBytes(newHandle, oldFile);
+        } catch (err) {
+          // Remove only the empty file this rename just created; the original stays.
+          const created = await parentHandle.getFileHandle(newName).catch(() => null);
+          if (created && await created.isSameEntry(newHandle) && (await created.getFile()).size === 0) {
+            await parentHandle.removeEntry(newName).catch(() => {});
+          }
+          throw err;
+        }
         await parentHandle.removeEntry(entry.name);
         return { handle: newHandle };
       }
@@ -15082,7 +15091,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function handleLinkActivation(e) {
         if (e.defaultPrevented) return;
         if (e.type === "auxclick" && e.button !== 1) return;
-        const a = e.target.closest("a");
+        const a = e.target.closest("a, area");
         if (!a) return;
         if (preview.contains(a) && sharingFollowHeading(e, a)) return;
         if (handleDirectoryRelativeLinkClick(e, a)) return;

@@ -90,6 +90,9 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/check-consistency.ps1
 
+      - name: Check the release tag version gate
+        run: node scripts/ci/test-release-tag-version.mjs
+
   desktop:
     name: Windows desktop lint
     runs-on: windows-latest

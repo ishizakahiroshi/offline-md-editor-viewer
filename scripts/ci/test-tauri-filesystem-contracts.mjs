@@ -35,6 +35,14 @@ requireText(moveSection, "move_across_devices", "cross-volume move fallback");
 requireText(rust, "unique_temp_sibling", "owned move temporary");
 requireText(rust, "copy_file_no_replace", "copy no-clobber");
 assert.doesNotMatch(rust, /fs::copy\s*\(/, "filesystem copies must claim destinations atomically");
+// Copies and cross-drive moves must keep the Mark-of-the-Web (Zone.Identifier stream).
+const copyFileSection = functionSection(rust, "copy_file_no_replace", "copy_dir_recursive");
+requireText(copyFileSection, "read_zone_identifier(source)?", "copy keeps the download mark");
+requireText(copyFileSection, "write_zone_identifier(destination, mark)?", "copy keeps the download mark");
+requireText(rust, "copies_and_cross_volume_moves_keep_the_download_mark", "download mark unit test");
+// A destination without alternate data streams (FAT/exFAT) still receives the copy, as before.
+requireText(rust, "Err(err) if volume_lacks_streams(&err) => return Ok(()),", "copy to a volume without streams");
+requireText(rust, "copies_to_a_volume_without_streams_are_made_without_the_mark", "volume without streams unit test");
 
 requireText(rust, "truncated: bool", "listing truncation contract");
 requireText(rust, "warnings: Vec<String>", "listing warning contract");
@@ -61,6 +69,12 @@ requireText(rust, "ensure_within_allowed_roots", "workspace allowlist enforce");
 requireText(rust, "authorize_workspace_path", "workspace allowlist authorize");
 requireText(rust, "WORKSPACE_ROOTS_FILE_NAME", "workspace allowlist persistence");
 requireText(rust, "allowlist_denies_paths_outside_authorized_roots", "workspace allowlist unit test");
+// A folder picked in the dialog that cannot be authorized must be reported, not returned.
+const folderDialog = functionSection(rust, "desktop_open_directory_dialog", "decode_hex_nibble");
+requireText(folderDialog, "Result<Option<String>, String>", "folder dialog reports authorization errors");
+assert.doesNotMatch(folderDialog, /let _ = allowlist\.authorize_workspace_path/, "folder dialog must not discard authorization errors");
+requireText(rust, "allowlist_accepts_a_junction_folder_chosen_in_the_dialog", "junction folder unit test");
+requireText(rust, "allowlist_keeps_remembered_folders_that_are_missing_at_startup", "unresolved root unit test");
 requireText(readSection, "ensure_within_allowed_roots", "read gated by allowlist");
 requireText(renameSection, "ensure_within_allowed_roots", "rename gated by allowlist");
 requireText(moveSection, "ensure_within_allowed_roots", "move gated by allowlist");

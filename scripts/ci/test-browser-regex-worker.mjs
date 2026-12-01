@@ -130,6 +130,13 @@ assert.equal(
 );
 
 assert.match(html, /worker-src blob:/);
+// The desktop WebView enforces the Tauri CSP as well as the HTML meta, so the regex
+// Worker (a blob: URL) also needs worker-src blob: there.
+const tauriConf = JSON.parse(fs.readFileSync(new URL("../../apps/desktop/src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+const tauriCsp = tauriConf.app.security.csp;
+assert.match(tauriCsp, /(^|;)\s*worker-src blob:\s*(;|$)/, "desktop CSP must allow the blob: regex Worker");
+assert.doesNotMatch(tauriCsp, /worker-src 'none'/);
+assert.match(tauriCsp, /(^|;)\s*child-src 'none'\s*(;|$)/);
 assert.match(html, /REGEX_FIND_TIMEOUT_MS = 750/);
 assert.match(html, /regexFindWorker\.terminate\(\)/);
 assert.match(html, /generation !== findGeneration/);

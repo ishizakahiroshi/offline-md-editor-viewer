@@ -58,7 +58,7 @@ ai_author_model_source: unavailable
 ## 保存と提出
 
 - 指示書の予定branch: `dots/audit-recent-20261011`。公開対象はこのフォルダの指示、正典snapshot、手続きの看板だけ。
-- 手元plan予定: `docs/local/plan_audit_app_recent-20261011.md`。
+- 手元plan予定: `docs/local/archive/plan_audit_app_recent-20261011.md`。
 - 手元report予定: `docs/obsidian/report_audit_app_recent-commits_2026-10-11.md` と同名HTML。どちらも既存のGit管理外entryから保存する。
 - dots側ではplanを`docs/local/`、reportを`docs/obsidian/`のignoredな一時成果として作る。entryがない環境では実行前に保存可否を報告し、手元のVaultを推測しない。保存不能なら正典どおり私有会話へMarkdownを返し、HTML未生成の理由を示す。
 - 未修正finding/PoC/秘密/私有会話locatorを公開branchやIssueに載せない。私有会話で根拠を渡し、手元担当が正式reportへ記録する。長い成果の受渡し経路が必要なら先に相談する。

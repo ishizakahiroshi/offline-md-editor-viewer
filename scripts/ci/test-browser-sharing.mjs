@@ -4,6 +4,10 @@ import vm from "node:vm";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const html = read("../../apps/browser/offline-md-editor-viewer.html");
+assert.ok(html.includes("openSharingPrint(true)"), "Ctrl/Cmd+P invokes clean Markdown printing");
+assert.ok(html.includes("#sharingPaper pre {"), "print stylesheet styles code blocks");
+assert.match(html, /@page sharingDark\s*\{[^}]*background:#111827/);
+assert.match(html, /body\.sharing-print-dark > #sharingPaper\s*\{[^}]*page:sharingDark; min-height:297mm/);
 const context = vm.createContext({});
 vm.runInContext(read("../../apps/browser/lib/marked.min.js"), context);
 
@@ -64,7 +68,7 @@ if (process.argv[2] === "--chromium") {
         range.setEnd(b, to);
         return range;
       }
-      const md = "# Heading\n\n__repeat__ [same](a.md) [same](b.md)\n\nplain\n\n| A | B |\n|---|---|\n| 1 | 2 |";
+      const md = "# Heading Title\n\n__repeat__ [same](a.md) [same](b.md)\n\nplain\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```js\nconst answer = 42;\n```";
       source.value = md;
       renderMarkdown(md.replace(/\n/g, "\r\n"));
       check(sharingFresh(sharingRender), "fresh preview");
@@ -97,6 +101,91 @@ if (process.argv[2] === "--chromium") {
       await openSharingPrint();
       check(!sharingPrintButton.disabled && sharingPaper.textContent.includes("Heading") && !sharingPaper.querySelector("button"), "clean print paper");
       sharingDialog.close();
+      const previewPrintButton = document.getElementById("printPreviewBtn");
+      check(previewPrintButton.getAttribute("aria-label") === sharingPrintButton.textContent, "preview print button has a localized accessible label");
+      check(document.getElementById("printPreviewLabel").textContent.trim().length > 0 &&
+        previewPrintButton.parentElement.parentElement.classList.contains("preview-header-actions"), "preview header shows Print beside the zoom control");
+      check(previewPrintButton.getBoundingClientRect().width > 48 &&
+        previewPrintButton.querySelector("svg").getBoundingClientRect().width > 0, "Print button keeps enough width for its icon and label");
+      const colorToggle = document.getElementById("printColorToggle");
+      const darkToggle = document.getElementById("printDarkToggle");
+      const printScale = document.getElementById("printScaleInput");
+      const printSettingsPopover = document.getElementById("printSettingsPopover");
+      const printSettingsButton = document.getElementById("printSettingsBtn");
+      check(colorToggle.parentElement.classList.contains("toggle-switch") &&
+        colorToggle.nextElementSibling.classList.contains("toggle-slider") &&
+        darkToggle.parentElement.classList.contains("toggle-switch") &&
+        darkToggle.nextElementSibling.classList.contains("toggle-slider"),
+      "print options use the app's shared toggle switches");
+      check(!document.getElementById("printSettingsDone"), "print settings have no redundant bottom close button");
+      const syntaxToken = sharingPaper.querySelector("code.hljs .hljs-keyword");
+      check(colorToggle.checked && !darkToggle.checked && syntaxToken &&
+        getComputedStyle(syntaxToken).color === "rgb(207, 34, 46)",
+        "color printing and syntax colors are enabled by default");
+      check(previewPrintButton.parentElement === printSettingsButton.parentElement &&
+        previewPrintButton.nextElementSibling === printSettingsButton &&
+        previewPrintButton.parentElement.classList.contains("preview-print-group"),
+      "Print and settings controls are joined");
+      printSettingsButton.click();
+      const settingsRect = printSettingsPopover.getBoundingClientRect();
+      check(!printSettingsPopover.classList.contains("hidden"), "print settings popover opens");
+      check(printSettingsButton.getAttribute("aria-expanded") === "true" &&
+        printSettingsPopover.getAttribute("aria-modal") === "false", "print settings remain non-modal");
+      check(settingsRect.top >= printSettingsButton.getBoundingClientRect().bottom,
+        "print settings open below the gear button (" + settingsRect.top + " / " + printSettingsButton.getBoundingClientRect().bottom + ")");
+      window.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true}));
+      check(printSettingsPopover.classList.contains("hidden") &&
+        printSettingsButton.getAttribute("aria-expanded") === "false", "Escape dismisses print settings");
+      printSettingsButton.click();
+      check(printScale.value === "100" &&
+        printScale.style.getPropertyValue("--range-progress") === "37.5%",
+      "print settings open at 100% with a positioned slider fill");
+      colorToggle.checked = false;
+      colorToggle.dispatchEvent(new Event("change", {bubbles:true}));
+      darkToggle.checked = true;
+      darkToggle.dispatchEvent(new Event("change", {bubbles:true}));
+      printScale.value = "125";
+      printScale.dispatchEvent(new Event("input", {bubbles:true}));
+      check(document.getElementById("printScaleOutput").textContent === "125%" &&
+        printScale.style.getPropertyValue("--range-progress") === "68.75%",
+      "print scale control updates its percentage and slider fill");
+      document.getElementById("printSettingsClose").click();
+      check(printSettingsPopover.classList.contains("hidden") &&
+        printSettingsButton.getAttribute("aria-expanded") === "false", "Done dismisses print settings");
+      const originalDocumentTitle = document.title;
+      window.dispatchEvent(new Event("beforeprint"));
+      check(document.body.classList.contains("sharing-print") && sharingPaper.parentNode === document.body &&
+        sharingPaper.querySelector(".paper-title").textContent === "heading-title" &&
+        document.title === "heading-title" && document.body.classList.contains("sharing-print-grayscale") &&
+        document.body.classList.contains("sharing-print-dark") &&
+        sharingPaper.style.getPropertyValue("--sharing-print-scale") === "1.25",
+      "first H1, grayscale, dark background, and custom scale are applied to print");
+      window.dispatchEvent(new Event("afterprint"));
+      check(!document.body.classList.contains("sharing-print") && !document.body.contains(sharingPaper) &&
+        sharingPaper.childElementCount === 0 && document.title === originalDocumentTitle, "native print restores document state");
+      printSettingsButton.click();
+      colorToggle.checked = true;
+      colorToggle.dispatchEvent(new Event("change", {bubbles:true}));
+      darkToggle.checked = false;
+      darkToggle.dispatchEvent(new Event("change", {bubbles:true}));
+      printScale.value = "100";
+      printScale.dispatchEvent(new Event("input", {bubbles:true}));
+      document.getElementById("printSettingsClose").click();
+      let printCalls = 0;
+      window.print = () => {
+        printCalls++;
+        window.dispatchEvent(new Event("beforeprint"));
+        window.dispatchEvent(new Event("afterprint"));
+      };
+      const printShortcut = new KeyboardEvent("keydown", {bubbles:true, cancelable:true, key:"p", ctrlKey:true});
+      window.dispatchEvent(printShortcut);
+      check(printShortcut.defaultPrevented, "Ctrl+P is handled by Markdown print");
+      await new Promise(resolve => setTimeout(resolve, 0));
+      check(printCalls === 1 && !sharingDialog.open, "Ctrl+P opens the native print dialog for the clean document");
+      check(!document.body.classList.contains("sharing-print") && sharingPaper.parentNode === sharingDialog, "print state is cleaned up");
+      previewPrintButton.click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      check(printCalls === 2 && !sharingDialog.open, "preview print button opens the native print dialog");
       source.value = "10. first\n11. second\n\nprefix # literal\n\n- [x] done\n- [ ] pending";
       renderMarkdown(source.value);
       const item = preview.querySelectorAll("ol li")[1].firstChild;

@@ -1938,6 +1938,45 @@
       overflow: hidden;
     }
 
+    .preview-panel .panel-header > #previewHeader {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .preview-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+
+    .preview-print-group {
+      display: inline-flex;
+      align-items: stretch;
+      gap: 0;
+      height: var(--icon-control-size);
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      flex: 0 0 auto;
+    }
+
+    .preview-print-group .icon-btn {
+      height: 100%;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    .preview-print-group .print-preview-btn {
+      border-right: 1px solid var(--line);
+    }
+
+    .preview-print-group .icon-btn:hover {
+      background: var(--accent-soft);
+    }
+
     [data-density="compact"] .panel-header {
       padding: 6px 9px;
     }
@@ -2223,6 +2262,19 @@
     .icon-btn svg {
       width: 16px;
       height: 16px;
+    }
+
+    .icon-btn.print-preview-btn {
+      width: auto;
+      flex: 0 0 auto;
+      gap: 6px;
+      padding: 0 9px;
+      white-space: nowrap;
+      font-size: calc(0.78rem * var(--app-font-scale));
+    }
+
+    .icon-btn.print-preview-btn svg {
+      flex: 0 0 16px;
     }
 
     .file-list {
@@ -4282,25 +4334,181 @@
     .sharing-dialog li button { max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:start; }
     .sharing-copy-menu { position:fixed; z-index:9999; padding:4px; border:1px solid var(--muted); border-radius:.5rem; background:var(--panel); color:var(--text); }
     .sharing-copy-menu button { display:block; width:100%; text-align:start; }
+    .print-settings-popover { position:fixed; z-index:35; box-sizing:border-box; width:min(22rem,calc(100vw - 2rem)); max-width:calc(100vw - 2rem); max-height:calc(100vh - 24px); overflow:auto; padding:1rem; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:.7rem; box-shadow:var(--shadow); }
+    .print-settings-popover.hidden { display:none; }
+    .print-settings-popover header { display:flex; align-items:center; justify-content:space-between; gap:.7rem; margin-bottom:1rem; }
+    .print-settings-popover h2 { margin:0; font-size:1.1rem; }
+    .print-settings-color { display:flex; align-items:center; gap:.55rem; margin-bottom:1rem; }
+    .print-settings-scale { display:grid; grid-template-columns:1fr auto; align-items:center; gap:.5rem; }
+    .print-settings-scale input[type="range"] {
+      grid-column:1 / -1;
+      width:100%;
+      height:24px;
+      margin:0;
+      padding:0;
+      appearance:none;
+      -webkit-appearance:none;
+      background:transparent;
+      cursor:pointer;
+    }
+    .print-settings-scale input[type="range"]::-webkit-slider-runnable-track {
+      height:6px;
+      border:1px solid var(--line);
+      border-radius:999px;
+      background:linear-gradient(to right, var(--accent) 0%, var(--accent) var(--range-progress, 37.5%), var(--toggle-off-bg) var(--range-progress, 37.5%), var(--toggle-off-bg) 100%);
+    }
+    .print-settings-scale input[type="range"]::-webkit-slider-thumb {
+      width:16px;
+      height:16px;
+      margin-top:-5px;
+      appearance:none;
+      -webkit-appearance:none;
+      border:2px solid var(--panel);
+      border-radius:50%;
+      background:var(--accent);
+      box-shadow:0 0 0 1px var(--accent);
+    }
+    .print-settings-scale input[type="range"]::-moz-range-track {
+      height:6px;
+      border:1px solid var(--line);
+      border-radius:999px;
+      background:linear-gradient(to right, var(--accent) 0%, var(--accent) var(--range-progress, 37.5%), var(--toggle-off-bg) var(--range-progress, 37.5%), var(--toggle-off-bg) 100%);
+    }
+    .print-settings-scale input[type="range"]::-moz-range-thumb {
+      box-sizing:border-box;
+      width:16px;
+      height:16px;
+      border:2px solid var(--panel);
+      border-radius:50%;
+      background:var(--accent);
+      box-shadow:0 0 0 1px var(--accent);
+    }
+    .print-settings-scale input[type="range"]:focus-visible {
+      outline:2px solid var(--accent);
+      outline-offset:3px;
+      border-radius:999px;
+    }
+    .print-settings-scale output { padding:.15rem .4rem; border-radius:.35rem; background:var(--badge-bg); color:var(--accent); font-variant-numeric:tabular-nums; }
     .sharing-paper { color:#181818; background:#fff; padding:1.5rem; margin:.8rem 0; line-height:1.5; overflow-wrap:anywhere; }
+    .sharing-paper { --sharing-print-scale:1; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
     .sharing-paper :is(h1,h2,h3,h4,h5,h6) { break-after:avoid; margin-block:.8em .4em; }
     .sharing-paper pre { white-space:pre-wrap; overflow-wrap:anywhere; }
     .sharing-paper table { width:100%; border-collapse:collapse; table-layout:fixed; }
     .sharing-paper td,.sharing-paper th { border:1px solid #aaa; padding:.25em; }
     .sharing-paper img { max-width:100%; height:auto; }
     .sharing-paper a { color:#163e78; }
-    .sharing-paper :is(pre,code,span) { color:inherit; background:transparent; }
+    .sharing-paper pre code.hljs { display:block; overflow:visible; padding:0; color:#24292f; background:transparent; }
+    .sharing-paper .hljs-doctag,
+    .sharing-paper .hljs-keyword,
+    .sharing-paper .hljs-meta .hljs-keyword,
+    .sharing-paper .hljs-template-tag,
+    .sharing-paper .hljs-template-variable,
+    .sharing-paper .hljs-type,
+    .sharing-paper .hljs-variable.language_ { color:#cf222e; }
+    .sharing-paper .hljs-title,
+    .sharing-paper .hljs-title.class_,
+    .sharing-paper .hljs-title.class_.inherited__,
+    .sharing-paper .hljs-title.function_ { color:#8250df; }
+    .sharing-paper .hljs-attr,
+    .sharing-paper .hljs-attribute,
+    .sharing-paper .hljs-literal,
+    .sharing-paper .hljs-meta,
+    .sharing-paper .hljs-number,
+    .sharing-paper .hljs-operator,
+    .sharing-paper .hljs-selector-attr,
+    .sharing-paper .hljs-selector-class,
+    .sharing-paper .hljs-selector-id,
+    .sharing-paper .hljs-variable { color:#0550ae; }
+    .sharing-paper .hljs-meta .hljs-string,
+    .sharing-paper .hljs-regexp,
+    .sharing-paper .hljs-string { color:#0a3069; }
+    .sharing-paper .hljs-built_in,
+    .sharing-paper .hljs-symbol { color:#953800; }
+    .sharing-paper .hljs-code,
+    .sharing-paper .hljs-comment,
+    .sharing-paper .hljs-formula { color:#6e7781; }
+    .sharing-paper .hljs-name,
+    .sharing-paper .hljs-quote,
+    .sharing-paper .hljs-selector-pseudo,
+    .sharing-paper .hljs-selector-tag { color:#116329; }
+    .sharing-paper .hljs-subst,
+    .sharing-paper .hljs-emphasis,
+    .sharing-paper .hljs-strong { color:#24292f; }
+    .sharing-paper .hljs-section { color:#0550ae; font-weight:700; }
+    .sharing-paper .hljs-bullet { color:#953800; }
+    .sharing-paper .hljs-addition { color:#116329; background-color:#dafbe1; }
+    .sharing-paper .hljs-deletion { color:#cf222e; background-color:#ffebe9; }
     .sharing-paper .paper-title { border-bottom:1px solid #aaa; padding-bottom:.4em; font-weight:bold; }
+    .sharing-paper :is(h1,h2,h3,h4,h5,h6) { color:#181818; }
     body > #sharingPaper { display:none; }
     @media print {
       /* WebView2 may add its app URL in a reserved page margin even when
          its PDF destination offers no header/footer checkbox. Keep the same
          inset on every fragment of the article, inside the printable page. */
       @page { size:A4; margin:0; background:white; }
+      @page sharingDark { size:A4; margin:0; background:#111827; }
       html:has(body.sharing-print) { height:auto!important; overflow:visible!important; background:white!important; color-scheme:only light!important; }
       body.sharing-print { display:block!important; background:#fff!important; margin:0!important; padding:0!important; height:auto!important; overflow:visible!important; }
       body.sharing-print > :not(#sharingPaper),body.sharing-print #sharingDialog::backdrop { display:none!important; }
-      body.sharing-print > #sharingPaper { display:block!important; margin:0; padding:15mm; -webkit-box-decoration-break:clone; box-decoration-break:clone; font:11pt/1.5 sans-serif; box-shadow:none; }
+      body.sharing-print > #sharingPaper { display:block!important; box-sizing:border-box; width:100%; margin:0; padding:15mm; -webkit-box-decoration-break:clone; box-decoration-break:clone; font-family:sans-serif; font-size:calc(11pt * var(--sharing-print-scale, 1)); line-height:1.5; box-shadow:none; }
+      #sharingPaper :is(h1,h2,h3,h4,h5,h6) { break-after:avoid-page; page-break-after:avoid; }
+      #sharingPaper :is(blockquote,pre,img) { break-inside:avoid; page-break-inside:avoid; }
+      #sharingPaper pre { border:1px solid #ccc; background:#f5f5f5; padding:.7em; font-family:"Cascadia Mono",Consolas,monospace; font-size:calc(9pt * var(--sharing-print-scale, 1)); line-height:1.45; }
+      #sharingPaper table { border-collapse:collapse; }
+      #sharingPaper :is(th,td) { border:1px solid #888; padding:.3em .45em; }
+      #sharingPaper th { background:#eee; }
+      #sharingPaper a { color:#111; }
+      body.sharing-print-grayscale > #sharingPaper { filter:grayscale(1); }
+      body.sharing-print-dark > #sharingPaper { page:sharingDark; min-height:297mm; background:#111827!important; color:#e6edf3!important; }
+      body.sharing-print-dark > #sharingPaper :is(h1,h2,h3,h4,h5,h6) { color:#f8fafc!important; }
+      body.sharing-print-dark > #sharingPaper .paper-title { border-color:#64748b; }
+      body.sharing-print-dark > #sharingPaper pre { border-color:#475569; background:#0b1220; }
+      body.sharing-print-dark > #sharingPaper blockquote { border-left:3px solid #64748b; padding-left:.9em; color:#cbd5e1; }
+      body.sharing-print-dark > #sharingPaper hr { border-color:#475569; }
+      body.sharing-print-dark > #sharingPaper :is(th,td) { border-color:#64748b; }
+      body.sharing-print-dark > #sharingPaper th { background:#1e293b; }
+      body.sharing-print-dark > #sharingPaper a { color:#93c5fd; }
+      body.sharing-print-dark > #sharingPaper pre code.hljs { color:#c9d1d9; }
+      body.sharing-print-dark > #sharingPaper .hljs-doctag,
+      body.sharing-print-dark > #sharingPaper .hljs-keyword,
+      body.sharing-print-dark > #sharingPaper .hljs-meta .hljs-keyword,
+      body.sharing-print-dark > #sharingPaper .hljs-template-tag,
+      body.sharing-print-dark > #sharingPaper .hljs-template-variable,
+      body.sharing-print-dark > #sharingPaper .hljs-type,
+      body.sharing-print-dark > #sharingPaper .hljs-variable.language_ { color:#ff7b72; }
+      body.sharing-print-dark > #sharingPaper .hljs-title,
+      body.sharing-print-dark > #sharingPaper .hljs-title.class_,
+      body.sharing-print-dark > #sharingPaper .hljs-title.class_.inherited__,
+      body.sharing-print-dark > #sharingPaper .hljs-title.function_ { color:#d2a8ff; }
+      body.sharing-print-dark > #sharingPaper .hljs-attr,
+      body.sharing-print-dark > #sharingPaper .hljs-attribute,
+      body.sharing-print-dark > #sharingPaper .hljs-literal,
+      body.sharing-print-dark > #sharingPaper .hljs-meta,
+      body.sharing-print-dark > #sharingPaper .hljs-number,
+      body.sharing-print-dark > #sharingPaper .hljs-operator,
+      body.sharing-print-dark > #sharingPaper .hljs-selector-attr,
+      body.sharing-print-dark > #sharingPaper .hljs-selector-class,
+      body.sharing-print-dark > #sharingPaper .hljs-selector-id,
+      body.sharing-print-dark > #sharingPaper .hljs-variable { color:#79c0ff; }
+      body.sharing-print-dark > #sharingPaper .hljs-meta .hljs-string,
+      body.sharing-print-dark > #sharingPaper .hljs-regexp,
+      body.sharing-print-dark > #sharingPaper .hljs-string { color:#a5d6ff; }
+      body.sharing-print-dark > #sharingPaper .hljs-built_in,
+      body.sharing-print-dark > #sharingPaper .hljs-symbol { color:#ffa657; }
+      body.sharing-print-dark > #sharingPaper .hljs-code,
+      body.sharing-print-dark > #sharingPaper .hljs-comment,
+      body.sharing-print-dark > #sharingPaper .hljs-formula { color:#8b949e; }
+      body.sharing-print-dark > #sharingPaper .hljs-name,
+      body.sharing-print-dark > #sharingPaper .hljs-quote,
+      body.sharing-print-dark > #sharingPaper .hljs-selector-pseudo,
+      body.sharing-print-dark > #sharingPaper .hljs-selector-tag { color:#7ee787; }
+      body.sharing-print-dark > #sharingPaper .hljs-subst,
+      body.sharing-print-dark > #sharingPaper .hljs-emphasis,
+      body.sharing-print-dark > #sharingPaper .hljs-strong { color:#c9d1d9; }
+      body.sharing-print-dark > #sharingPaper .hljs-section { color:#1f6feb; }
+      body.sharing-print-dark > #sharingPaper .hljs-bullet { color:#f2cc60; }
+      body.sharing-print-dark > #sharingPaper .hljs-addition { color:#aff5b4; background-color:#033a16; }
+      body.sharing-print-dark > #sharingPaper .hljs-deletion { color:#ffdcd7; background-color:#67060c; }
     }
   </style>
 </head>
@@ -5045,7 +5253,26 @@
       <section class="panel preview-panel" id="previewPanel">
         <div class="panel-header">
           <span id="previewHeader"></span>
-          <button id="previewZoomIndicator" class="pane-zoom-indicator" type="button" aria-expanded="false" aria-controls="paneZoomMenu">100%</button>
+          <div class="preview-header-actions">
+            <button id="previewZoomIndicator" class="pane-zoom-indicator" type="button" aria-expanded="false" aria-controls="paneZoomMenu">100%</button>
+            <div class="preview-print-group">
+              <button id="printPreviewBtn" class="icon-btn print-preview-btn" type="button" aria-label="Print / PDF" title="Print / PDF">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 9V2h12v7"/>
+                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+                  <rect x="6" y="14" width="12" height="8" rx="1"/>
+                  <path d="M18 11h.01"/>
+                </svg>
+                <span id="printPreviewLabel">Print</span>
+              </button>
+              <button id="printSettingsBtn" class="icon-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="printSettingsPopover" aria-label="Print settings" title="Print settings">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path transform="translate(0 1.5)" d="m19.4 15 .1.1a1.7 1.7 0 0 1-2.4 2.4l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a1.7 1.7 0 0 1-3.4 0v-.2a1.7 1.7 0 0 0-2.9-1.2l-.1.1a1.7 1.7 0 0 1-2.4-2.4l.1-.1a1.7 1.7 0 0 0-1.2-2.9H4a1.7 1.7 0 0 1 0-3.4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a1.7 1.7 0 0 1 2.4-2.4l.1.1a1.7 1.7 0 0 0 2.9-1.2V2a1.7 1.7 0 0 1 3.4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a1.7 1.7 0 0 1 2.4 2.4l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a1.7 1.7 0 0 1 0 3.4h-.2a1.7 1.7 0 0 0-1.2 2.9z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
           <button id="closePreviewBtn" class="icon-btn" type="button" aria-label="Close preview">
             <svg class="close-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"/>
@@ -5087,6 +5314,31 @@
     <article id="sharingPaper" class="sharing-paper" hidden></article>
     <button id="sharingPrint" type="button" class="btn" hidden></button>
   </dialog>
+  <div id="printSettingsPopover" class="print-settings-popover hidden" role="dialog" aria-modal="false" aria-labelledby="printSettingsTitle">
+    <header>
+      <h2 id="printSettingsTitle"></h2>
+      <button id="printSettingsClose" class="icon-btn" type="button" aria-label="Close">×</button>
+    </header>
+    <label class="print-settings-color">
+      <span class="toggle-switch">
+        <input id="printColorToggle" type="checkbox" checked aria-labelledby="printColorLabel">
+        <span class="toggle-slider"></span>
+      </span>
+      <span id="printColorLabel"></span>
+    </label>
+    <label class="print-settings-color">
+      <span class="toggle-switch">
+        <input id="printDarkToggle" type="checkbox" aria-labelledby="printDarkLabel">
+        <span class="toggle-slider"></span>
+      </span>
+      <span id="printDarkLabel"></span>
+    </label>
+    <div class="print-settings-scale">
+      <label id="printScaleLabel" for="printScaleInput"></label>
+      <output id="printScaleOutput" for="printScaleInput">100%</output>
+      <input id="printScaleInput" type="range" min="70" max="150" step="5" value="100">
+    </div>
+  </div>
   <div id="sharingCopyMenu" class="sharing-copy-menu" role="menu" hidden>
     <button id="sharingCopyMarkdown" class="btn" type="button" role="menuitem"></button>
     <button id="sharingCopyRich" class="btn" type="button" role="menuitem"></button>
@@ -5387,7 +5639,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 - Search the text of files in the open folder. Results show their relative paths. Use heading bookmarks to return to a section. Reading settings adjust preview width and line spacing independently of zoom.
 - Enable save history for an individual document to keep earlier file contents locally. Open a revision in a new tab for comparison. History keeps up to 10 revisions for 7 days, within a shared 100 MiB limit.
 - Edit Markdown tables as cells, or insert a PNG into the document's folder. Review the preview and save the document to keep the changes.
-- Check local links, images and headings before sharing. Print the document or choose PDF in the print dialog. In the preview, select text and open the context menu to copy Markdown or formatted content. Plain-text paste destinations receive readable text.
+- Check local links, images and headings before sharing. Press Ctrl/Cmd+P or choose Print / PDF to print a clean Markdown layout or save it as PDF. Printing uses color by default; use the gear beside Print to switch to grayscale, enable a dark page, or adjust the printed text size. In the preview, select text and open the context menu to copy Markdown or formatted content. Plain-text paste destinations receive readable text.
 
 ## Security / Privacy
 
@@ -5625,7 +5877,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 - 開いたフォルダ全体を本文検索できます。結果の相対パスで同名ファイルを区別し、繰り返し読む節には見出しのしおりを付けられます。プレビューの読み幅・行間はペイン倍率と別に調整できます。
 - 保存履歴は文書ごとに有効にします。上書き前の版を新しいタブで開き、現在の原稿と見比べられます。履歴は直近10版、7日間、全体で100 MiBまで保持します。
 - Markdown の表をセル単位で編集したり、PNG を文書のフォルダへ挿入したりできます。プレビューで確認し、原稿を保存してください。
-- 渡す前にリンク・画像・見出しの参照先を点検できます。本文を印刷するときは印刷画面でPDFも選べます。プレビューで文字を選択し、右クリックすると Markdown と書式付きのコピーを選べます。プレーンテキスト欄には表示文字が貼り付きます。
+- 渡す前にリンク・画像・見出しの参照先を点検できます。Ctrl/Cmd+P または「印刷・PDF」から、整形した本文を印刷したりPDFとして保存したりできます。印刷はカラーが既定です。「印刷」横の歯車からグレースケールへの切り替え、ダーク背景の有効化、文字サイズの調整ができます。プレビューで文字を選択し、右クリックすると Markdown と書式付きのコピーを選べます。プレーンテキスト欄には表示文字が貼り付きます。
 
 ## セキュリティ / プライバシー
 
@@ -5824,6 +6076,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const STORAGE_THEME_KEY = STORAGE_KEY_PREFIX + "theme";
       const STORAGE_THEME_SCHEMA_KEY = STORAGE_KEY_PREFIX + "theme_schema";
       const STORAGE_FONT_SCALE_KEY = STORAGE_KEY_PREFIX + "font_scale";
+      const STORAGE_PRINT_COLOR_KEY = STORAGE_KEY_PREFIX + "print_color";
+      const STORAGE_PRINT_SCALE_KEY = STORAGE_KEY_PREFIX + "print_scale";
+      const STORAGE_PRINT_DARK_KEY = STORAGE_KEY_PREFIX + "print_dark";
       const STORAGE_DENSITY_KEY = STORAGE_KEY_PREFIX + "density";
       const FONT_SCALE_OPTIONS = [
         { key: "small", value: 0.85, labelKey: "fontSizeSmall" },
@@ -6192,6 +6447,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "editing.stale": ["The document changed. Open the action again.","文書が変わりました。もう一度操作してください。","文件已變更，請重新操作。","文档已更改，请重新操作。","El documento cambió. Repita la acción.","Dokument geändert. Aktion erneut öffnen.","문서가 변경되었습니다. 다시 실행하세요.","O documento mudou. Repita a operação.","Документ изменился. Повторите действие.","Tài liệu đã đổi. Vui lòng thử lại.","Le document a changé. Réessayez.","Documento modificato. Riprova.","Dokumen berubah. Silakan ulangi."],
         "preview.share.links": ["Check document links","リンクを点検","檢查文件連結","检查文档链接","Comprobar enlaces","Dokumentlinks prüfen","문서 링크 검사","Verificar links","Проверить ссылки","Kiểm tra liên kết","Vérifier les liens","Verifica collegamenti","Periksa tautan"],
         "preview.share.print": ["Print / PDF","印刷・PDF","列印 / PDF","打印 / PDF","Imprimir / PDF","Drucken / PDF","인쇄 / PDF","Imprimir / PDF","Печать / PDF","In / PDF","Imprimer / PDF","Stampa / PDF","Cetak / PDF"],
+        "preview.share.printButton": ["Print","印刷","列印","打印","Imprimir","Drucken","인쇄","Imprimir","Печать","In","Imprimer","Stampa","Cetak"],
+        "preview.printSettings.title": ["Print settings","印刷設定","列印設定","打印设置","Configuración de impresión","Druckeinstellungen","인쇄 설정","Configurações de impressão","Настройки печати","Cài đặt in","Paramètres d’impression","Impostazioni di stampa","Pengaturan cetak"],
+        "preview.printSettings.color": ["Print in color","カラーで印刷","彩色列印","彩色打印","Imprimir en color","In Farbe drucken","컬러로 인쇄","Imprimir em cores","Печать в цвете","In màu","Imprimer en couleur","Stampa a colori","Cetak berwarna"],
+        "preview.printSettings.dark": ["Dark background","ダーク背景","深色背景","深色背景","Fondo oscuro","Dunkler Hintergrund","어두운 배경","Fundo escuro","Тёмный фон","Nền tối","Fond sombre","Sfondo scuro","Latar gelap"],
+        "preview.printSettings.scale": ["Print text size","印刷時の文字サイズ","列印文字大小","打印文字大小","Tamaño del texto impreso","Drucktextgröße","인쇄 글자 크기","Tamanho do texto impresso","Размер текста при печати","Cỡ chữ khi in","Taille du texte à l’impression","Dimensione testo di stampa","Ukuran teks cetak"],
+        "preview.printSettings.button": ["Print settings","印刷設定","列印設定","打印设置","Configuración de impresión","Druckeinstellungen","인쇄 설정","Configurações de impressão","Настройки печати","Cài đặt in","Paramètres d’impression","Impostazioni di stampa","Pengaturan cetak"],
         "preview.share.markdown": ["Copy as Markdown","Markdownでコピー","複製為 Markdown","复制为 Markdown","Copiar como Markdown","Als Markdown kopieren","Markdown으로 복사","Copiar como Markdown","Копировать как Markdown","Sao chép dạng Markdown","Copier en Markdown","Copia come Markdown","Salin sebagai Markdown"],
         "preview.share.rich": ["Copy as displayed","表示どおりにコピー","依顯示格式複製","按显示格式复制","Copiar con formato","Formatiert kopieren","서식 있게 복사","Copiar com formatação","Копировать с оформлением","Sao chép kèm định dạng","Copier avec mise en forme","Copia con formattazione","Salin dengan format"],
         "preview.share.good": ["Found","参照先あり","已找到","已找到","Encontrado","Gefunden","찾음","Encontrado","Найдено","Đã tìm thấy","Trouvé","Trovato","Ditemukan"],
@@ -8434,15 +8695,59 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const sharingResults = document.getElementById("sharingResults");
       const sharingPaper = document.getElementById("sharingPaper");
       const sharingPrintButton = document.getElementById("sharingPrint");
+      const printPreviewButton = document.getElementById("printPreviewBtn");
+      const printPreviewLabel = document.getElementById("printPreviewLabel");
+      const printSettingsButton = document.getElementById("printSettingsBtn");
+      const printSettingsPopover = document.getElementById("printSettingsPopover");
+      const printColorToggle = document.getElementById("printColorToggle");
+      const printDarkToggle = document.getElementById("printDarkToggle");
+      const printScaleInput = document.getElementById("printScaleInput");
+      const printScaleOutput = document.getElementById("printScaleOutput");
+      const savedPrintScale = Number(safeLocalStorageGet(STORAGE_PRINT_SCALE_KEY));
+      let printFontScale = Number.isInteger(savedPrintScale) && savedPrintScale >= 70 &&
+        savedPrintScale <= 150 && savedPrintScale % 5 === 0 ? savedPrintScale : 100;
+      let printColorEnabled = safeLocalStorageGet(STORAGE_PRINT_COLOR_KEY) !== "false";
+      let printDarkEnabled = safeLocalStorageGet(STORAGE_PRINT_DARK_KEY) === "true";
       let sharingRender = null;
       let sharingSelection = null;
       let sharingTask = 0;
+      let sharingPrintCloseDialog = false;
+      let sharingPrintGeneratedPaper = false;
+      let sharingPrintPaperWasHidden = true;
+      let sharingPrintOriginalTitle = null;
+
+      function sharingUpdatePrintScaleTrack() {
+        const min = Number(printScaleInput.min);
+        const max = Number(printScaleInput.max);
+        const value = Number(printScaleInput.value);
+        printScaleInput.style.setProperty("--range-progress", `${((value - min) / (max - min)) * 100}%`);
+      }
 
       function sharingApplyLanguage() {
         document.getElementById("sharingClose").textContent = t("about", "close");
         document.getElementById("sharingCopyMarkdown").textContent = t("preview", "share.markdown");
         document.getElementById("sharingCopyRich").textContent = t("preview", "share.rich");
-        sharingPrintButton.textContent = t("preview", "share.print");
+        const printLabel = t("preview", "share.print");
+        sharingPrintButton.textContent = printLabel;
+        const printButtonLabel = t("preview", "share.printButton");
+        printPreviewLabel.textContent = printButtonLabel;
+        printPreviewButton.setAttribute("aria-label", printLabel);
+        printPreviewButton.title = printLabel;
+        const settingsLabel = t("preview.printSettings", "button");
+        printSettingsButton.setAttribute("aria-label", settingsLabel);
+        printSettingsButton.title = settingsLabel;
+        document.getElementById("printSettingsTitle").textContent = t("preview.printSettings", "title");
+        document.getElementById("printColorLabel").textContent = t("preview.printSettings", "color");
+        document.getElementById("printDarkLabel").textContent = t("preview.printSettings", "dark");
+        document.getElementById("printScaleLabel").textContent = t("preview.printSettings", "scale");
+        const closeLabel = t("about", "close");
+        document.getElementById("printSettingsClose").setAttribute("aria-label", closeLabel);
+        printColorToggle.checked = printColorEnabled;
+        printDarkToggle.checked = printDarkEnabled;
+        printScaleInput.value = String(printFontScale);
+        sharingUpdatePrintScaleTrack();
+        printScaleOutput.value = printFontScale + "%";
+        printScaleOutput.textContent = printFontScale + "%";
       }
 
       function sharingInvalidatePreview() {
@@ -8637,12 +8942,62 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         root.querySelectorAll("button,input,select,textarea,form,iframe,script,style,.code-copy-btn,.table-copy-btn").forEach(node => node.remove());
         [root, ...root.querySelectorAll("*")].forEach(node => {
           for (const attr of Array.from(node.attributes)) {
-            if (!["href","src","alt","title","start","colspan","rowspan","data-local-image-path","data-sharing-check"].includes(attr.name)) node.removeAttribute(attr.name);
+            if (attr.name === "class") {
+              const highlightClasses = attr.value.split(/\s+/).filter(name => name === "hljs" || /^hljs-[\w-]+$/.test(name));
+              if (highlightClasses.length) node.setAttribute("class", highlightClasses.join(" "));
+              else node.removeAttribute("class");
+            } else if (!["href","src","alt","title","start","colspan","rowspan","data-local-image-path","data-sharing-check"].includes(attr.name)) {
+              node.removeAttribute(attr.name);
+            }
           }
         });
       }
 
-      async function openSharingPrint() {
+      function sharingPrintHeadingSlug() {
+        const headingText = preview.querySelector("h1")?.textContent || "";
+        return headingText.normalize("NFC").toLowerCase().trim()
+          .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+          .replace(/^-+|-+$/g, "");
+      }
+
+      function positionPrintSettingsPopover() {
+        const rect = printSettingsButton.getBoundingClientRect();
+        const gap = 8;
+        const availableHeight = Math.max(80, window.innerHeight - rect.bottom - gap - 12);
+        printSettingsPopover.style.maxHeight = `${Math.round(availableHeight)}px`;
+        printSettingsPopover.style.top = `${Math.round(rect.bottom + gap)}px`;
+        printSettingsPopover.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`;
+      }
+
+      function closePrintSettings(restoreFocus = false) {
+        if (printSettingsPopover.classList.contains("hidden")) return;
+        printSettingsPopover.classList.add("hidden");
+        printSettingsButton.setAttribute("aria-expanded", "false");
+        if (restoreFocus) printSettingsButton.focus({preventScroll:true});
+      }
+
+      function openPrintSettings() {
+        printColorToggle.checked = printColorEnabled;
+        printDarkToggle.checked = printDarkEnabled;
+        printScaleInput.value = String(printFontScale);
+        printScaleOutput.value = printFontScale + "%";
+        printScaleOutput.textContent = printFontScale + "%";
+        printSettingsPopover.classList.remove("hidden");
+        positionPrintSettingsPopover();
+        printSettingsButton.setAttribute("aria-expanded", "true");
+        printColorToggle.focus({preventScroll:true});
+      }
+
+      function sharingPopulatePaper() {
+        const title = document.createElement("div");
+        title.className = "paper-title";
+        title.textContent = sharingPrintHeadingSlug() || getPathFileName(getDocumentTabLabel(fileState));
+        const body = preview.cloneNode(true);
+        sharingClean(body);
+        sharingPaper.replaceChildren(title, ...Array.from(body.childNodes));
+      }
+
+      async function openSharingPrint(printImmediately = false) {
         const snapshot = sharingOpenDialog("print");
         if (!snapshot) return;
         const task = ++sharingTask;
@@ -8652,12 +9007,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           // cloning; shared URLs stay valid while this source document is active.
           if (typeof pendingLocalPreviewImages !== "undefined") await pendingLocalPreviewImages;
           if (!current()) return;
-          const title = document.createElement("div");
-          title.className = "paper-title";
-          title.textContent = getPathFileName(getDocumentTabLabel(fileState));
-          const body = preview.cloneNode(true);
-          sharingClean(body);
-          sharingPaper.replaceChildren(title, ...Array.from(body.childNodes));
+          sharingPopulatePaper();
           const images = Array.from(sharingPaper.querySelectorAll("img"));
           await Promise.allSettled(images.map(image => image.decode()));
           if (!current()) return;
@@ -8665,13 +9015,28 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           sharingMessage.textContent = t("preview", "share.paperHelp") +
             (missing ? " " + t("preview", "share.images") + ": " + missing : "");
           sharingPrintButton.disabled = false;
+          if (printImmediately) sharingPrintCurrent(true);
         } catch (error) {
           if (current()) sharingMessage.textContent = String(error.message || error);
         }
       }
 
       function sharingPreparePrint() {
-        if (!sharingFresh(sharingRender) || !sharingDialog.open || sharingPaper.hidden || sharingPrintButton.disabled) return false;
+        if (!sharingFresh(sharingRender)) return false;
+        const printTitle = sharingPrintHeadingSlug();
+        if (printTitle && sharingPrintOriginalTitle === null) {
+          sharingPrintOriginalTitle = document.title;
+          document.title = printTitle;
+        }
+        if (!sharingDialog.open || sharingPaper.hidden || sharingPrintButton.disabled) {
+          sharingPrintGeneratedPaper = true;
+          sharingPrintPaperWasHidden = sharingPaper.hidden;
+          sharingPaper.hidden = false;
+          sharingPopulatePaper();
+        }
+        sharingPaper.style.setProperty("--sharing-print-scale", String(printFontScale / 100));
+        document.body.classList.toggle("sharing-print-grayscale", !printColorEnabled);
+        document.body.classList.toggle("sharing-print-dark", printDarkEnabled);
         // A modal's top layer may be limited to one viewport in print. Put the
         // already decoded paper in normal document flow for page fragmentation.
         document.body.appendChild(sharingPaper);
@@ -8679,13 +9044,33 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return true;
       }
       function sharingFinishPrint() {
+        const closeDialog = sharingPrintCloseDialog;
+        const generatedPaper = sharingPrintGeneratedPaper;
+        sharingPrintCloseDialog = false;
+        sharingPrintGeneratedPaper = false;
         document.body.classList.remove("sharing-print");
-        if (sharingPaper.parentNode === document.body) sharingDialog.insertBefore(sharingPaper, sharingPrintButton);
+        document.body.classList.remove("sharing-print-grayscale");
+        document.body.classList.remove("sharing-print-dark");
+        if (sharingPaper.parentNode === document.body) {
+          if (sharingDialog.open) sharingDialog.insertBefore(sharingPaper, sharingPrintButton);
+          else sharingPaper.remove();
+        }
+        if (generatedPaper) {
+          sharingPaper.hidden = sharingPrintPaperWasHidden;
+          sharingPaper.replaceChildren();
+        }
+        if (sharingPrintOriginalTitle !== null) {
+          document.title = sharingPrintOriginalTitle;
+          sharingPrintOriginalTitle = null;
+        }
+        if (closeDialog && sharingDialog.open) sharingDialog.close();
       }
-      function sharingPrintCurrent() {
+      function sharingPrintCurrent(closeDialog = false) {
         if (!sharingPreparePrint()) return;
+        sharingPrintCloseDialog = closeDialog;
         try { window.print(); }
         catch (error) {
+          sharingPrintCloseDialog = false;
           sharingFinishPrint();
           sharingMessage.textContent = String(error.message || error);
         }
@@ -8701,6 +9086,39 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       });
       document.getElementById("sharingClose").addEventListener("click", () => sharingDialog.close());
       sharingPrintButton.addEventListener("click", sharingPrintCurrent);
+      printPreviewButton.addEventListener("click", () => openSharingPrint(true));
+      printSettingsButton.addEventListener("click", event => {
+        event.stopPropagation();
+        if (printSettingsPopover.classList.contains("hidden")) openPrintSettings();
+        else closePrintSettings();
+      });
+      document.getElementById("printSettingsClose").addEventListener("click", () => closePrintSettings(true));
+      document.addEventListener("pointerdown", event => {
+        if (!printSettingsPopover.classList.contains("hidden") &&
+            !printSettingsPopover.contains(event.target) && !printSettingsButton.contains(event.target)) {
+          closePrintSettings();
+        }
+      });
+      printColorToggle.addEventListener("change", () => {
+        printColorEnabled = printColorToggle.checked;
+        safeLocalStorageSet(STORAGE_PRINT_COLOR_KEY, printColorEnabled ? "true" : "false");
+      });
+      printDarkToggle.addEventListener("change", () => {
+        printDarkEnabled = printDarkToggle.checked;
+        safeLocalStorageSet(STORAGE_PRINT_DARK_KEY, printDarkEnabled ? "true" : "false");
+      });
+      printScaleInput.addEventListener("input", () => {
+        const value = Number(printScaleInput.value);
+        if (!Number.isInteger(value) || value < 70 || value > 150 || value % 5 !== 0) return;
+        printFontScale = value;
+        sharingUpdatePrintScaleTrack();
+        printScaleOutput.value = value + "%";
+        printScaleOutput.textContent = value + "%";
+        safeLocalStorageSet(STORAGE_PRINT_SCALE_KEY, String(value));
+      });
+      window.addEventListener("resize", () => {
+        if (!printSettingsPopover.classList.contains("hidden")) positionPrintSettingsPopover();
+      });
       sharingPaper.addEventListener("click", event => {
         if (event.target.closest("a")) event.preventDefault();
       });
@@ -17200,6 +17618,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       window.addEventListener("keydown", (e) => {
         // --- Escape: close dialogs / bars / menus ---
         if (e.key === "Escape") {
+          if (!printSettingsPopover.classList.contains("hidden")) { closePrintSettings(true); return; }
           if (!paneZoomMenu.hidden) { closePaneZoomMenu(true); return; }
           if (!documentCloseOverlay.hidden) { closeDocumentCloseDialog("cancel"); return; }
           if (!confirmOverlay.hidden) { closeConfirmDialog(false); return; }
@@ -17215,6 +17634,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           closeAppMenu();
           hideFileContextMenu();
           hideDocumentTabContextMenu();
+          return;
+        }
+        // --- Ctrl/Cmd+P: print the rendered Markdown, not the editor UI ---
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
+          e.preventDefault();
+          openSharingPrint(true);
           return;
         }
         // --- Ctrl/Cmd+K or Ctrl/Cmd+Shift+P: command palette ---

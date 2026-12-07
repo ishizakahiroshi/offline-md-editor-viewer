@@ -271,7 +271,7 @@
     .current-document-bar {
       display: block;
       min-width: 0;
-      padding: 5px 16px;
+      padding: 5px 16px 0;
       border-bottom: 1px solid var(--line);
       background: var(--toolbar-bg);
     }
@@ -281,7 +281,7 @@
     }
 
     [data-density="compact"] .current-document-bar {
-      padding: 3px 12px;
+      padding: 3px 12px 0;
     }
 
     .document-tabs-row {
@@ -293,11 +293,13 @@
 
     .document-tabs {
       display: flex;
+      align-self: stretch;
       align-items: stretch;
       flex: 1 1 auto;
       min-width: 0;
       gap: 4px;
       overflow-x: auto;
+      overflow-y: hidden;
       scrollbar-width: thin;
       scrollbar-color: var(--line) transparent;
     }
@@ -313,6 +315,7 @@
       border-radius: 7px 7px 0 0;
       background: transparent;
       color: var(--muted);
+      align-self: flex-end;
     }
 
     .document-tab.is-active {
@@ -392,6 +395,7 @@
       min-width: 120px;
       max-width: 240px;
       height: var(--control-height);
+      margin-bottom: 5px;
       padding: 0 28px 0 9px;
       border: 1px solid var(--line);
       border-radius: 6px;
@@ -406,9 +410,16 @@
       flex: 0 0 var(--control-height);
       width: var(--control-height);
       min-width: var(--control-height);
+      height: var(--control-height);
+      margin-bottom: 5px;
       padding: 0;
       font-size: 1.1rem;
       line-height: 1;
+    }
+
+    [data-density="compact"] .document-tab-list,
+    [data-density="compact"] .icon-btn.document-tab-add {
+      margin-bottom: 3px;
     }
 
     .document-path-row {
@@ -2515,6 +2526,7 @@
       --source-pad-y: 14px;
       --source-font-size: calc(0.96rem * var(--app-font-scale) * var(--pane-font-scale, 1));
       --source-line-height: 1.65;
+      position: relative;
       display: grid;
       grid-template-rows: 1fr;
       min-height: 0;
@@ -2525,7 +2537,8 @@
     /* === Find / Replace === */
     .find-replace-bar {
       position: absolute;
-      top: 10px;
+      top: auto;
+      bottom: 10px;
       left: calc(var(--source-gutter-width) + 10px);
       right: 10px;
       z-index: 6;
@@ -2643,7 +2656,8 @@
     }
 
     [data-density="compact"] .find-replace-bar {
-      top: 7px;
+      top: auto;
+      bottom: 7px;
       left: calc(var(--source-gutter-width) + 7px);
       right: 7px;
       gap: 5px;
@@ -4476,53 +4490,41 @@
       <div class="app-menu-section">
         <div class="app-menu-row">
           <span id="languageLabel" class="app-menu-label"></span>
-          <div class="lang-wrap">
-            <select id="langSelect" class="lang-select" aria-label="Language"></select>
-          </div>
+          <select id="langSelect" class="lang-select" aria-label="Language"></select>
         </div>
         <div class="app-menu-row">
           <span id="fontSizeLabel" class="app-menu-label"></span>
-          <div class="font-size-wrap">
-            <select id="fontSizeSelect" class="font-size-select"></select>
-          </div>
+          <select id="fontSizeSelect" class="font-size-select"></select>
         </div>
         <div class="app-menu-row">
           <span id="densityLabel" class="app-menu-label"></span>
-          <div class="density-wrap">
-            <select id="densitySelect" class="density-select" aria-label="Density"></select>
-          </div>
+          <select id="densitySelect" class="density-select" aria-label="Density"></select>
         </div>
         <div class="app-menu-row">
           <span id="themeLabel" class="app-menu-label"></span>
-          <div class="theme-wrap">
-            <select id="themeSelect" class="theme-select" aria-label="Theme">
-              <option value="dark">Dark</option>
-              <option value="blue">Blue</option>
-              <option value="light">Light</option>
-            </select>
-          </div>
+          <select id="themeSelect" class="theme-select" aria-label="Theme">
+            <option value="dark">Dark</option>
+            <option value="blue">Blue</option>
+            <option value="light">Light</option>
+          </select>
         </div>
         <div class="app-menu-row">
           <span id="fileTreeFilterLabel" class="app-menu-label"></span>
           <div class="app-menu-control-stack">
-            <div class="lang-wrap">
-              <label class="toggle-switch">
-                <input id="fileTreeShowAllToggle" type="checkbox" aria-label="File tree filter">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
+            <label class="toggle-switch">
+              <input id="fileTreeShowAllToggle" type="checkbox" aria-label="File tree filter">
+              <span class="toggle-slider"></span>
+            </label>
             <span id="fileTreeFilterHelp" class="app-menu-help"></span>
           </div>
         </div>
         <div class="app-menu-row">
           <span id="externalLinksLabel" class="app-menu-label"></span>
           <div class="app-menu-control-stack">
-            <div class="lang-wrap">
-              <label class="toggle-switch">
-                <input id="externalLinksToggle" type="checkbox" aria-label="External links">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
+            <label class="toggle-switch">
+              <input id="externalLinksToggle" type="checkbox" aria-label="External links">
+              <span class="toggle-slider"></span>
+            </label>
             <span id="externalLinksHelp" class="app-menu-help"></span>
           </div>
         </div>
@@ -4559,7 +4561,16 @@
           </span>
           <span id="aboutButtonText" class="app-menu-action-text"></span>
         </button>
-        <button id="versionHistoryBtn" class="app-menu-action" type="button" aria-haspopup="dialog"></button>
+        <button id="versionHistoryBtn" class="app-menu-action" type="button" aria-haspopup="dialog">
+          <span class="app-menu-action-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M12 7v5l4 2"/>
+            </svg>
+          </span>
+          <span id="versionHistoryText" class="app-menu-action-text"></span>
+        </button>
         <button id="resetSettingsBtn" class="app-menu-action" type="button" aria-label="Reset settings">
           <span class="app-menu-action-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -7900,6 +7911,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         createUntitledDocument();
       });
 
+      documentTabs.addEventListener("auxclick", (e) => {
+        if (e.button !== 1) return;
+        const tabEl = e.target.closest(".document-tab");
+        if (!tabEl) return;
+        e.preventDefault();
+        requestCloseDocument(tabEl.dataset.documentId).catch((err) => {
+          setStatus(t("status", "closeFailed") + (err && err.message ? err.message : String(err)), true);
+        });
+      });
+
       documentTabs.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         const tabEl = e.target.closest(".document-tab");
@@ -8142,7 +8163,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (langSelect) {
           renderLangOptions();
           langSelect.value = currentLang;
-          document.getElementById("versionHistoryBtn").textContent = editingText("history");
+          document.getElementById("versionHistoryText").textContent = editingText("history");
         }
         safeLocalStorageSet(STORAGE_LANG_KEY, currentLang);
       }

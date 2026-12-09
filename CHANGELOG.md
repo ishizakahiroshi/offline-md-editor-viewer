@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Browser/desktop shared UI: the editor layout no longer collapses to a few lines of height with the rest of the window left empty when no file (or only a short document) is open. `.app` uses `grid-template-rows: auto auto minmax(0, 1fr)`, but when `#currentDocumentBar` is `display:none` the grid auto-placement moved `.layout` into the auto-sized second row and left the flexible third row empty, so the panels sized to their content instead of filling the viewport. `.layout` is now pinned to the third row explicitly.
+- The replace button tooltip now reads `Ctrl/Cmd+H` in all thirteen UI languages, matching the command palette. Previously the toolbar tooltip showed `Ctrl/Cmd+R` while the palette showed `Ctrl+H` for the same action. Both keys still work, as documented in the README copies; only the displayed label is unified.
+- Light theme: code block syntax highlighting no longer uses the dark-oriented GitHub Dark token colors. Only `hljs-github-dark.min.css` is bundled, so token colors (for example `const` in pinkish red) clashed with the light background. The highlight.js GitHub light palette is now applied as CSS overrides when the light theme is active, without adding another vendored file.
+- The character count in the status bar now counts Unicode code points instead of UTF-16 code units, so characters outside the Basic Multilingual Plane (emoji such as `😀`, some rare kanji) count as one character instead of two.
+
 ## 0.5.0 - 2026-11-25
 
 ### Added

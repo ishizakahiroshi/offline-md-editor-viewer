@@ -69,7 +69,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 - Search the text of files in the open folder. Results show their relative paths. Use heading bookmarks to return to a section. Reading settings adjust preview width and line spacing independently of zoom.
 - Enable save history for an individual document to keep earlier file contents locally. Open a revision in a new tab for comparison. History keeps up to 10 revisions for 7 days, within a shared 100 MiB limit.
 - Edit Markdown tables as cells, or insert a PNG into the document's folder. Review the preview and save the document to keep the changes.
-- Check local links, images and headings before sharing. Print the document or choose PDF in the print dialog. In the preview, select text and open the context menu to copy Markdown or formatted content. Plain-text paste destinations receive readable text.
+- Check local links, images and headings before sharing. Press Ctrl/Cmd+P or choose Print / PDF to print a clean Markdown layout or save it as PDF. Printing uses color by default; use the gear beside Print to switch to grayscale, enable a dark page, or adjust the printed text size. In the preview, select text and open the context menu to copy Markdown or formatted content. Plain-text paste destinations receive readable text.
 
 ## Security / Privacy
 

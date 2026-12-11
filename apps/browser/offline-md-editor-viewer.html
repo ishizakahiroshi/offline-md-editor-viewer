@@ -4535,6 +4535,16 @@
             <span id="externalLinksHelp" class="app-menu-help"></span>
           </div>
         </div>
+        <div class="app-menu-row">
+          <span id="mathTypesettingLabel" class="app-menu-label"></span>
+          <div class="app-menu-control-stack">
+            <label class="toggle-switch">
+              <input id="mathTypesettingToggle" type="checkbox" aria-label="Math typesetting">
+              <span class="toggle-slider"></span>
+            </label>
+            <span id="mathTypesettingHelp" class="app-menu-help"></span>
+          </div>
+        </div>
       </div>
       <div class="app-menu-section">
         <a id="githubLink" class="app-menu-action" href="https://github.com/ishizakahiroshi/offline-md-editor-viewer/releases/latest" target="_blank" rel="noopener noreferrer">
@@ -4654,6 +4664,12 @@
                 </a>
               </li>
               <li>
+                <a id="aboutMathJaxLink" class="about-license-link" href="https://github.com/mathjax/MathJax" target="_blank" rel="noopener noreferrer">
+                  <span class="about-license-name">MathJax 3.2.2</span>
+                  <span id="aboutMathJaxLicense" class="about-license-detail"></span>
+                </a>
+              </li>
+              <li>
                 <a id="aboutTauriLink" class="about-license-link" href="https://github.com/tauri-apps/tauri" target="_blank" rel="noopener noreferrer">
                   <span class="about-license-name">Tauri 2.12.7</span>
                   <span id="aboutTauriLicense" class="about-license-detail"></span>
@@ -4719,6 +4735,10 @@
             <details class="license-details">
               <summary>highlight.js 11.12.0 (BSD-3-Clause)</summary>
               <pre class="license-text" id="licenseHighlightJsText"><!-- HIGHLIGHTJS_LICENSE_PLACEHOLDER --></pre>
+            </details>
+            <details class="license-details">
+              <summary>MathJax 3.2.2 (Apache-2.0)</summary>
+              <pre class="license-text" id="licenseMathJaxText"><!-- MATHJAX_LICENSE_PLACEHOLDER --></pre>
             </details>
             <details class="license-details">
               <summary>Feather Icons (MIT)</summary>
@@ -5114,6 +5134,17 @@
   <script src="lib/highlight.min.js"></script>
   <script src="./lib/encoding.min.js"></script>
   <script>
+    window.MathJax = {
+      tex: {
+        inlineMath: [["$", "$"], ["\\(", "\\)"]],
+        displayMath: [["$$", "$$"], ["\\[", "\\]"]],
+        processEscapes: true
+      },
+      startup: { typeset: false }
+    };
+  </script>
+  <script src="lib/mathjax-tex-svg-full.min.js"></script>
+  <script>
     (() => {
       const appTitle = document.getElementById("appTitle");
       const currentDocumentBar = document.getElementById("currentDocumentBar");
@@ -5157,6 +5188,9 @@
       const externalLinksLabel = document.getElementById("externalLinksLabel");
       const externalLinksHelp = document.getElementById("externalLinksHelp");
       const externalLinksToggle = document.getElementById("externalLinksToggle");
+      const mathTypesettingLabel = document.getElementById("mathTypesettingLabel");
+      const mathTypesettingHelp = document.getElementById("mathTypesettingHelp");
+      const mathTypesettingToggle = document.getElementById("mathTypesettingToggle");
       const fontSizeLabel = document.getElementById("fontSizeLabel");
       const fontSizeSelect = document.getElementById("fontSizeSelect");
       const densityLabel = document.getElementById("densityLabel");
@@ -5185,10 +5219,12 @@
       const aboutDomPurifyLicense = document.getElementById("aboutDomPurifyLicense");
       const aboutEncodingJapaneseLicense = document.getElementById("aboutEncodingJapaneseLicense");
       const aboutHighlightJsLicense = document.getElementById("aboutHighlightJsLicense");
+      const aboutMathJaxLicense = document.getElementById("aboutMathJaxLicense");
       const aboutMarkedLink = document.getElementById("aboutMarkedLink");
       const aboutDomPurifyLink = document.getElementById("aboutDomPurifyLink");
       const aboutEncodingJapaneseLink = document.getElementById("aboutEncodingJapaneseLink");
       const aboutHighlightJsLink = document.getElementById("aboutHighlightJsLink");
+      const aboutMathJaxLink = document.getElementById("aboutMathJaxLink");
       const aboutTauriLink = document.getElementById("aboutTauriLink");
       const aboutTauriLicense = document.getElementById("aboutTauriLicense");
       const aboutNoticesText = document.getElementById("aboutNoticesText");
@@ -5369,7 +5405,7 @@ An offline-first Markdown editor/viewer that runs in your browser or as a Window
 
 Open a \`.md\` file, edit on the left, see the rendered result on the right, and save back to the same file. That's the whole loop — no account, no sync, no network calls.
 
-**Works fully offline.** \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, and \`highlight.js\` are bundled inline, and the SVG icons from \`Feather Icons\` are also embedded in the HTML, so loading the app makes no CDN or third-party requests. External links open only when you enable the External links setting and click an \`http\` / \`https\` link.
+**Works fully offline.** \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, \`highlight.js\`, and MathJax are bundled inline, and the SVG icons from \`Feather Icons\` are also embedded in the HTML, so loading the app makes no CDN or third-party requests. External links open only when you enable the External links setting and click an \`http\` / \`https\` link.
 
 
 > **Start with the browser edition.** If it feels limiting or you find yourself wanting a desktop-only feature, that's the right time to try the desktop app.
@@ -5394,6 +5430,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 - **No build, no install.** The browser edition is a single HTML file you open directly. The Windows desktop edition installs from the Microsoft Store, or runs as a portable \`.exe\` you can drop on a USB stick.
 - **Your files stay yours.** File content is never uploaded anywhere. Save writes back to the original file on your disk.
 - **Preview matches what you write.** Live preview updates as you type, with synced left/right scrolling.
+- **Math formulas render in the preview.** Use \`$...$\` or \`\\(...\\)\` for inline TeX and \`$$...$$\` or \`\\[...\\]\` for display math.
 - **Folder browsing.** Point it at a folder once and pick from a left-side tree — handy for note collections or docs trees.
 - **Navigate and focus quickly.** Command palette (\`Ctrl/Cmd+K\`), heading outline panel, distraction-free Zen mode, recent files list, and an unsaved-changes diff view.
 - **Writing stats at a glance.** The status bar shows character / word counts and estimated reading time, and the toolbar shows the current file name and full path, each with one-click copy.
@@ -5422,6 +5459,8 @@ Edits on the left source pane update the right preview pane in real time. \`Save
 
 In edit mode, use \`Ctrl/Cmd+F\` to open the floating find bar and \`Ctrl/Cmd+H\` or \`Ctrl/Cmd+R\` to expand replace controls. \`Enter\` moves to the next match, \`Shift+Enter\` moves to the previous match, and \`Esc\` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. \`(?<=foo)bar\`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
 
+MathJax renders TeX equations in Markdown previews. Use \`$...$\` or \`\\(...\\)\` for inline math and \`$$...$$\` or \`\\[...\\]\` for display math; code blocks remain literal.
+
 Press \`Ctrl/Cmd+K\` (or \`Ctrl/Cmd+Shift+P\`) to open the command palette and run most editor actions from the keyboard. Zen mode hides the surrounding panels so you can focus on writing; press \`Esc\` to exit.
 Click the percentage button (100%) in the source or preview header to open − / Reset to 100% / + controls. Ctrl + scroll over either pane also changes its text size in 10 percentage point steps (50–200%). Scroll up to enlarge and down to shrink. Ctrl+0 resets the last pointed-to or focused pane to 100%. The current percentage stays visible in the header. Pane zoom lasts until the app is reloaded; the App font size setting controls the whole interface and is the 100% baseline.
 
@@ -5436,13 +5475,13 @@ Two options on the GitHub Releases page:
 1. **\`offline-md-editor-viewer.html\`** — single file, ideal for a quick try. Download and open it directly in Chrome.
 2. **\`offline-md-editor-viewer-browser-vX.X.X.zip\`** — includes README, CHANGELOG, LICENSE, and LICENSES/. Recommended for archiving or redistribution.
 
-The standalone HTML is completely self-contained: \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, \`highlight.js\`, and the \`Feather Icons\` SVG set are all bundled inline. No extra folders needed — open the file and it works offline. You can verify the full license texts anytime via the About dialog → **Show full license texts**.
+The standalone HTML is completely self-contained: \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, \`highlight.js\`, MathJax, and the \`Feather Icons\` SVG set are all bundled inline. No extra folders needed — open the file and it works offline. You can verify the full license texts anytime via the About dialog → **Show full license texts**.
 
 1. Download \`offline-md-editor-viewer.html\` (or extract it from the browser ZIP) and open it in Google Chrome (double-click or drag & drop onto Chrome)
 2. Load a \`.md\` file (drag & drop or file picker)
 3. Edit on the left, then click \`Save (Overwrite)\`
 
-> **If you cloned the repository:** Open \`apps/browser/offline-md-editor-viewer.html\` and keep \`apps/browser/lib/\` next to it. The source HTML loads its bundled libraries from that folder; removing \`lib/\` will break Markdown rendering. Note that the "Show full license texts" link in About shows empty content in the source version — full license texts are only embedded in release builds. Use the \`LICENSES/\` directory directly for license files.
+> **If you cloned the repository:** Open \`apps/browser/offline-md-editor-viewer.html\` and keep \`apps/browser/lib/\` next to it. The source HTML loads its bundled libraries from that folder; removing \`lib/\` will break Markdown rendering and math typesetting. Note that the "Show full license texts" link in About shows empty content in the source version — full license texts are only embedded in release builds. Use the \`LICENSES/\` directory directly for license files.
 
 Recommended on macOS and Linux for now — native desktop packages are currently Windows-only.
 
@@ -5455,7 +5494,7 @@ Recommended on macOS and Linux for now — native desktop packages are currently
 1. **\`offline-md-editor-viewer.exe\`** — single portable file, ideal for a quick try. Download and run it directly — no installation required.
 2. **\`offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip\`** — includes README, CHANGELOG, LICENSE, and LICENSES/. Recommended for archiving or redistribution.
 
-The exe is portable: no installation required, and it runs from a USB drive. The desktop app loads the same single HTML used by the browser edition inside a Tauri WebView, so both editions share identical frontend code. The About dialog → **Show full license texts** reveals the full license texts for all web dependencies (marked, DOMPurify, encoding-japanese, highlight.js, Feather Icons) as well as every Tauri/Rust crate license statically linked into the exe.
+The exe is portable: no installation required, and it runs from a USB drive. The desktop app loads the same single HTML used by the browser edition inside a Tauri WebView, so both editions share identical frontend code. The About dialog → **Show full license texts** reveals the full license texts for all web dependencies (marked, DOMPurify, encoding-japanese, highlight.js, MathJax, Feather Icons) as well as every Tauri/Rust crate license statically linked into the exe.
 
 - Double-click \`offline-md-editor-viewer.exe\` to launch (no installation required)
 - Open a file or folder from the toolbar, then edit and save
@@ -5549,7 +5588,7 @@ When a non-Markdown file is opened, the right-side preview shows a notice that p
 ## Privacy / Security Notes
 
 - File content is not sent to any external server.
-- \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, and \`highlight.js\` are bundled inline, and the SVG icons from \`Feather Icons\` are embedded in the HTML — no CDN requests are made when the app loads.
+- \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, \`highlight.js\`, and MathJax are bundled inline, and the SVG icons from \`Feather Icons\` are embedded in the HTML — no CDN requests are made when the app loads.
 - Remote image URLs inside Markdown are blocked by the local-only Content Security Policy and will not be loaded automatically.
 - External links open in your browser only when the External links setting is enabled.
 
@@ -5567,6 +5606,7 @@ The app remembers some preferences in your browser's local storage so you don't 
 
 - UI language (initially detected from your system/browser language, then overridden by your selection)
 - Theme (dark/blue/light) and font size
+- MathJax preview typesetting (on by default; toggle it in App options to show TeX as text)
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
 - Recent files list and outline panel visibility
@@ -5607,7 +5647,7 @@ The author and contributors are not liable for any damages resulting from its us
 
 \`.md\` を開いて左側で編集、右側でプレビュー、そのまま元のファイルに上書き保存。アカウント登録も同期もなく、起動から終了までネットワークに触れずに完結します。
 
-**完全オフラインで動作します。** \`marked\`、\`DOMPurify\`、\`encoding-japanese\`、\`highlight.js\` はインライン化して同梱しており、\`Feather Icons\` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN や外部サービスへの通信は発生しません。外部リンクは、設定の「外部リンク」を有効にして \`http\` / \`https\` リンクをクリックした場合だけブラウザで開きます。
+**完全オフラインで動作します。** \`marked\`、\`DOMPurify\`、\`encoding-japanese\`、\`highlight.js\`、MathJax はインライン化して同梱しており、\`Feather Icons\` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN や外部サービスへの通信は発生しません。外部リンクは、設定の「外部リンク」を有効にして \`http\` / \`https\` リンクをクリックした場合だけブラウザで開きます。
 
 
 > **まずはブラウザ版がおすすめです。** 使ってみて、ちょっと使いにくいと感じたり、デスクトップ版の機能が必要と感じたときにデスクトップ版をお試しください。
@@ -5660,6 +5700,8 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 
 編集モードでは \`Ctrl/Cmd+F\` でフローティング検索バーを開き、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
 
+MathJax を使って Markdown プレビューに TeX 数式を表示できます。インライン数式は \`$...$\` または \`\\(...\\)\`、別行数式は \`$$...$$\` または \`\\[...\\]\` で記述します。コードブロック内は通常の文字として表示されます。
+
 \`Ctrl/Cmd+K\`（または \`Ctrl/Cmd+Shift+P\`）でコマンドパレットを開き、主要な操作をキーボードから実行できます。Zen モードは周囲のパネルを隠して執筆に集中でき、\`Esc\` で終了します。
 開いている文書はエディタ上部にタブとして並びます。タブをクリックすると切り替わります。本文・アンドゥ履歴・カーソル位置・文字コード・BOM・改行コード・読み取り専用は文書ごとに保持されるので、タブを切り替えても別の文書の設定が混ざることはありません。\`+\` は無題のタブを新しく開きます。\`新規\` はフォルダを開いているときはそのフォルダ内にファイルを作り、開いていないときは無題のタブを開きます。どちらの場合も、いま編集中の内容を置き換えることはなくなりました。未保存のタブには印が付き、閉じるときに「保存して閉じる／破棄／戻る」を確認します。ウィンドウを閉じるときも未保存の文書を 1 件ずつ同じ形で確認し、どれか 1 つでも取り消すと終了しません。
 
@@ -5674,13 +5716,13 @@ GitHub Releases ページに2つの選択肢があります。
 1. **\`offline-md-editor-viewer.html\`** — 単一ファイル。すぐ試したい方はこちら。ダウンロードしてそのまま Chrome で開けます。
 2. **\`offline-md-editor-viewer-browser-vX.X.X.zip\`** — README / CHANGELOG / LICENSE / LICENSES/ を同梱。保管や再配布にはこちらを推奨。
 
-単体 HTML は完全な self-contained ファイルです。\`marked\`・\`DOMPurify\`・\`encoding-japanese\`・\`highlight.js\`・\`Feather Icons\` の SVG セットがすべてインライン化されており、余分なフォルダは不要で、ファイルを開くだけでオフライン動作します。ライセンス全文は About ダイアログ → **ライセンス本文を表示** からいつでも確認できます。
+単体 HTML は完全な self-contained ファイルです。\`marked\`・\`DOMPurify\`・\`encoding-japanese\`・\`highlight.js\`・MathJax・\`Feather Icons\` の SVG セットがすべてインライン化されており、余分なフォルダは不要で、ファイルを開くだけでオフライン動作します。ライセンス全文は About ダイアログ → **ライセンス本文を表示** からいつでも確認できます。
 
 1. \`offline-md-editor-viewer.html\`（またはブラウザ版 ZIP から展開）を Chrome で開く（ダブルクリックまたは Chrome へドラッグ&ドロップ）
 2. \`.md\` を読み込む（ドラッグ&ドロップ または ファイル選択）
 3. 左側で編集し、\`保存（上書き）\`
 
-> **リポジトリを clone した場合:** \`apps/browser/offline-md-editor-viewer.html\` を開き、\`apps/browser/lib/\` はそのままにしてください。ソース版 HTML はこのフォルダのライブラリを読み込むため、\`lib/\` を削除すると Markdown のレンダリングが動かなくなります。なお、ソース版では About ダイアログの「ライセンス本文を表示」が空になります（ライセンス全文の埋め込みはリリース版のみ）。ライセンスファイルは \`LICENSES/\` ディレクトリを直接参照してください。
+> **リポジトリを clone した場合:** \`apps/browser/offline-md-editor-viewer.html\` を開き、\`apps/browser/lib/\` はそのままにしてください。ソース版 HTML はこのフォルダのライブラリを読み込むため、\`lib/\` を削除すると Markdown のレンダリングと数式組版が動かなくなります。なお、ソース版では About ダイアログの「ライセンス本文を表示」が空になります（ライセンス全文の埋め込みはリリース版のみ）。ライセンスファイルは \`LICENSES/\` ディレクトリを直接参照してください。
 
 macOS / Linux では当面ブラウザ版をご利用ください。デスクトップアプリは現在 Windows のみビルド対象です。
 
@@ -5693,7 +5735,7 @@ macOS / Linux では当面ブラウザ版をご利用ください。デスクト
 1. **\`offline-md-editor-viewer.exe\`** — 単一ポータブルファイル。すぐ試したい方はこちら。ダウンロードしてそのまま実行できます（インストール不要）。
 2. **\`offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip\`** — README / CHANGELOG / LICENSE / LICENSES/ を同梱。保管や再配布にはこちらを推奨。
 
-exe はポータブルです。インストール不要で、USB メモリからも直接実行できます。デスクトップ版はブラウザ版と同じ単一 HTML を Tauri の WebView で読み込むため、フロントエンドコードは両版で完全に共通です。About ダイアログ → **ライセンス本文を表示** から、Web 依存（marked / DOMPurify / encoding-japanese / highlight.js / Feather Icons）と exe に静的リンクされた Tauri/Rust クレートすべてのライセンス全文を確認できます。
+exe はポータブルです。インストール不要で、USB メモリからも直接実行できます。デスクトップ版はブラウザ版と同じ単一 HTML を Tauri の WebView で読み込むため、フロントエンドコードは両版で完全に共通です。About ダイアログ → **ライセンス本文を表示** から、Web 依存（marked / DOMPurify / encoding-japanese / highlight.js / MathJax / Feather Icons）と exe に静的リンクされた Tauri/Rust クレートすべてのライセンス全文を確認できます。
 
 - \`offline-md-editor-viewer.exe\` をダブルクリックで起動（インストール不要）
 - ツールバーからファイルやフォルダを開き、編集・保存します
@@ -5781,7 +5823,7 @@ Markdown 以外を開いた場合は、右側のプレビュー領域に「こ�
 ## Privacy / Security Notes
 
 - ファイル内容を外部サーバーへ送信することはありません。
-- \`marked\`、\`DOMPurify\`、\`encoding-japanese\`、\`highlight.js\` はインライン化して同梱しており、\`Feather Icons\` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN への通信は発生しません。
+- \`marked\`、\`DOMPurify\`、\`encoding-japanese\`、\`highlight.js\`、MathJax はインライン化して同梱しており、\`Feather Icons\` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN への通信は発生しません。
 - Markdown 内のリモート画像 URL は、ローカル限定の Content Security Policy によりブロックされ、自動読み込みされません。
 - Markdown 内の外部リンクは、設定の「外部リンク」を有効にした場合だけブラウザで開きます。
 
@@ -5799,6 +5841,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
 - UI 言語（初回はシステム/ブラウザ言語から自動判定、ユーザーが選択するとそれ以降は選択値を優先）
 - テーマ（ダーク/ブルー/ライト）と文字サイズ
+- MathJax による数式プレビュー（既定で有効。App options で OFF にすると TeX ソースをそのまま表示）
 - ファイル一覧の並び順、ツール行の表示/非表示
 - カード（ファイル一覧 / ソース / プレビュー）の表示/非表示と幅
 - 最近使ったファイルの一覧とアウトラインパネルの表示/非表示
@@ -6129,6 +6172,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       let currentLang = FALLBACK_LANG;
       let fileTreeShowAll = safeLocalStorageGet(STORAGE_FILE_TREE_SHOW_ALL_KEY) !== "false";
       let externalLinksEnabled = safeLocalStorageGet(STORAGE_EXTERNAL_LINKS_ENABLED_KEY) === "true";
+      let mathTypesettingEnabled = safeLocalStorageGet(STORAGE_MATH_TYPESETTING_ENABLED_KEY) !== "false";
       const tauriCore = window.__TAURI__ && window.__TAURI__.core;
       const tauriInternals = window.__TAURI_INTERNALS__;
       const isTauri = !!(
@@ -6447,6 +6491,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.externalLinksLabel": ["External links", "外部リンク", "外部連結", "外部链接", "Enlaces externos", "Externe Links", "외부 링크", "Links externos", "Внешние ссылки", "Liên kết ngoài", "Liens externes", "Link esterni", "Tautan eksternal"],
         "ui.externalLinksTitle": ["Allow http/https links to open in your browser", "http/httpsリンクをブラウザで開くことを許可", "允許在瀏覽器開啟 http/https 連結", "允许在浏览器中打开 http/https 链接", "Permitir abrir enlaces http/https en el navegador", "http/https-Links im Browser erlauben", "http/https 링크를 브라우저에서 열도록 허용", "Permitir abrir links http/https no navegador", "Разрешить открывать ссылки http/https в браузере", "Cho phép mở liên kết http/https trong trình duyệt", "Autoriser l'ouverture des liens http/https dans le navigateur", "Consenti di aprire link http/https nel browser", "Izinkan tautan http/https dibuka di browser"],
         "ui.externalLinksHelp": ["OFF: the app does not access the internet.", "※OFFの場合、インターネットへのアクセスは行いません", "OFF 時，應用程式不會存取網際網路。", "OFF 时，应用不会访问互联网。", "OFF: la app no accede a internet.", "AUS: Die App greift nicht auf das Internet zu.", "OFF: 앱이 인터넷에 접속하지 않습니다.", "OFF: o app nao acessa a internet.", "Выкл.: приложение не обращается к интернету.", "OFF: ứng dụng không truy cập internet.", "OFF : l'application n'accede pas a internet.", "OFF: l'app non accede a internet.", "OFF: aplikasi tidak mengakses internet."],
+        "ui.mathTypesettingLabel": ["Math typesetting", "数式の組版", "數學公式排版", "数学公式排版", "Composición matemática", "Mathematischer Formelsatz", "수식 조판", "Composição matemática", "Набор формул", "Trình bày công thức", "Composition mathématique", "Composizione matematica", "Penyusunan rumus"],
+        "ui.mathTypesettingTitle": ["Render TeX formulas in Markdown previews", "Markdown プレビューで TeX 数式を描画", "在 Markdown 預覽中排版 TeX 公式", "在 Markdown 预览中排版 TeX 公式", "Renderizar fórmulas TeX en la vista previa de Markdown", "TeX-Formeln in Markdown-Vorschauen darstellen", "Markdown 미리보기에서 TeX 수식 렌더링", "Renderizar fórmulas TeX na pré-visualização Markdown", "Отображать формулы TeX в предварительном просмотре Markdown", "Hiển thị công thức TeX trong bản xem trước Markdown", "Afficher les formules TeX dans l’aperçu Markdown", "Visualizza formule TeX nell’anteprima Markdown", "Render rumus TeX di pratinjau Markdown"],
+        "ui.mathTypesettingHelp": ["OFF: show TeX source as text.", "OFF: TeX ソースをそのまま表示します。", "OFF：以文字顯示 TeX 原始碼。", "OFF：以文本显示 TeX 源码。", "OFF: mostrar el código TeX como texto.", "AUS: TeX-Quelltext als Text anzeigen.", "OFF: TeX 소스를 텍스트로 표시합니다.", "OFF: mostrar o código TeX como texto.", "Выкл.: показывать исходный код TeX как текст.", "TẮT: hiển thị mã TeX dưới dạng văn bản.", "DÉSACTIVÉ : afficher le code TeX tel quel.", "OFF: mostra il codice TeX come testo.", "OFF: tampilkan kode TeX sebagai teks."],
         "ui.fontSizeSmall": ["Small", "小", "小", "小", "Pequeña", "Klein", "작게", "Pequena", "Мелкий", "Nhỏ", "Petit", "Piccolo", "Kecil"],
         "ui.fontSizeMedium": ["Medium", "中", "中", "中", "Mediana", "Mittel", "보통", "Media", "Средний", "Vừa", "Moyen", "Medio", "Sedang"],
         "ui.fontSizeLarge": ["Large", "大", "大", "大", "Grande", "Gross", "크게", "Grande", "Крупный", "Lớn", "Grand", "Grande", "Besar"],
@@ -6557,6 +6604,21 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           "BSD 3-Clause License. Utilisé pour appliquer une coloration syntaxique par langage aux blocs de code.",
           "BSD 3-Clause License. Usato per applicare la colorazione della sintassi per linguaggio ai blocchi di codice.",
           "BSD 3-Clause License. Digunakan untuk menerapkan pewarnaan sintaks per bahasa pada blok kode.",
+        ],
+        "about.mathJaxLicense": [
+          "Apache License 2.0. Used to typeset TeX math in the preview.",
+          "Apache License 2.0。プレビューで TeX 数式を組版するために使用しています。",
+          "Apache License 2.0。用於在預覽中排版 TeX 數學公式。",
+          "Apache License 2.0. Used to typeset TeX math in the preview.",
+          "Apache License 2.0. Se usa para componer fórmulas TeX en la vista previa.",
+          "Apache License 2.0. Wird zum Setzen von TeX-Formeln in der Vorschau verwendet.",
+          "Apache License 2.0. 미리보기에서 TeX 수식을 조판하는 데 사용됩니다.",
+          "Apache License 2.0. Usada para compor fórmulas TeX na pré-visualização.",
+          "Apache License 2.0. Используется для набора формул TeX в предварительном просмотре.",
+          "Apache License 2.0. Dùng để trình bày công thức TeX trong bản xem trước.",
+          "Apache License 2.0. Utilisée pour composer les formules TeX dans l’aperçu.",
+          "Apache License 2.0. Usata per comporre formule TeX nell’anteprima.",
+          "Apache License 2.0. Digunakan untuk menyusun rumus TeX di pratinjau.",
         ],
         "about.tauriLicense": [
           "Apache License 2.0 / MIT License. Framework for the Windows desktop edition (Rust + WebView2).",
@@ -6805,6 +6867,21 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.fsOpenFailed": ["Failed to open with overwrite support: ", "上書き対応オープンに失敗: ", "開啟覆寫支援失敗：", "以覆盖模式打开失败: ", "Error al abrir con soporte de sobrescritura: ", "Oeffnen mit Ueberschreib-Unterstuetzung fehlgeschlagen: ", "덮어쓰기 지원으로 열기 실패: ", "Falha ao abrir com suporte a sobrescrita: ", "Не удалось открыть с поддержкой перезаписи: ", "Không mở được với hỗ trợ ghi đè: ", "Échec de l'ouverture avec prise en charge de l'écrasement : ", "Apertura con supporto alla sovrascrittura fallita: ", "Gagal membuka dengan dukungan penimpaan: "],
         "status.saveFailed": ["Save failed: ", "保存に失敗: ", "儲存失敗：", "保存失败: ", "Error al guardar: ", "Speichern fehlgeschlagen: ", "저장 실패: ", "Falha ao salvar: ", "Не удалось сохранить: ", "Lưu thất bại: ", "Échec de l'enregistrement : ", "Salvataggio fallito: ", "Penyimpanan gagal: "],
         "status.convertFailed": ["Markdown conversion failed: ", "Markdownの変換に失敗しました: ", "Markdown 轉換失敗：", "Markdown 转换失败: ", "Error en la conversión de Markdown: ", "Markdown-Konvertierung fehlgeschlagen: ", "Markdown 변환 실패: ", "Falha na conversao de Markdown: ", "Не удалось преобразовать Markdown: ", "Chuyển đổi Markdown thất bại: ", "Échec de la conversion Markdown : ", "Conversione Markdown fallita: ", "Konversi Markdown gagal: "],
+        "status.mathRenderFailed": [
+          "MathJax rendering failed: ",
+          "数式の描画に失敗しました: ",
+          "MathJax 數學公式渲染失敗：",
+          "MathJax 数学公式渲染失败: ",
+          "Error al renderizar las fórmulas con MathJax: ",
+          "MathJax konnte die Formeln nicht darstellen: ",
+          "MathJax 수식 렌더링 실패: ",
+          "Falha ao renderizar fórmulas com MathJax: ",
+          "Не удалось отобразить формулы MathJax: ",
+          "Không thể hiển thị công thức MathJax: ",
+          "Échec du rendu des formules MathJax : ",
+          "Errore nel rendering delle formule MathJax: ",
+          "Gagal merender rumus MathJax: ",
+        ],
         "status.chooseMdOnly": ["Cannot open binary file: ", "バイナリファイルは開けません: ", "無法開啟二進位檔案：", "无法打开二进制文件: ", "No se puede abrir un archivo binario: ", "Binaerdatei kann nicht geoeffnet werden: ", "바이너리 파일을 열 수 없습니다: ", "Nao e possivel abrir arquivo binario: ", "Не удается открыть бинарный файл: ", "Không thể mở tệp nhị phân: ", "Impossible d'ouvrir un fichier binaire : ", "Impossibile aprire un file binario: ", "Tidak dapat membuka file biner: "],
         "status.unsupportedFile": ["Cannot open binary file.", "バイナリファイルは開けません。", "無法開啟二進位檔案。", "无法打开二进制文件。", "No se puede abrir un archivo binario.", "Binaerdatei kann nicht geoeffnet werden.", "바이너리 파일을 열 수 없습니다.", "Nao e possivel abrir arquivo binario.", "Не удается открыть бинарный файл.", "Không thể mở tệp nhị phân.", "Impossible d'ouvrir un fichier binaire.", "Impossibile aprire un file binario.", "Tidak dapat membuka file biner."],
         "status.fileReadFailed": ["File read failed: ", "ファイル読み込み失敗: ", "檔案讀取失敗：", "文件读取失败: ", "Error al leer el archivo: ", "Datei konnte nicht gelesen werden: ", "파일 읽기 실패: ", "Falha ao ler arquivo: ", "Не удалось прочитать файл: ", "Đọc tệp thất bại: ", "Échec de la lecture du fichier : ", "Lettura file fallita: ", "Pembacaan file gagal: "],
@@ -7555,6 +7632,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         aboutDomPurifyLicense.textContent = t("about", "domPurifyLicense");
         aboutEncodingJapaneseLicense.textContent = t("about", "encodingJapaneseLicense");
         aboutHighlightJsLicense.textContent = t("about", "highlightJsLicense");
+        aboutMathJaxLicense.textContent = t("about", "mathJaxLicense");
         const licenseLinkTooltip = t("about", "licenseLinkTooltip");
         setUiTooltip(aboutMarkedLink, licenseLinkTooltip, { aria: false });
         aboutMarkedLink.setAttribute("aria-label", `marked 18.0.6 — ${licenseLinkTooltip}`);
@@ -7564,6 +7642,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         aboutEncodingJapaneseLink.setAttribute("aria-label", `encoding-japanese 2.2.0 — ${licenseLinkTooltip}`);
         setUiTooltip(aboutHighlightJsLink, licenseLinkTooltip, { aria: false });
         aboutHighlightJsLink.setAttribute("aria-label", `highlight.js 11.12.0 — ${licenseLinkTooltip}`);
+        setUiTooltip(aboutMathJaxLink, licenseLinkTooltip, { aria: false });
+        aboutMathJaxLink.setAttribute("aria-label", `MathJax 3.2.2 — ${licenseLinkTooltip}`);
         aboutTauriLicense.textContent = t("about", "tauriLicense");
         setUiTooltip(aboutTauriLink, licenseLinkTooltip, { aria: false });
         aboutTauriLink.setAttribute("aria-label", `Tauri 2.12.7 — ${licenseLinkTooltip}`);
@@ -8048,6 +8128,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         externalLinksHelp.textContent = t("ui", "externalLinksHelp");
         externalLinksToggle.setAttribute("aria-label", t("ui", "externalLinksLabel"));
         setUiTooltip(externalLinksToggle.closest("label"), t("ui", "externalLinksTitle"));
+        mathTypesettingLabel.textContent = t("ui", "mathTypesettingLabel");
+        mathTypesettingHelp.textContent = t("ui", "mathTypesettingHelp");
+        mathTypesettingToggle.checked = mathTypesettingEnabled;
+        mathTypesettingToggle.setAttribute("aria-label", t("ui", "mathTypesettingLabel"));
+        setUiTooltip(mathTypesettingToggle.closest("label"), t("ui", "mathTypesettingTitle"));
         densityLabel.textContent = t("ui", "densityLabel");
         densitySelect.setAttribute("aria-label", t("ui", "densityLabel"));
         setBtnLabel(newBtn, t("ui", "newBtn"), t("ui", "newBtn"));
@@ -9529,6 +9614,35 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return DOMPurify.sanitize(rawHtml, MARKDOWN_SANITIZE_OPTIONS);
       }
 
+      function clearPreviewMath() {
+        previewTypesetGeneration += 1;
+        const mathJax = window.MathJax;
+        if (mathJax && typeof mathJax.typesetClear === "function") {
+          mathJax.typesetClear([preview]);
+        }
+      }
+
+      function schedulePreviewMathTypesetting() {
+        if (!mathTypesettingEnabled) return;
+        const generation = previewTypesetGeneration;
+        previewTypesetQueue = previewTypesetQueue.then(async () => {
+          if (generation !== previewTypesetGeneration) return;
+          const mathJax = window.MathJax;
+          if (!mathJax || typeof mathJax.typesetPromise !== "function") {
+            throw new Error("MathJax is not ready");
+          }
+          await mathJax.typesetPromise([preview]);
+          if (generation !== previewTypesetGeneration) return;
+          updateScrollSyncAnchors();
+          syncScroll(source, preview);
+        }).catch((error) => {
+          if (generation !== previewTypesetGeneration) return;
+          preview.classList.add("error");
+          const message = error && error.message ? error.message : String(error);
+          setStatus(t("status", "mathRenderFailed") + message, true);
+        });
+      }
+
       function neutralizeRenderedControls(root) {
         if (!root) return;
         root.querySelectorAll("form").forEach((form) => {
@@ -10831,12 +10945,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           });
           enhanceCodeBlocks(preview);
           enhanceTables(preview);
+          schedulePreviewMathTypesetting();
           sharingRecordPreview(tokens, normalized);
           updateExternalLinkAvailability();
           updateScrollSyncAnchors();
           syncScroll(source, preview);
           scheduleMirroredSelectionUpdate();
         } catch (err) {
+          clearPreviewMath();
           scrollSyncHeadingLines = [];
           scrollSyncAnchors = [];
           preview.classList.remove("hint");
@@ -15872,6 +15988,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         applyLicensePlaceholderFallback("licenseDomPurifyText", "licenseInlineUnavailable");
         applyLicensePlaceholderFallback("licenseEncodingJapaneseText", "licenseInlineUnavailable");
         applyLicensePlaceholderFallback("licenseHighlightJsText", "licenseInlineUnavailable");
+        applyLicensePlaceholderFallback("licenseMathJaxText", "licenseInlineUnavailable");
         applyLicensePlaceholderFallback("licenseFeatherText", "licenseInlineUnavailable");
         applyLicensePlaceholderFallback("licenseDesktopText", "licenseDesktopUnavailable");
         licenseTextsOverlay.hidden = false;
@@ -17377,6 +17494,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       externalLinksToggle.addEventListener("change", () => {
         applyExternalLinksEnabled(externalLinksToggle.checked);
+      });
+
+      function applyMathTypesettingEnabled(enabled) {
+        mathTypesettingEnabled = !!enabled;
+        mathTypesettingToggle.checked = mathTypesettingEnabled;
+        safeLocalStorageSet(STORAGE_MATH_TYPESETTING_ENABLED_KEY, mathTypesettingEnabled ? "true" : "false");
+        renderContent(source.value);
+      }
+
+      mathTypesettingToggle.addEventListener("change", () => {
+        applyMathTypesettingEnabled(mathTypesettingToggle.checked);
       });
 
       function applyFileTreeShowAll(enabled) {

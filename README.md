@@ -19,7 +19,7 @@ An offline-first Markdown editor/viewer that runs in your browser or as a Window
 
 Open a `.md` file, edit on the left, see the rendered result on the right, and save back to the same file. That's the whole loop — no account, no sync, no network calls.
 
-**Works fully offline.** `marked`, `DOMPurify`, `encoding-japanese`, and `highlight.js` are bundled inline, and the SVG icons from `Feather Icons` are also embedded in the HTML, so loading the app makes no CDN or third-party requests. External links open only when you enable the External links setting and click an `http` / `https` link.
+**Works fully offline.** `marked`, `DOMPurify`, `encoding-japanese`, `highlight.js`, and MathJax are bundled inline, and the SVG icons from `Feather Icons` are also embedded in the HTML, so loading the app makes no CDN or third-party requests. External links open only when you enable the External links setting and click an `http` / `https` link.
 
 [日本語版 README](./README.ja.md)
 
@@ -58,6 +58,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 - **No build, no install.** The browser edition is a single HTML file you open directly. The Windows desktop edition installs from the Microsoft Store, or runs as a portable `.exe` you can drop on a USB stick.
 - **Your files stay yours.** File content is never uploaded anywhere. Save writes back to the original file on your disk.
 - **Preview matches what you write.** Live preview updates as you type, with synced left/right scrolling.
+- **Math formulas render in the preview.** Use `$...$` or `\(...\)` for inline TeX and `$$...$$` or `\[...\]` for display math.
 - **Folder browsing.** Point it at a folder once and pick from a left-side tree — handy for note collections or docs trees.
 - **Navigate and focus quickly.** Command palette (`Ctrl/Cmd+K`), heading outline panel, distraction-free Zen mode, recent files list, and an unsaved-changes diff view.
 - **Writing stats at a glance.** The status bar shows character / word counts and estimated reading time, and the toolbar shows the current file name and full path, each with one-click copy.
@@ -94,6 +95,8 @@ Edits on the left source pane update the right preview pane in real time. `Save 
 
 In edit mode, use `Ctrl/Cmd+F` to open the floating find bar and `Ctrl/Cmd+H` or `Ctrl/Cmd+R` to expand replace controls. `Enter` moves to the next match, `Shift+Enter` moves to the previous match, and `Esc` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. `(?<=foo)bar`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
 
+MathJax renders TeX equations in Markdown previews. Use `$...$` or `\(...\)` for inline math and `$$...$$` or `\[...\]` for display math; code blocks remain literal.
+
 Press `Ctrl/Cmd+K` (or `Ctrl/Cmd+Shift+P`) to open the command palette and run most editor actions from the keyboard. Zen mode hides the surrounding panels so you can focus on writing; press `Esc` to exit.
 Click the percentage button (100%) in the source or preview header to open − / Reset to 100% / + controls. Ctrl + scroll over either pane also changes its text size in 10 percentage point steps (50–200%). Scroll up to enlarge and down to shrink. Ctrl+0 resets the last pointed-to or focused pane to 100%. The current percentage stays visible in the header. Pane zoom lasts until the app is reloaded; the App font size setting controls the whole interface and is the 100% baseline.
 
@@ -108,13 +111,13 @@ Two options on the [GitHub Releases](https://github.com/ishizakahiroshi/offline-
 1. **`offline-md-editor-viewer.html`** — single file, ideal for a quick try. Download and open it directly in Chrome.
 2. **`offline-md-editor-viewer-browser-vX.X.X.zip`** — includes README, CHANGELOG, LICENSE, and LICENSES/. Recommended for archiving or redistribution.
 
-The standalone HTML is completely self-contained: `marked`, `DOMPurify`, `encoding-japanese`, `highlight.js`, and the `Feather Icons` SVG set are all bundled inline. No extra folders needed — open the file and it works offline. You can verify the full license texts anytime via the About dialog → **Show full license texts**.
+The standalone HTML is completely self-contained: `marked`, `DOMPurify`, `encoding-japanese`, `highlight.js`, MathJax, and the `Feather Icons` SVG set are all bundled inline. No extra folders needed — open the file and it works offline. You can verify the full license texts anytime via the About dialog → **Show full license texts**.
 
 1. Download `offline-md-editor-viewer.html` (or extract it from the browser ZIP) and open it in Google Chrome (double-click or drag & drop onto Chrome)
 2. Load a `.md` file (drag & drop or file picker)
 3. Edit on the left, then click `Save (Overwrite)`
 
-> **If you cloned the repository:** Open `apps/browser/offline-md-editor-viewer.html` and keep `apps/browser/lib/` next to it. The source HTML loads its bundled libraries from that folder; removing `lib/` will break Markdown rendering. Note that the "Show full license texts" link in About shows empty content in the source version — full license texts are only embedded in release builds. Use the `LICENSES/` directory directly for license files.
+> **If you cloned the repository:** Open `apps/browser/offline-md-editor-viewer.html` and keep `apps/browser/lib/` next to it. The source HTML loads its bundled libraries from that folder; removing `lib/` will break Markdown rendering and math typesetting. Note that the "Show full license texts" link in About shows empty content in the source version — full license texts are only embedded in release builds. Use the `LICENSES/` directory directly for license files.
 
 Recommended on macOS and Linux for now — native desktop packages are currently Windows-only.
 
@@ -127,7 +130,7 @@ Recommended on macOS and Linux for now — native desktop packages are currently
 1. **`offline-md-editor-viewer.exe`** — single portable file, ideal for a quick try. Download and run it directly — no installation required.
 2. **`offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip`** — includes README, CHANGELOG, LICENSE, and LICENSES/. Recommended for archiving or redistribution.
 
-The exe is portable: no installation required, and it runs from a USB drive. The desktop app loads the same single HTML used by the browser edition inside a Tauri WebView, so both editions share identical frontend code. The About dialog → **Show full license texts** reveals the full license texts for all web dependencies (marked, DOMPurify, encoding-japanese, highlight.js, Feather Icons) as well as every Tauri/Rust crate license statically linked into the exe.
+The exe is portable: no installation required, and it runs from a USB drive. The desktop app loads the same single HTML used by the browser edition inside a Tauri WebView, so both editions share identical frontend code. The About dialog → **Show full license texts** reveals the full license texts for all web dependencies (marked, DOMPurify, encoding-japanese, highlight.js, MathJax, Feather Icons) as well as every Tauri/Rust crate license statically linked into the exe.
 
 - Double-click `offline-md-editor-viewer.exe` to launch (no installation required)
 - Open a file or folder from the toolbar, then edit and save
@@ -221,7 +224,7 @@ When a non-Markdown file is opened, the right-side preview shows a notice that p
 ## Privacy / Security Notes
 
 - File content is not sent to any external server.
-- `marked`, `DOMPurify`, `encoding-japanese`, and `highlight.js` are bundled inline, and the SVG icons from `Feather Icons` are embedded in the HTML — no CDN requests are made when the app loads.
+- `marked`, `DOMPurify`, `encoding-japanese`, `highlight.js`, and MathJax are bundled inline, and the SVG icons from `Feather Icons` are embedded in the HTML — no CDN requests are made when the app loads.
 - Remote image URLs inside Markdown are blocked by the local-only Content Security Policy and will not be loaded automatically.
 - External links open in your browser only when the External links setting is enabled.
 
@@ -239,6 +242,7 @@ The app remembers some preferences in your browser's local storage so you don't 
 
 - UI language (initially detected from your system/browser language, then overridden by your selection)
 - Theme (dark/blue/light) and font size
+- MathJax preview typesetting (on by default; toggle it in App options to show TeX as text)
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
 - Recent files list and outline panel visibility

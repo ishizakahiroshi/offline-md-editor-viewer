@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync, cpSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +20,7 @@ if (process.argv[2] === "--chromium") {
   try {
     const checks = `
       <script>
-        window.addEventListener("load", () => setTimeout(() => {
+        window.addEventListener("load", () => setTimeout(async () => {
           try {
             const check = (condition, message) => { if (!condition) throw new Error(message); };
             const bar = document.getElementById("currentDocumentBar");
@@ -68,7 +68,7 @@ if (process.argv[2] === "--chromium") {
               check(control.parentElement.classList.contains("app-menu-row"),
                 id + " has no decorative wrapper");
             }
-            for (const id of ["fileTreeShowAllToggle", "externalLinksToggle"]) {
+            for (const id of ["fileTreeShowAllToggle", "externalLinksToggle", "mathTypesettingToggle"]) {
               const toggle = document.getElementById(id);
               check(toggle.closest(".app-menu-control-stack") && !toggle.closest(".lang-wrap"),
                 id + " has no decorative wrapper");
@@ -77,6 +77,37 @@ if (process.argv[2] === "--chromium") {
             check(historyText.getBoundingClientRect().height <=
               parseFloat(getComputedStyle(historyText).lineHeight) + 1,
               "save history stays on one line");
+            await window.MathJax.startup.promise;
+            const source = document.getElementById("source");
+            source.value = [
+              "Inline: $x^2$",
+              "",
+              "$$" + String.fromCharCode(92) + "frac{a}{b}$$",
+              "",
+              String.fromCharCode(96, 96, 96) + "tex",
+              "$x^2$",
+              String.fromCharCode(96, 96, 96)
+            ].join(String.fromCharCode(10));
+            source.dispatchEvent(new Event("input", { bubbles: true }));
+            await new Promise(resolve => setTimeout(resolve, 700));
+            const preview = document.getElementById("preview");
+            check(preview.querySelectorAll("mjx-container").length >= 2,
+              "Markdown rendering did not typeset inline and display TeX");
+            check(!preview.querySelector("pre mjx-container"), "MathJax changed code-block text");
+            const mathToggle = document.getElementById("mathTypesettingToggle");
+            check(mathToggle.checked, "MathJax preview is not enabled by default");
+            mathToggle.checked = false;
+            mathToggle.dispatchEvent(new Event("change", { bubbles: true }));
+            await new Promise(resolve => setTimeout(resolve, 200));
+            check(!preview.querySelector("mjx-container"), "disabling MathJax did not restore plain TeX text");
+            check(localStorage.getItem("offline_md_editor_viewer_math_typesetting_enabled") === "false",
+              "MathJax preference was not persisted");
+            mathToggle.checked = true;
+            mathToggle.dispatchEvent(new Event("change", { bubbles: true }));
+            await new Promise(resolve => setTimeout(resolve, 700));
+            check(preview.querySelectorAll("mjx-container").length >= 2, "enabling MathJax did not re-typeset the preview");
+            check(!performance.getEntriesByType("resource").some(({ name }) => /^https?:/i.test(name)),
+              "MathJax requested a remote resource");
             document.documentElement.dataset.uiLayoutTest = "passed";
           } catch (error) {
             document.documentElement.dataset.uiLayoutTest = String(error.message || error);
@@ -85,6 +116,7 @@ if (process.argv[2] === "--chromium") {
       </script>
     `;
     const fixture = join(temp, "ui-layout.html");
+    cpSync(new URL("../../apps/browser/lib/", import.meta.url), join(temp, "lib"), { recursive: true });
     writeFileSync(fixture, html.replace("</body>", checks + "</body>"));
     const run = spawnSync(process.argv[3], [
       "--headless", "--disable-gpu", "--disable-extensions", "--no-first-run",

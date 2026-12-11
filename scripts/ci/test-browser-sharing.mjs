@@ -68,6 +68,14 @@ if (process.argv[2] === "--chromium") {
         range.setEnd(b, to);
         return range;
       }
+      const mathPrintFixture = document.createElement("ul");
+      mathPrintFixture.innerHTML = '<li><strong>VLAN 10</strong> <mjx-container class="MathJax" jax="SVG"><svg width="3.5ex" height="1.5ex" viewBox="0 0 350 150" style="vertical-align:-.5ex"><path d="M0 0"></path></svg></mjx-container> <code>LAN1</code></li>';
+      sharingClean(mathPrintFixture);
+      const mathPrintSvg = mathPrintFixture.querySelector("mjx-container.MathJax svg");
+      check(mathPrintSvg && mathPrintSvg.getAttribute("width") === "3.5ex" &&
+        mathPrintSvg.getAttribute("height") === "1.5ex" && mathPrintSvg.getAttribute("viewBox") === "0 0 350 150" &&
+        mathPrintSvg.getAttribute("style") === "vertical-align:-.5ex",
+      "print cleanup preserves MathJax SVG dimensions and alignment");
       const md = "# Heading Title\n\n__repeat__ [same](a.md) [same](b.md)\n\nplain\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```js\nconst answer = 42;\n```";
       source.value = md;
       renderMarkdown(md.replace(/\n/g, "\r\n"));

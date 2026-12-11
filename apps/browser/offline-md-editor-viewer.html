@@ -8941,6 +8941,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
         root.querySelectorAll("button,input,select,textarea,form,iframe,script,style,.code-copy-btn,.table-copy-btn").forEach(node => node.remove());
         [root, ...root.querySelectorAll("*")].forEach(node => {
+          if (node.closest("mjx-container.MathJax")) return;
           for (const attr of Array.from(node.attributes)) {
             if (attr.name === "class") {
               const highlightClasses = attr.value.split(/\s+/).filter(name => name === "hljs" || /^hljs-[\w-]+$/.test(name));

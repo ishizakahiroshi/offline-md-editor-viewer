@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/00d80cbc-ca93-4cfd-86d3-5299895d06b7
 
 `.md` を開いて左側で編集、右側でプレビュー、そのまま元のファイルに上書き保存。アカウント登録も同期もなく、起動から終了までネットワークに触れずに完結します。
 
-**完全オフラインで動作します。** `marked`、`DOMPurify`、`encoding-japanese`、`highlight.js` はインライン化して同梱しており、`Feather Icons` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN や外部サービスへの通信は発生しません。外部リンクは、設定の「外部リンク」を有効にして `http` / `https` リンクをクリックした場合だけブラウザで開きます。
+**完全オフラインで動作します。** `marked`、`DOMPurify`、`encoding-japanese`、`highlight.js`、MathJax はインライン化して同梱しており、`Feather Icons` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN や外部サービスへの通信は発生しません。外部リンクは、設定の「外部リンク」を有効にして `http` / `https` リンクをクリックした場合だけブラウザで開きます。
 
 [English README](./README.md)
 
@@ -94,6 +94,8 @@ flowchart LR
 
 編集モードでは `Ctrl/Cmd+F` でフローティング検索バーを開き、`Ctrl/Cmd+H` または `Ctrl/Cmd+R` で置換操作まで展開できます。`Enter` で次の一致、`Shift+Enter` で前の一致へ移動し、`Esc` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: `(?<=foo)bar`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
 
+MathJax で Markdown プレビューに TeX 数式を表示できます。インライン数式は `$...$` または `\(...\)`、別行数式は `$$...$$` または `\[...\]` で記述します。コードブロック内は通常の文字として表示されます。
+
 `Ctrl/Cmd+K`（または `Ctrl/Cmd+Shift+P`）でコマンドパレットを開き、主要な操作をキーボードから実行できます。Zen モードは周囲のパネルを隠して執筆に集中でき、`Esc` で終了します。
 開いている文書はエディタ上部にタブとして並びます。タブをクリックすると切り替わります。本文・アンドゥ履歴・カーソル位置・文字コード・BOM・改行コード・読み取り専用は文書ごとに保持されるので、タブを切り替えても別の文書の設定が混ざることはありません。`+` は無題のタブを新しく開きます。`新規` はフォルダを開いているときはそのフォルダ内にファイルを作り、開いていないときは無題のタブを開きます。どちらの場合も、いま編集中の内容を置き換えることはなくなりました。未保存のタブには印が付き、閉じるときに「保存して閉じる／破棄／戻る」を確認します。ウィンドウを閉じるときも未保存の文書を 1 件ずつ同じ形で確認し、どれか 1 つでも取り消すと終了しません。
 
@@ -108,13 +110,13 @@ flowchart LR
 1. **`offline-md-editor-viewer.html`** — 単一ファイル。すぐ試したい方はこちら。ダウンロードしてそのまま Chrome で開けます。
 2. **`offline-md-editor-viewer-browser-vX.X.X.zip`** — README / CHANGELOG / LICENSE / LICENSES/ を同梱。保管や再配布にはこちらを推奨。
 
-単体 HTML は完全な self-contained ファイルです。`marked`・`DOMPurify`・`encoding-japanese`・`highlight.js`・`Feather Icons` の SVG セットがすべてインライン化されており、余分なフォルダは不要で、ファイルを開くだけでオフライン動作します。ライセンス全文は About ダイアログ → **ライセンス本文を表示** からいつでも確認できます。
+単体 HTML は完全な self-contained ファイルです。`marked`・`DOMPurify`・`encoding-japanese`・`highlight.js`・MathJax・`Feather Icons` の SVG セットがすべてインライン化されており、余分なフォルダは不要で、ファイルを開くだけでオフライン動作します。ライセンス全文は About ダイアログ → **ライセンス本文を表示** からいつでも確認できます。
 
 1. `offline-md-editor-viewer.html`（またはブラウザ版 ZIP から展開）を Chrome で開く（ダブルクリックまたは Chrome へドラッグ&ドロップ）
 2. `.md` を読み込む（ドラッグ&ドロップ または ファイル選択）
 3. 左側で編集し、`保存（上書き）`
 
-> **リポジトリを clone した場合:** `apps/browser/offline-md-editor-viewer.html` を開き、`apps/browser/lib/` はそのままにしてください。ソース版 HTML はこのフォルダのライブラリを読み込むため、`lib/` を削除すると Markdown のレンダリングが動かなくなります。なお、ソース版では About ダイアログの「ライセンス本文を表示」が空になります（ライセンス全文の埋め込みはリリース版のみ）。ライセンスファイルは `LICENSES/` ディレクトリを直接参照してください。
+> **リポジトリを clone した場合:** `apps/browser/offline-md-editor-viewer.html` を開き、`apps/browser/lib/` はそのままにしてください。ソース版 HTML はこのフォルダのライブラリを読み込むため、`lib/` を削除すると Markdown のレンダリングと数式組版が動かなくなります。なお、ソース版では About ダイアログの「ライセンス本文を表示」が空になります（ライセンス全文の埋め込みはリリース版のみ）。ライセンスファイルは `LICENSES/` ディレクトリを直接参照してください。
 
 macOS / Linux では当面ブラウザ版をご利用ください。デスクトップアプリは現在 Windows のみビルド対象です。
 
@@ -127,7 +129,7 @@ macOS / Linux では当面ブラウザ版をご利用ください。デスクト
 1. **`offline-md-editor-viewer.exe`** — 単一ポータブルファイル。すぐ試したい方はこちら。ダウンロードしてそのまま実行できます（インストール不要）。
 2. **`offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip`** — README / CHANGELOG / LICENSE / LICENSES/ を同梱。保管や再配布にはこちらを推奨。
 
-exe はポータブルです。インストール不要で、USB メモリからも直接実行できます。デスクトップ版はブラウザ版と同じ単一 HTML を Tauri の WebView で読み込むため、フロントエンドコードは両版で完全に共通です。About ダイアログ → **ライセンス本文を表示** から、Web 依存（marked / DOMPurify / encoding-japanese / highlight.js / Feather Icons）と exe に静的リンクされた Tauri/Rust クレートすべてのライセンス全文を確認できます。
+exe はポータブルです。インストール不要で、USB メモリからも直接実行できます。デスクトップ版はブラウザ版と同じ単一 HTML を Tauri の WebView で読み込むため、フロントエンドコードは両版で完全に共通です。About ダイアログ → **ライセンス本文を表示** から、Web 依存（marked / DOMPurify / encoding-japanese / highlight.js / MathJax / Feather Icons）と exe に静的リンクされた Tauri/Rust クレートすべてのライセンス全文を確認できます。
 
 - `offline-md-editor-viewer.exe` をダブルクリックで起動（インストール不要）
 - ツールバーからファイルやフォルダを開き、編集・保存します
@@ -215,7 +217,7 @@ Markdown 以外を開いた場合は、右側のプレビュー領域に「こ�
 ## Privacy / Security Notes
 
 - ファイル内容を外部サーバーへ送信することはありません。
-- `marked`、`DOMPurify`、`encoding-japanese`、`highlight.js` はインライン化して同梱しており、`Feather Icons` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN への通信は発生しません。
+- `marked`、`DOMPurify`、`encoding-japanese`、`highlight.js`、MathJax はインライン化して同梱しており、`Feather Icons` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN への通信は発生しません。
 - Markdown 内のリモート画像 URL は、ローカル限定の Content Security Policy によりブロックされ、自動読み込みされません。
 - Markdown 内の外部リンクは、設定の「外部リンク」を有効にした場合だけブラウザで開きます。
 
@@ -233,6 +235,7 @@ Get-FileHash .\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Alg
 
 - UI 言語（初回はシステム/ブラウザ言語から自動判定、ユーザーが選択するとそれ以降は選択値を優先）
 - テーマ（ダーク/ブルー/ライト）と文字サイズ
+- MathJax による数式プレビュー（既定で有効。App options で OFF にすると TeX ソースをそのまま表示）
 - ファイル一覧の並び順、ツール行の表示/非表示
 - カード（ファイル一覧 / ソース / プレビュー）の表示/非表示と幅
 - 最近使ったファイルの一覧とアウトラインパネルの表示/非表示

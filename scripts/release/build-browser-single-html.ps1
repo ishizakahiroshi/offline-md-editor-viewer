@@ -32,7 +32,7 @@ if (-not (Test-Path $SrcHtml)) {
   exit 1
 }
 
-foreach ($lib in @('marked.min.js', 'purify.min.js', 'encoding.min.js', 'highlight.min.js')) {
+foreach ($lib in @('marked.min.js', 'purify.min.js', 'encoding.min.js', 'highlight.min.js', 'mathjax-tex-svg-full.min.js')) {
   $p = Join-Path $LibDir $lib
   if (-not (Test-Path $p)) {
     Write-Error "Library not found: $p"
@@ -67,6 +67,7 @@ $replacements = [ordered]@{
   '<script src="lib/purify.min.js"></script>'    = 'purify.min.js'
   '<script src="lib/highlight.min.js"></script>' = 'highlight.min.js'
   '<script src="./lib/encoding.min.js"></script>' = 'encoding.min.js'
+  '<script src="lib/mathjax-tex-svg-full.min.js"></script>' = 'mathjax-tex-svg-full.min.js'
 }
 
 $result = $srcContent
@@ -92,7 +93,7 @@ if (-not $result.Contains($cssLinkTag)) {
 $result = $result.Replace($cssLinkTag, $inlineCssTag)
 
 # --- inject notice comment after <!DOCTYPE html> ---
-$noticeComment = '<!-- Bundled libraries: marked (MIT), DOMPurify (Apache-2.0 / MPL-2.0), encoding-japanese (MIT), highlight.js (BSD-3-Clause). See THIRD_PARTY_NOTICES.md and LICENSES/ in the release bundle. -->'
+$noticeComment = '<!-- Bundled libraries: marked (MIT), DOMPurify (Apache-2.0 / MPL-2.0), encoding-japanese (MIT), highlight.js (BSD-3-Clause), MathJax 3.2.2 (Apache-2.0). See THIRD_PARTY_NOTICES.md and LICENSES/ in the release bundle. -->'
 $result = $result -replace '(<!DOCTYPE html>)', "`$1`n$noticeComment"
 
 # --- inline license texts into placeholders (rendered inside <pre> in About dialog) ---
@@ -102,6 +103,7 @@ $licensePlaceholders = [ordered]@{
   '<!-- DOMPURIFY_LICENSE_PLACEHOLDER -->'         = 'LICENSES/DOMPurify-LICENSE.txt'
   '<!-- ENCODING_JAPANESE_LICENSE_PLACEHOLDER -->' = 'LICENSES/encoding-japanese-LICENSE.txt'
   '<!-- HIGHLIGHTJS_LICENSE_PLACEHOLDER -->'       = 'LICENSES/highlight.js-LICENSE.txt'
+  '<!-- MATHJAX_LICENSE_PLACEHOLDER -->'           = 'LICENSES/MathJax-LICENSE.txt'
   '<!-- FEATHER_LICENSE_PLACEHOLDER -->'           = 'LICENSES/feather-LICENSE.txt'
   '<!-- DESKTOP_LICENSES_PLACEHOLDER -->'          = 'LICENSES/desktop-third-party.txt'
 }
@@ -197,6 +199,9 @@ if ($Verify) {
   if ($html -match 'lib/highlight\.min\.js') {
     $errors += 'FAIL: lib/highlight.min.js reference still present'
   }
+  if ($html -match 'lib/mathjax-tex-svg-full\.min\.js') {
+    $errors += 'FAIL: lib/mathjax-tex-svg-full.min.js reference still present'
+  }
   if ($html -match 'lib/hljs-github-dark\.min\.css') {
     $errors += 'FAIL: lib/hljs-github-dark.min.css reference still present'
   }
@@ -212,6 +217,9 @@ if ($Verify) {
   if ($html -notmatch '\bhljs\b') {
     $errors += 'FAIL: "hljs" not found in output'
   }
+  if ($html -notmatch 'MathJax') {
+    $errors += 'FAIL: "MathJax" not found in output'
+  }
   if ($html -notmatch [regex]::Escape('Bundled libraries:')) {
     $errors += 'FAIL: third-party notice comment not found'
   }
@@ -221,6 +229,7 @@ if ($Verify) {
     '<!-- DOMPURIFY_LICENSE_PLACEHOLDER -->',
     '<!-- ENCODING_JAPANESE_LICENSE_PLACEHOLDER -->',
     '<!-- HIGHLIGHTJS_LICENSE_PLACEHOLDER -->',
+    '<!-- MATHJAX_LICENSE_PLACEHOLDER -->',
     '<!-- FEATHER_LICENSE_PLACEHOLDER -->',
     '<!-- DESKTOP_LICENSES_PLACEHOLDER -->'
   )) {

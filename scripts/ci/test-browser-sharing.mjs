@@ -110,6 +110,23 @@ if (process.argv[2] === "--chromium") {
       source.value = "x".repeat(PREVIEW_RENDER_SOFT_LIMIT_CHARS + 1);
       renderMarkdown(source.value);
       check(!sharingFresh(held) && !sharingRender, "paused render invalidates copy and print");
+      findReplaceBar.classList.remove("hidden");
+      findInput.value = "test";
+      findInput.dispatchEvent(new Event("input", {bubbles:true}));
+      for (const text of ["t", "te", "tes", "test"]) {
+        source.value = text;
+        source.setSelectionRange(text.length, text.length);
+        source.dispatchEvent(new Event("input", {bubbles:true}));
+      }
+      check(source.value === "test" && source.selectionStart === 4 && source.selectionEnd === 4,
+        "typing a word that matches the active search preserves the text and caret");
+      source.focus();
+      const sourceStyle = getComputedStyle(source);
+      check(sourceStyle.opacity === "1" && sourceStyle.zIndex === "9" &&
+        sourceStyle.caretColor !== "transparent", "active search keeps the editor caret visible");
+      findInput.value = "";
+      findInput.dispatchEvent(new Event("input", {bubbles:true}));
+      findReplaceBar.classList.add("hidden");
     };
     const anchor = '      if (!supportsFsAccess) {';
     const insertion = html.lastIndexOf(anchor);
@@ -126,7 +143,7 @@ if (process.argv[2] === "--chromium") {
     assert.ifError(run.error);
     assert.equal(run.status, 0, run.stderr.slice(-500));
     assert.equal(/<html\b[^>]*data-sharing-test="([^"]+)"/.exec(run.stdout)?.[1], "passed");
-    console.log("OK Chromium selection, menu, print preview and stale document guards");
+    console.log("OK Chromium selection, print preview, find editing and stale document guards");
   } finally {
     if (dirname(temp) === base) rmSync(temp, {recursive:true, force:true, maxRetries:3, retryDelay:300});
   }

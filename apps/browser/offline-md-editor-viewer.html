@@ -2537,11 +2537,11 @@
     /* === Find / Replace === */
     .find-replace-bar {
       position: absolute;
-      top: auto;
-      bottom: 10px;
+      top: 10px;
+      bottom: auto;
       left: calc(var(--source-gutter-width) + 10px);
       right: 10px;
-      z-index: 6;
+      z-index: 20;
       display: grid;
       gap: 6px;
       max-width: min(760px, calc(100% - var(--source-gutter-width) - 20px));
@@ -2656,8 +2656,8 @@
     }
 
     [data-density="compact"] .find-replace-bar {
-      top: auto;
-      bottom: 7px;
+      top: 7px;
+      bottom: auto;
       left: calc(var(--source-gutter-width) + 7px);
       right: 7px;
       gap: 5px;

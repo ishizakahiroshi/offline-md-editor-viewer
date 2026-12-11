@@ -9,6 +9,7 @@ const html = readFileSync(new URL("../../apps/browser/offline-md-editor-viewer.h
 
 assert.match(html, /\.document-tabs\s*\{[^}]*overflow-y:\s*hidden;/s, "tab strip hides unnecessary vertical scrolling");
 assert.match(html, /\.icon-btn\.document-tab-add\s*\{[^}]*height:\s*var\(--control-height\);/s, "new-tab button has a square control height");
+assert.match(html, /\.find-replace-bar\s*\{[^}]*z-index:\s*20;/s, "find and replace controls stack above the editor text");
 assert.match(html, /<button id="versionHistoryBtn"[^>]*>[\s\S]*?class="app-menu-action-icon"[\s\S]*?id="versionHistoryText"/,
   "save history action includes the standard icon and text layout");
 assert.ok(!html.includes('document.getElementById("versionHistoryBtn").textContent'), "history text targets its content span");
@@ -38,10 +39,27 @@ if (process.argv[2] === "--chromium") {
             const findBar = document.getElementById("findReplaceBar");
             const editorBody = document.querySelector(".editor-body");
             findBar.classList.remove("hidden");
-            check(Math.abs(findBar.getBoundingClientRect().bottom -
-              (editorBody.getBoundingClientRect().bottom - 10)) < 2,
-            "find bar is anchored near the bottom of the editor");
+            check(Math.abs(findBar.getBoundingClientRect().top -
+              (editorBody.getBoundingClientRect().top + 10)) < 2,
+            "find bar is anchored near the top of the editor");
+            for (const id of ["findNextBtn", "showReplaceBtn"]) {
+              const button = document.getElementById(id);
+              const rect = button.getBoundingClientRect();
+              const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+              const hitLabel = hit
+                ? hit.tagName + "#" + hit.id + "." + (typeof hit.className === "string" ? hit.className : "")
+                : "nothing";
+              check(button.contains(hit), id + " is covered by " + hitLabel);
+            }
+            document.getElementById("replaceRow").classList.remove("hidden");
+            for (const id of ["replaceOneBtn", "replaceAllBtn"]) {
+              const button = document.getElementById(id);
+              const rect = button.getBoundingClientRect();
+              check(button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)),
+                id + " is covered by the editor text");
+            }
             findBar.classList.add("hidden");
+            document.getElementById("replaceRow").classList.add("hidden");
             document.getElementById("appMenuBtn").click();
             const menu = document.getElementById("appMenuPanel");
             check(!menu.classList.contains("hidden"), "app menu opens");

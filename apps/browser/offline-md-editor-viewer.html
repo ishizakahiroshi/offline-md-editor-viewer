@@ -1807,6 +1807,10 @@
     /* === Layout: Panels / Splitter === */
     .layout {
       display: grid;
+      /* Pin to the 1fr row of .app so the editor fills the viewport even when
+         #currentDocumentBar is display:none (auto-placement would otherwise
+         put .layout in the auto-sized second row). */
+      grid-row: 3;
       --source-width: minmax(0, 2fr);
       --preview-width: minmax(0, 3fr);
       --file-list-width: 280px;
@@ -2927,6 +2931,50 @@
       box-shadow: inset 0 0 0 1px rgba(50, 135, 76, 0.32);
       color: #205a35;
     }
+
+    /* Light theme: highlight.js GitHub (light) token colors.
+       The bundled hljs-github-dark.min.css is tuned for dark backgrounds,
+       so token colors are overridden here when the light theme is active. */
+    [data-theme="light"] .hljs-doctag,
+    [data-theme="light"] .hljs-keyword,
+    [data-theme="light"] .hljs-meta .hljs-keyword,
+    [data-theme="light"] .hljs-template-tag,
+    [data-theme="light"] .hljs-template-variable,
+    [data-theme="light"] .hljs-type,
+    [data-theme="light"] .hljs-variable.language_ { color: #d73a49; }
+    [data-theme="light"] .hljs-title,
+    [data-theme="light"] .hljs-title.class_,
+    [data-theme="light"] .hljs-title.class_.inherited__,
+    [data-theme="light"] .hljs-title.function_ { color: #6f42c1; }
+    [data-theme="light"] .hljs-attr,
+    [data-theme="light"] .hljs-attribute,
+    [data-theme="light"] .hljs-literal,
+    [data-theme="light"] .hljs-meta,
+    [data-theme="light"] .hljs-number,
+    [data-theme="light"] .hljs-operator,
+    [data-theme="light"] .hljs-selector-attr,
+    [data-theme="light"] .hljs-selector-class,
+    [data-theme="light"] .hljs-selector-id,
+    [data-theme="light"] .hljs-variable { color: #005cc5; }
+    [data-theme="light"] .hljs-meta .hljs-string,
+    [data-theme="light"] .hljs-regexp,
+    [data-theme="light"] .hljs-string { color: #032f62; }
+    [data-theme="light"] .hljs-built_in,
+    [data-theme="light"] .hljs-symbol { color: #e36209; }
+    [data-theme="light"] .hljs-code,
+    [data-theme="light"] .hljs-comment,
+    [data-theme="light"] .hljs-formula { color: #6a737d; }
+    [data-theme="light"] .hljs-name,
+    [data-theme="light"] .hljs-quote,
+    [data-theme="light"] .hljs-selector-pseudo,
+    [data-theme="light"] .hljs-selector-tag { color: #22863a; }
+    [data-theme="light"] .hljs-subst { color: #24292e; }
+    [data-theme="light"] .hljs-section { color: #005cc5; }
+    [data-theme="light"] .hljs-bullet { color: #735c0f; }
+    [data-theme="light"] .hljs-emphasis { color: #24292e; }
+    [data-theme="light"] .hljs-strong { color: #24292e; }
+    [data-theme="light"] .hljs-addition { color: #22863a; background-color: #f0fff4; }
+    [data-theme="light"] .hljs-deletion { color: #b31d28; background-color: #ffeef0; }
 
     #source {
       position: relative;
@@ -6294,7 +6342,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.findPlaceholder": ["Find", "検索", "尋找", "查找", "Buscar", "Suchen", "찾기", "Localizar", "Найти", "Tìm", "Rechercher", "Trova", "Cari"],
         "ui.replacePlaceholder": ["Replace", "置換", "取代", "替换", "Reemplazar", "Ersetzen", "바꾸기", "Substituir", "Заменить", "Thay thế", "Remplacer", "Sostituisci", "Ganti"],
         "ui.findButtonTitle": ["Find (Ctrl/Cmd+F)", "検索 (Ctrl/Cmd+F)", "尋找 (Ctrl/Cmd+F)", "查找 (Ctrl/Cmd+F)", "Buscar (Ctrl/Cmd+F)", "Suchen (Ctrl/Cmd+F)", "찾기 (Ctrl/Cmd+F)", "Localizar (Ctrl/Cmd+F)", "Найти (Ctrl/Cmd+F)", "Tìm (Ctrl/Cmd+F)", "Rechercher (Ctrl/Cmd+F)", "Trova (Ctrl/Cmd+F)", "Cari (Ctrl/Cmd+F)"],
-        "ui.replaceButtonTitle": ["Replace (Ctrl/Cmd+R)", "置換 (Ctrl/Cmd+R)", "取代 (Ctrl/Cmd+R)", "替换 (Ctrl/Cmd+R)", "Reemplazar (Ctrl/Cmd+R)", "Ersetzen (Ctrl/Cmd+R)", "바꾸기 (Ctrl/Cmd+R)", "Substituir (Ctrl/Cmd+R)", "Заменить (Ctrl/Cmd+R)", "Thay thế (Ctrl/Cmd+R)", "Remplacer (Ctrl/Cmd+R)", "Sostituisci (Ctrl/Cmd+R)", "Ganti (Ctrl/Cmd+R)"],
+        "ui.replaceButtonTitle": ["Replace (Ctrl/Cmd+H)", "置換 (Ctrl/Cmd+H)", "取代 (Ctrl/Cmd+H)", "替换 (Ctrl/Cmd+H)", "Reemplazar (Ctrl/Cmd+H)", "Ersetzen (Ctrl/Cmd+H)", "바꾸기 (Ctrl/Cmd+H)", "Substituir (Ctrl/Cmd+H)", "Заменить (Ctrl/Cmd+H)", "Thay thế (Ctrl/Cmd+H)", "Remplacer (Ctrl/Cmd+H)", "Sostituisci (Ctrl/Cmd+H)", "Ganti (Ctrl/Cmd+H)"],
         "ui.findPrevious": ["Prev", "前へ", "上一個", "上一个", "Anterior", "Zurueck", "이전", "Anterior", "Назад", "Trước", "Prec.", "Prec.", "Sebelumnya"],
         "ui.findNext": ["Next", "次へ", "下一個", "下一个", "Siguiente", "Weiter", "다음", "Proximo", "Далее", "Tiếp", "Suiv.", "Succ.", "Berikutnya"],
         "ui.findCase": ["Aa", "Aa", "Aa", "Aa", "Aa", "Aa", "Aa", "Aa", "Aa", "Aa", "Aa", "Aa", "Aa"],
@@ -16143,6 +16191,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       let commandPaletteActiveIndex = 0;
       let commandPaletteCommands = [];
 
+      function countCodePoints(text) {
+        let n = 0;
+        for (const _ch of String(text || "")) n += 1;
+        return n;
+      }
+
       function countWords(text) {
         const s = String(text || "");
         if (!s) return 0;
@@ -16153,7 +16207,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function updateTextMetrics(text = source.value) {
         if (!charCountStatus) return;
-        const chars = text.length;
+        const chars = countCodePoints(text);
         const words = countWords(text);
         const minutes = chars === 0 ? 0 : Math.max(1, Math.ceil(chars / READING_CHARS_PER_MIN));
         charCountStatus.textContent = t("ui", "charCount").replace("{count}", chars.toLocaleString());

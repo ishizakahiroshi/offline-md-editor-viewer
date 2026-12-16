@@ -38,9 +38,9 @@ https://github.com/user-attachments/assets/00d80cbc-ca93-4cfd-86d3-5299895d06b7
 | ブラウザ版を保管・再配布する | `offline-md-editor-viewer-browser-vX.X.X.zip` |
 | Windows 版を保管・再配布する | `offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip` |
 
-## npm で試す（Node.js 18+）
+## npm で試す（Node.js 22+）
 
-Node.js 18 以降があれば、コマンド 1 つでブラウザ版（単一 HTML ファイル）を既定のブラウザで開けます。
+Node.js 22 以降があれば、コマンド 1 つでブラウザ版（単一 HTML ファイル）を既定のブラウザで開けます。
 
 ```bash
 # まず試す

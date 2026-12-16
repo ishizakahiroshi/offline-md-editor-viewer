@@ -3,7 +3,7 @@
 
 // Launcher for Offline MD Editor & Viewer.
 // Opens the bundled single-file HTML app in the default browser.
-// Zero dependencies. CommonJS. Node >= 18.
+// Zero dependencies. CommonJS. Node >= 22.
 
 const fs = require("fs");
 const path = require("path");

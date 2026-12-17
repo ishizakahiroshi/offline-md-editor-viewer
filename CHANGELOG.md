@@ -5,6 +5,7 @@
 ### Added
 
 - Close a document tab with a middle click.
+- Print / PDF from the preview header or with `Ctrl/Cmd+P`: the rendered Markdown is printed as a clean page with code syntax colors, without the editor around it. The gear next to Print switches to grayscale, enables a dark page and sets the printed text size (70–150%). When the document has a first-level heading, the suggested PDF file name is made from it.
 
 ### Changed
 

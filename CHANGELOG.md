@@ -6,6 +6,7 @@
 
 - Close a document tab with a middle click.
 - Print / PDF from the preview header or with `Ctrl/Cmd+P`: the rendered Markdown is printed as a clean page with code syntax colors, without the editor around it. The gear next to Print switches to grayscale, enables a dark page and sets the printed text size (70–150%). When the document has a first-level heading, the suggested PDF file name is made from it.
+- Math in the preview: TeX written as `$...$` (inline) or `$$...$$` (display) is typeset by a bundled copy of MathJax 3.2.2, without any network access. Markdown escapes and emphasis do not change the TeX, prices such as `$5 and $10` and an escaped `\$` stay text, and math inside code stays literal. TeX in a document cannot load files, create links, or put styles, classes or ids on the page (MathJax's ui/safe extension, `\require` removed, MathJax menu off). Copying a selection keeps the TeX source, and printing keeps the typeset formulas. Turn off the Math typesetting setting to show the TeX source as text.
 
 ### Changed
 

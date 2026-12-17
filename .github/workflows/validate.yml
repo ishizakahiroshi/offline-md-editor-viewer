@@ -66,6 +66,7 @@ jobs:
         run: |
           node scripts/ci/test-browser-editor-state.mjs
           node scripts/ci/test-browser-ui-layout.mjs
+          node scripts/ci/test-browser-math.mjs
           node scripts/ci/test-pane-zoom.mjs
           node scripts/ci/test-browser-file-operations.mjs
           node scripts/ci/test-browser-regex-worker.mjs

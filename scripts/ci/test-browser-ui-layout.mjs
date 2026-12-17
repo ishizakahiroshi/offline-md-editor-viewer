@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync, cpSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,7 +68,7 @@ if (process.argv[2] === "--chromium") {
               check(control.parentElement.classList.contains("app-menu-row"),
                 id + " has no decorative wrapper");
             }
-            for (const id of ["fileTreeShowAllToggle", "externalLinksToggle"]) {
+            for (const id of ["fileTreeShowAllToggle", "externalLinksToggle", "mathTypesettingToggle"]) {
               const toggle = document.getElementById(id);
               check(toggle.closest(".app-menu-control-stack") && !toggle.closest(".lang-wrap"),
                 id + " has no decorative wrapper");
@@ -85,6 +85,7 @@ if (process.argv[2] === "--chromium") {
       </script>
     `;
     const fixture = join(temp, "ui-layout.html");
+    cpSync(new URL("../../apps/browser/lib/", import.meta.url), join(temp, "lib"), { recursive: true });
     writeFileSync(fixture, html.replace("</body>", checks + "</body>"));
     const run = spawnSync(process.argv[3], [
       "--headless", "--disable-gpu", "--disable-extensions", "--no-first-run",

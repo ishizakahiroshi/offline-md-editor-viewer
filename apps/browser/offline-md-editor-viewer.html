@@ -271,7 +271,7 @@
     .current-document-bar {
       display: block;
       min-width: 0;
-      padding: 5px 16px;
+      padding: 5px 16px 0;
       border-bottom: 1px solid var(--line);
       background: var(--toolbar-bg);
     }
@@ -281,7 +281,7 @@
     }
 
     [data-density="compact"] .current-document-bar {
-      padding: 3px 12px;
+      padding: 3px 12px 0;
     }
 
     .document-tabs-row {
@@ -293,11 +293,13 @@
 
     .document-tabs {
       display: flex;
+      align-self: stretch;
       align-items: stretch;
       flex: 1 1 auto;
       min-width: 0;
       gap: 4px;
       overflow-x: auto;
+      overflow-y: hidden;
       scrollbar-width: thin;
       scrollbar-color: var(--line) transparent;
     }
@@ -313,6 +315,7 @@
       border-radius: 7px 7px 0 0;
       background: transparent;
       color: var(--muted);
+      align-self: flex-end;
     }
 
     .document-tab.is-active {
@@ -392,6 +395,7 @@
       min-width: 120px;
       max-width: 240px;
       height: var(--control-height);
+      margin-bottom: 5px;
       padding: 0 28px 0 9px;
       border: 1px solid var(--line);
       border-radius: 6px;
@@ -406,9 +410,16 @@
       flex: 0 0 var(--control-height);
       width: var(--control-height);
       min-width: var(--control-height);
+      height: var(--control-height);
+      margin-bottom: 5px;
       padding: 0;
       font-size: 1.1rem;
       line-height: 1;
+    }
+
+    [data-density="compact"] .document-tab-list,
+    [data-density="compact"] .icon-btn.document-tab-add {
+      margin-bottom: 3px;
     }
 
     .document-path-row {
@@ -1693,6 +1704,14 @@
       max-width: 100%;
     }
 
+    /* Wide display formulas scroll instead of widening the preview. */
+    .markdown-math[data-math="display"] {
+      display: block;
+      max-width: 100%;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+
     .table-copy-btn {
       position: absolute;
       top: 8px;
@@ -1760,16 +1779,6 @@
     }
 
     .readme-body img { display: none; }
-
-    .lang-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 8px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      background: var(--pill-bg);
-    }
 
     .lang-select {
       appearance: none;
@@ -1940,6 +1949,45 @@
       font-weight: 700;
       letter-spacing: 0.03em;
       overflow: hidden;
+    }
+
+    .preview-panel .panel-header > #previewHeader {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .preview-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+
+    .preview-print-group {
+      display: inline-flex;
+      align-items: stretch;
+      gap: 0;
+      height: var(--icon-control-size);
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      flex: 0 0 auto;
+    }
+
+    .preview-print-group .icon-btn {
+      height: 100%;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    .preview-print-group .print-preview-btn {
+      border-right: 1px solid var(--line);
+    }
+
+    .preview-print-group .icon-btn:hover {
+      background: var(--accent-soft);
     }
 
     [data-density="compact"] .panel-header {
@@ -2227,6 +2275,19 @@
     .icon-btn svg {
       width: 16px;
       height: 16px;
+    }
+
+    .icon-btn.print-preview-btn {
+      width: auto;
+      flex: 0 0 auto;
+      gap: 6px;
+      padding: 0 9px;
+      white-space: nowrap;
+      font-size: calc(0.78rem * var(--app-font-scale));
+    }
+
+    .icon-btn.print-preview-btn svg {
+      flex: 0 0 16px;
     }
 
     .file-list {
@@ -2519,6 +2580,7 @@
       --source-pad-y: 14px;
       --source-font-size: calc(0.96rem * var(--app-font-scale) * var(--pane-font-scale, 1));
       --source-line-height: 1.65;
+      position: relative;
       display: grid;
       grid-template-rows: 1fr;
       min-height: 0;
@@ -2530,9 +2592,10 @@
     .find-replace-bar {
       position: absolute;
       top: 10px;
+      bottom: auto;
       left: calc(var(--source-gutter-width) + 10px);
       right: 10px;
-      z-index: 6;
+      z-index: 20;
       display: grid;
       gap: 6px;
       max-width: min(760px, calc(100% - var(--source-gutter-width) - 20px));
@@ -2648,6 +2711,7 @@
 
     [data-density="compact"] .find-replace-bar {
       top: 7px;
+      bottom: auto;
       left: calc(var(--source-gutter-width) + 7px);
       right: 7px;
       gap: 5px;
@@ -3014,7 +3078,14 @@
       -webkit-text-fill-color: transparent !important;
       caret-color: var(--text);
       background: transparent !important;
-      opacity: 0 !important;
+      opacity: 1 !important;
+      z-index: 9;
+    }
+
+    .source-scroll-shell.find-highlight-on #source::selection {
+      background: transparent;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
     }
 
     /* IME preedit is painted into #source. Keep overlay text hidden and restore
@@ -3390,43 +3461,6 @@
 
     .mode-toggle-label.active {
       color: var(--text);
-    }
-
-    .theme-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 8px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      background: var(--pill-bg);
-    }
-
-    [data-density="compact"] .theme-wrap,
-    [data-density="compact"] .lang-wrap,
-    [data-density="compact"] .font-size-wrap,
-    [data-density="compact"] .density-wrap {
-      padding: 3px 7px;
-    }
-
-    .font-size-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 8px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      background: var(--pill-bg);
-    }
-
-    .density-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 8px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      background: var(--pill-bg);
     }
 
     .theme-select,
@@ -4330,25 +4364,181 @@
     .sharing-dialog li button { max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:start; }
     .sharing-copy-menu { position:fixed; z-index:9999; padding:4px; border:1px solid var(--muted); border-radius:.5rem; background:var(--panel); color:var(--text); }
     .sharing-copy-menu button { display:block; width:100%; text-align:start; }
+    .print-settings-popover { position:fixed; z-index:35; box-sizing:border-box; width:min(22rem,calc(100vw - 2rem)); max-width:calc(100vw - 2rem); max-height:calc(100vh - 24px); overflow:auto; padding:1rem; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:.7rem; box-shadow:var(--shadow); }
+    .print-settings-popover.hidden { display:none; }
+    .print-settings-popover header { display:flex; align-items:center; justify-content:space-between; gap:.7rem; margin-bottom:1rem; }
+    .print-settings-popover h2 { margin:0; font-size:1.1rem; }
+    .print-settings-color { display:flex; align-items:center; gap:.55rem; margin-bottom:1rem; }
+    .print-settings-scale { display:grid; grid-template-columns:1fr auto; align-items:center; gap:.5rem; }
+    .print-settings-scale input[type="range"] {
+      grid-column:1 / -1;
+      width:100%;
+      height:24px;
+      margin:0;
+      padding:0;
+      appearance:none;
+      -webkit-appearance:none;
+      background:transparent;
+      cursor:pointer;
+    }
+    .print-settings-scale input[type="range"]::-webkit-slider-runnable-track {
+      height:6px;
+      border:1px solid var(--line);
+      border-radius:999px;
+      background:linear-gradient(to right, var(--accent) 0%, var(--accent) var(--range-progress, 37.5%), var(--toggle-off-bg) var(--range-progress, 37.5%), var(--toggle-off-bg) 100%);
+    }
+    .print-settings-scale input[type="range"]::-webkit-slider-thumb {
+      width:16px;
+      height:16px;
+      margin-top:-5px;
+      appearance:none;
+      -webkit-appearance:none;
+      border:2px solid var(--panel);
+      border-radius:50%;
+      background:var(--accent);
+      box-shadow:0 0 0 1px var(--accent);
+    }
+    .print-settings-scale input[type="range"]::-moz-range-track {
+      height:6px;
+      border:1px solid var(--line);
+      border-radius:999px;
+      background:linear-gradient(to right, var(--accent) 0%, var(--accent) var(--range-progress, 37.5%), var(--toggle-off-bg) var(--range-progress, 37.5%), var(--toggle-off-bg) 100%);
+    }
+    .print-settings-scale input[type="range"]::-moz-range-thumb {
+      box-sizing:border-box;
+      width:16px;
+      height:16px;
+      border:2px solid var(--panel);
+      border-radius:50%;
+      background:var(--accent);
+      box-shadow:0 0 0 1px var(--accent);
+    }
+    .print-settings-scale input[type="range"]:focus-visible {
+      outline:2px solid var(--accent);
+      outline-offset:3px;
+      border-radius:999px;
+    }
+    .print-settings-scale output { padding:.15rem .4rem; border-radius:.35rem; background:var(--badge-bg); color:var(--accent); font-variant-numeric:tabular-nums; }
     .sharing-paper { color:#181818; background:#fff; padding:1.5rem; margin:.8rem 0; line-height:1.5; overflow-wrap:anywhere; }
+    .sharing-paper { --sharing-print-scale:1; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
     .sharing-paper :is(h1,h2,h3,h4,h5,h6) { break-after:avoid; margin-block:.8em .4em; }
     .sharing-paper pre { white-space:pre-wrap; overflow-wrap:anywhere; }
     .sharing-paper table { width:100%; border-collapse:collapse; table-layout:fixed; }
     .sharing-paper td,.sharing-paper th { border:1px solid #aaa; padding:.25em; }
     .sharing-paper img { max-width:100%; height:auto; }
     .sharing-paper a { color:#163e78; }
-    .sharing-paper :is(pre,code,span) { color:inherit; background:transparent; }
+    .sharing-paper pre code.hljs { display:block; overflow:visible; padding:0; color:#24292f; background:transparent; }
+    .sharing-paper .hljs-doctag,
+    .sharing-paper .hljs-keyword,
+    .sharing-paper .hljs-meta .hljs-keyword,
+    .sharing-paper .hljs-template-tag,
+    .sharing-paper .hljs-template-variable,
+    .sharing-paper .hljs-type,
+    .sharing-paper .hljs-variable.language_ { color:#cf222e; }
+    .sharing-paper .hljs-title,
+    .sharing-paper .hljs-title.class_,
+    .sharing-paper .hljs-title.class_.inherited__,
+    .sharing-paper .hljs-title.function_ { color:#8250df; }
+    .sharing-paper .hljs-attr,
+    .sharing-paper .hljs-attribute,
+    .sharing-paper .hljs-literal,
+    .sharing-paper .hljs-meta,
+    .sharing-paper .hljs-number,
+    .sharing-paper .hljs-operator,
+    .sharing-paper .hljs-selector-attr,
+    .sharing-paper .hljs-selector-class,
+    .sharing-paper .hljs-selector-id,
+    .sharing-paper .hljs-variable { color:#0550ae; }
+    .sharing-paper .hljs-meta .hljs-string,
+    .sharing-paper .hljs-regexp,
+    .sharing-paper .hljs-string { color:#0a3069; }
+    .sharing-paper .hljs-built_in,
+    .sharing-paper .hljs-symbol { color:#953800; }
+    .sharing-paper .hljs-code,
+    .sharing-paper .hljs-comment,
+    .sharing-paper .hljs-formula { color:#6e7781; }
+    .sharing-paper .hljs-name,
+    .sharing-paper .hljs-quote,
+    .sharing-paper .hljs-selector-pseudo,
+    .sharing-paper .hljs-selector-tag { color:#116329; }
+    .sharing-paper .hljs-subst,
+    .sharing-paper .hljs-emphasis,
+    .sharing-paper .hljs-strong { color:#24292f; }
+    .sharing-paper .hljs-section { color:#0550ae; font-weight:700; }
+    .sharing-paper .hljs-bullet { color:#953800; }
+    .sharing-paper .hljs-addition { color:#116329; background-color:#dafbe1; }
+    .sharing-paper .hljs-deletion { color:#cf222e; background-color:#ffebe9; }
     .sharing-paper .paper-title { border-bottom:1px solid #aaa; padding-bottom:.4em; font-weight:bold; }
+    .sharing-paper :is(h1,h2,h3,h4,h5,h6) { color:#181818; }
     body > #sharingPaper { display:none; }
     @media print {
       /* WebView2 may add its app URL in a reserved page margin even when
          its PDF destination offers no header/footer checkbox. Keep the same
          inset on every fragment of the article, inside the printable page. */
       @page { size:A4; margin:0; background:white; }
+      @page sharingDark { size:A4; margin:0; background:#111827; }
       html:has(body.sharing-print) { height:auto!important; overflow:visible!important; background:white!important; color-scheme:only light!important; }
       body.sharing-print { display:block!important; background:#fff!important; margin:0!important; padding:0!important; height:auto!important; overflow:visible!important; }
       body.sharing-print > :not(#sharingPaper),body.sharing-print #sharingDialog::backdrop { display:none!important; }
-      body.sharing-print > #sharingPaper { display:block!important; margin:0; padding:15mm; -webkit-box-decoration-break:clone; box-decoration-break:clone; font:11pt/1.5 sans-serif; box-shadow:none; }
+      body.sharing-print > #sharingPaper { display:block!important; box-sizing:border-box; width:100%; margin:0; padding:15mm; -webkit-box-decoration-break:clone; box-decoration-break:clone; font-family:sans-serif; font-size:calc(11pt * var(--sharing-print-scale, 1)); line-height:1.5; box-shadow:none; }
+      #sharingPaper :is(h1,h2,h3,h4,h5,h6) { break-after:avoid-page; page-break-after:avoid; }
+      #sharingPaper :is(blockquote,pre,img) { break-inside:avoid; page-break-inside:avoid; }
+      #sharingPaper pre { border:1px solid #ccc; background:#f5f5f5; padding:.7em; font-family:"Cascadia Mono",Consolas,monospace; font-size:calc(9pt * var(--sharing-print-scale, 1)); line-height:1.45; }
+      #sharingPaper table { border-collapse:collapse; }
+      #sharingPaper :is(th,td) { border:1px solid #888; padding:.3em .45em; }
+      #sharingPaper th { background:#eee; }
+      #sharingPaper a { color:#111; }
+      body.sharing-print-grayscale > #sharingPaper { filter:grayscale(1); }
+      body.sharing-print-dark > #sharingPaper { page:sharingDark; min-height:297mm; background:#111827!important; color:#e6edf3!important; }
+      body.sharing-print-dark > #sharingPaper :is(h1,h2,h3,h4,h5,h6) { color:#f8fafc!important; }
+      body.sharing-print-dark > #sharingPaper .paper-title { border-color:#64748b; }
+      body.sharing-print-dark > #sharingPaper pre { border-color:#475569; background:#0b1220; }
+      body.sharing-print-dark > #sharingPaper blockquote { border-left:3px solid #64748b; padding-left:.9em; color:#cbd5e1; }
+      body.sharing-print-dark > #sharingPaper hr { border-color:#475569; }
+      body.sharing-print-dark > #sharingPaper :is(th,td) { border-color:#64748b; }
+      body.sharing-print-dark > #sharingPaper th { background:#1e293b; }
+      body.sharing-print-dark > #sharingPaper a { color:#93c5fd; }
+      body.sharing-print-dark > #sharingPaper pre code.hljs { color:#c9d1d9; }
+      body.sharing-print-dark > #sharingPaper .hljs-doctag,
+      body.sharing-print-dark > #sharingPaper .hljs-keyword,
+      body.sharing-print-dark > #sharingPaper .hljs-meta .hljs-keyword,
+      body.sharing-print-dark > #sharingPaper .hljs-template-tag,
+      body.sharing-print-dark > #sharingPaper .hljs-template-variable,
+      body.sharing-print-dark > #sharingPaper .hljs-type,
+      body.sharing-print-dark > #sharingPaper .hljs-variable.language_ { color:#ff7b72; }
+      body.sharing-print-dark > #sharingPaper .hljs-title,
+      body.sharing-print-dark > #sharingPaper .hljs-title.class_,
+      body.sharing-print-dark > #sharingPaper .hljs-title.class_.inherited__,
+      body.sharing-print-dark > #sharingPaper .hljs-title.function_ { color:#d2a8ff; }
+      body.sharing-print-dark > #sharingPaper .hljs-attr,
+      body.sharing-print-dark > #sharingPaper .hljs-attribute,
+      body.sharing-print-dark > #sharingPaper .hljs-literal,
+      body.sharing-print-dark > #sharingPaper .hljs-meta,
+      body.sharing-print-dark > #sharingPaper .hljs-number,
+      body.sharing-print-dark > #sharingPaper .hljs-operator,
+      body.sharing-print-dark > #sharingPaper .hljs-selector-attr,
+      body.sharing-print-dark > #sharingPaper .hljs-selector-class,
+      body.sharing-print-dark > #sharingPaper .hljs-selector-id,
+      body.sharing-print-dark > #sharingPaper .hljs-variable { color:#79c0ff; }
+      body.sharing-print-dark > #sharingPaper .hljs-meta .hljs-string,
+      body.sharing-print-dark > #sharingPaper .hljs-regexp,
+      body.sharing-print-dark > #sharingPaper .hljs-string { color:#a5d6ff; }
+      body.sharing-print-dark > #sharingPaper .hljs-built_in,
+      body.sharing-print-dark > #sharingPaper .hljs-symbol { color:#ffa657; }
+      body.sharing-print-dark > #sharingPaper .hljs-code,
+      body.sharing-print-dark > #sharingPaper .hljs-comment,
+      body.sharing-print-dark > #sharingPaper .hljs-formula { color:#8b949e; }
+      body.sharing-print-dark > #sharingPaper .hljs-name,
+      body.sharing-print-dark > #sharingPaper .hljs-quote,
+      body.sharing-print-dark > #sharingPaper .hljs-selector-pseudo,
+      body.sharing-print-dark > #sharingPaper .hljs-selector-tag { color:#7ee787; }
+      body.sharing-print-dark > #sharingPaper .hljs-subst,
+      body.sharing-print-dark > #sharingPaper .hljs-emphasis,
+      body.sharing-print-dark > #sharingPaper .hljs-strong { color:#c9d1d9; }
+      body.sharing-print-dark > #sharingPaper .hljs-section { color:#1f6feb; }
+      body.sharing-print-dark > #sharingPaper .hljs-bullet { color:#f2cc60; }
+      body.sharing-print-dark > #sharingPaper .hljs-addition { color:#aff5b4; background-color:#033a16; }
+      body.sharing-print-dark > #sharingPaper .hljs-deletion { color:#ffdcd7; background-color:#67060c; }
     }
   </style>
 </head>
@@ -4524,54 +4714,52 @@
       <div class="app-menu-section">
         <div class="app-menu-row">
           <span id="languageLabel" class="app-menu-label"></span>
-          <div class="lang-wrap">
-            <select id="langSelect" class="lang-select" aria-label="Language"></select>
-          </div>
+          <select id="langSelect" class="lang-select" aria-label="Language"></select>
         </div>
         <div class="app-menu-row">
           <span id="fontSizeLabel" class="app-menu-label"></span>
-          <div class="font-size-wrap">
-            <select id="fontSizeSelect" class="font-size-select"></select>
-          </div>
+          <select id="fontSizeSelect" class="font-size-select"></select>
         </div>
         <div class="app-menu-row">
           <span id="densityLabel" class="app-menu-label"></span>
-          <div class="density-wrap">
-            <select id="densitySelect" class="density-select" aria-label="Density"></select>
-          </div>
+          <select id="densitySelect" class="density-select" aria-label="Density"></select>
         </div>
         <div class="app-menu-row">
           <span id="themeLabel" class="app-menu-label"></span>
-          <div class="theme-wrap">
-            <select id="themeSelect" class="theme-select" aria-label="Theme">
-              <option value="dark">Dark</option>
-              <option value="blue">Blue</option>
-              <option value="light">Light</option>
-            </select>
-          </div>
+          <select id="themeSelect" class="theme-select" aria-label="Theme">
+            <option value="dark">Dark</option>
+            <option value="blue">Blue</option>
+            <option value="light">Light</option>
+          </select>
         </div>
         <div class="app-menu-row">
           <span id="fileTreeFilterLabel" class="app-menu-label"></span>
           <div class="app-menu-control-stack">
-            <div class="lang-wrap">
-              <label class="toggle-switch">
-                <input id="fileTreeShowAllToggle" type="checkbox" aria-label="File tree filter">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
+            <label class="toggle-switch">
+              <input id="fileTreeShowAllToggle" type="checkbox" aria-label="File tree filter">
+              <span class="toggle-slider"></span>
+            </label>
             <span id="fileTreeFilterHelp" class="app-menu-help"></span>
           </div>
         </div>
         <div class="app-menu-row">
           <span id="externalLinksLabel" class="app-menu-label"></span>
           <div class="app-menu-control-stack">
-            <div class="lang-wrap">
-              <label class="toggle-switch">
-                <input id="externalLinksToggle" type="checkbox" aria-label="External links">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
+            <label class="toggle-switch">
+              <input id="externalLinksToggle" type="checkbox" aria-label="External links">
+              <span class="toggle-slider"></span>
+            </label>
             <span id="externalLinksHelp" class="app-menu-help"></span>
+          </div>
+        </div>
+        <div class="app-menu-row">
+          <span id="mathTypesettingLabel" class="app-menu-label"></span>
+          <div class="app-menu-control-stack">
+            <label class="toggle-switch">
+              <input id="mathTypesettingToggle" type="checkbox" aria-label="Math typesetting">
+              <span class="toggle-slider"></span>
+            </label>
+            <span id="mathTypesettingHelp" class="app-menu-help"></span>
           </div>
         </div>
       </div>
@@ -4607,7 +4795,16 @@
           </span>
           <span id="aboutButtonText" class="app-menu-action-text"></span>
         </button>
-        <button id="versionHistoryBtn" class="app-menu-action" type="button" aria-haspopup="dialog"></button>
+        <button id="versionHistoryBtn" class="app-menu-action" type="button" aria-haspopup="dialog">
+          <span class="app-menu-action-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M12 7v5l4 2"/>
+            </svg>
+          </span>
+          <span id="versionHistoryText" class="app-menu-action-text"></span>
+        </button>
         <button id="resetSettingsBtn" class="app-menu-action" type="button" aria-label="Reset settings">
           <span class="app-menu-action-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -4684,6 +4881,12 @@
                 </a>
               </li>
               <li>
+                <a id="aboutMathJaxLink" class="about-license-link" href="https://github.com/mathjax/MathJax" target="_blank" rel="noopener noreferrer">
+                  <span class="about-license-name">MathJax 3.2.2</span>
+                  <span id="aboutMathJaxLicense" class="about-license-detail"></span>
+                </a>
+              </li>
+              <li>
                 <a id="aboutTauriLink" class="about-license-link" href="https://github.com/tauri-apps/tauri" target="_blank" rel="noopener noreferrer">
                   <span class="about-license-name">Tauri 2.12.7</span>
                   <span id="aboutTauriLicense" class="about-license-detail"></span>
@@ -4749,6 +4952,10 @@
             <details class="license-details">
               <summary>highlight.js 11.12.0 (BSD-3-Clause)</summary>
               <pre class="license-text" id="licenseHighlightJsText"><!-- HIGHLIGHTJS_LICENSE_PLACEHOLDER --></pre>
+            </details>
+            <details class="license-details">
+              <summary>MathJax 3.2.2 (Apache-2.0)</summary>
+              <pre class="license-text" id="licenseMathJaxText"><!-- MATHJAX_LICENSE_PLACEHOLDER --></pre>
             </details>
             <details class="license-details">
               <summary>Feather Icons (MIT)</summary>
@@ -5093,7 +5300,26 @@
       <section class="panel preview-panel" id="previewPanel">
         <div class="panel-header">
           <span id="previewHeader"></span>
-          <button id="previewZoomIndicator" class="pane-zoom-indicator" type="button" aria-expanded="false" aria-controls="paneZoomMenu">100%</button>
+          <div class="preview-header-actions">
+            <button id="previewZoomIndicator" class="pane-zoom-indicator" type="button" aria-expanded="false" aria-controls="paneZoomMenu">100%</button>
+            <div class="preview-print-group">
+              <button id="printPreviewBtn" class="icon-btn print-preview-btn" type="button" aria-label="Print / PDF" title="Print / PDF">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 9V2h12v7"/>
+                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+                  <rect x="6" y="14" width="12" height="8" rx="1"/>
+                  <path d="M18 11h.01"/>
+                </svg>
+                <span id="printPreviewLabel">Print</span>
+              </button>
+              <button id="printSettingsBtn" class="icon-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="printSettingsPopover" aria-label="Print settings" title="Print settings">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path transform="translate(0 1.5)" d="m19.4 15 .1.1a1.7 1.7 0 0 1-2.4 2.4l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a1.7 1.7 0 0 1-3.4 0v-.2a1.7 1.7 0 0 0-2.9-1.2l-.1.1a1.7 1.7 0 0 1-2.4-2.4l.1-.1a1.7 1.7 0 0 0-1.2-2.9H4a1.7 1.7 0 0 1 0-3.4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a1.7 1.7 0 0 1 2.4-2.4l.1.1a1.7 1.7 0 0 0 2.9-1.2V2a1.7 1.7 0 0 1 3.4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a1.7 1.7 0 0 1 2.4 2.4l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a1.7 1.7 0 0 1 0 3.4h-.2a1.7 1.7 0 0 0-1.2 2.9z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
           <button id="closePreviewBtn" class="icon-btn" type="button" aria-label="Close preview">
             <svg class="close-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"/>
@@ -5135,6 +5361,31 @@
     <article id="sharingPaper" class="sharing-paper" hidden></article>
     <button id="sharingPrint" type="button" class="btn" hidden></button>
   </dialog>
+  <div id="printSettingsPopover" class="print-settings-popover hidden" role="dialog" aria-modal="false" aria-labelledby="printSettingsTitle">
+    <header>
+      <h2 id="printSettingsTitle"></h2>
+      <button id="printSettingsClose" class="icon-btn" type="button" aria-label="Close">×</button>
+    </header>
+    <label class="print-settings-color">
+      <span class="toggle-switch">
+        <input id="printColorToggle" type="checkbox" checked aria-labelledby="printColorLabel">
+        <span class="toggle-slider"></span>
+      </span>
+      <span id="printColorLabel"></span>
+    </label>
+    <label class="print-settings-color">
+      <span class="toggle-switch">
+        <input id="printDarkToggle" type="checkbox" aria-labelledby="printDarkLabel">
+        <span class="toggle-slider"></span>
+      </span>
+      <span id="printDarkLabel"></span>
+    </label>
+    <div class="print-settings-scale">
+      <label id="printScaleLabel" for="printScaleInput"></label>
+      <output id="printScaleOutput" for="printScaleInput">100%</output>
+      <input id="printScaleInput" type="range" min="70" max="150" step="5" value="100">
+    </div>
+  </div>
   <div id="sharingCopyMenu" class="sharing-copy-menu" role="menu" hidden>
     <button id="sharingCopyMarkdown" class="btn" type="button" role="menuitem"></button>
     <button id="sharingCopyRich" class="btn" type="button" role="menuitem"></button>
@@ -5143,6 +5394,38 @@
   <script src="lib/purify.min.js"></script>
   <script src="lib/highlight.min.js"></script>
   <script src="./lib/encoding.min.js"></script>
+  <script>
+    // MathJax converts only the math tokens the Markdown parser found
+    // (createMarkdownMathExtension); it never scans the page for delimiters.
+    // \require is removed so TeX cannot make MathJax load more files, the
+    // context menu (external links, extra components) is off, and ui/safe drops
+    // links, styles and non-MathJax classes and ids that the TeX asks for.
+    // Startup waits until ui/safe has registered; see the script after it.
+    window.MathJax = {
+      tex: {
+        inlineMath: [],
+        displayMath: [],
+        packages: { "[-]": ["require"] }
+      },
+      options: {
+        enableMenu: false,
+        safeOptions: {
+          allow: { URLs: "none", classes: "safe", cssIDs: "safe", styles: "none" }
+        }
+      },
+      startup: {
+        typeset: false,
+        ready() {}
+      }
+    };
+  </script>
+  <script src="lib/mathjax-tex-svg-full.min.js"></script>
+  <script src="lib/mathjax-ui-safe.min.js"></script>
+  <script>
+    if (window.MathJax && MathJax.startup && MathJax._ && MathJax._.ui && MathJax._.ui.safe) {
+      MathJax.startup.defaultReady();
+    }
+  </script>
   <script>
     (() => {
       const appTitle = document.getElementById("appTitle");
@@ -5187,6 +5470,9 @@
       const externalLinksLabel = document.getElementById("externalLinksLabel");
       const externalLinksHelp = document.getElementById("externalLinksHelp");
       const externalLinksToggle = document.getElementById("externalLinksToggle");
+      const mathTypesettingLabel = document.getElementById("mathTypesettingLabel");
+      const mathTypesettingHelp = document.getElementById("mathTypesettingHelp");
+      const mathTypesettingToggle = document.getElementById("mathTypesettingToggle");
       const fontSizeLabel = document.getElementById("fontSizeLabel");
       const fontSizeSelect = document.getElementById("fontSizeSelect");
       const densityLabel = document.getElementById("densityLabel");
@@ -5215,10 +5501,12 @@
       const aboutDomPurifyLicense = document.getElementById("aboutDomPurifyLicense");
       const aboutEncodingJapaneseLicense = document.getElementById("aboutEncodingJapaneseLicense");
       const aboutHighlightJsLicense = document.getElementById("aboutHighlightJsLicense");
+      const aboutMathJaxLicense = document.getElementById("aboutMathJaxLicense");
       const aboutMarkedLink = document.getElementById("aboutMarkedLink");
       const aboutDomPurifyLink = document.getElementById("aboutDomPurifyLink");
       const aboutEncodingJapaneseLink = document.getElementById("aboutEncodingJapaneseLink");
       const aboutHighlightJsLink = document.getElementById("aboutHighlightJsLink");
+      const aboutMathJaxLink = document.getElementById("aboutMathJaxLink");
       const aboutTauriLink = document.getElementById("aboutTauriLink");
       const aboutTauriLicense = document.getElementById("aboutTauriLicense");
       const aboutNoticesText = document.getElementById("aboutNoticesText");
@@ -5399,7 +5687,7 @@ An offline-first Markdown editor/viewer that runs in your browser or as a Window
 
 Open a \`.md\` file, edit on the left, see the rendered result on the right, and save back to the same file. That's the whole loop — no account, no sync, no network calls.
 
-**Works fully offline.** \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, and \`highlight.js\` are bundled inline, and the SVG icons from \`Feather Icons\` are also embedded in the HTML, so loading the app makes no CDN or third-party requests. External links open only when you enable the External links setting and click an \`http\` / \`https\` link.
+**Works fully offline.** \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, \`highlight.js\`, and MathJax are bundled inline, and the SVG icons from \`Feather Icons\` are also embedded in the HTML, so loading the app makes no CDN or third-party requests. External links open only when you enable the External links setting and click an \`http\` / \`https\` link.
 
 
 > **Start with the browser edition.** If it feels limiting or you find yourself wanting a desktop-only feature, that's the right time to try the desktop app.
@@ -5424,6 +5712,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 - **No build, no install.** The browser edition is a single HTML file you open directly. The Windows desktop edition installs from the Microsoft Store, or runs as a portable \`.exe\` you can drop on a USB stick.
 - **Your files stay yours.** File content is never uploaded anywhere. Save writes back to the original file on your disk.
 - **Preview matches what you write.** Live preview updates as you type, with synced left/right scrolling.
+- **Math formulas render in the preview.** Write TeX as \`$...$\` for inline math and \`$$...$$\` for display math.
 - **Folder browsing.** Point it at a folder once and pick from a left-side tree — handy for note collections or docs trees.
 - **Navigate and focus quickly.** Command palette (\`Ctrl/Cmd+K\`), heading outline panel, distraction-free Zen mode, recent files list, and an unsaved-changes diff view.
 - **Writing stats at a glance.** The status bar shows character / word counts and estimated reading time, and the toolbar shows the current file name and full path, each with one-click copy.
@@ -5435,7 +5724,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 - Search the text of files in the open folder. Results show their relative paths. Use heading bookmarks to return to a section. Reading settings adjust preview width and line spacing independently of zoom.
 - Enable save history for an individual document to keep earlier file contents locally. Open a revision in a new tab for comparison. History keeps up to 10 revisions for 7 days, within a shared 100 MiB limit.
 - Edit Markdown tables as cells, or insert a PNG into the document's folder. Review the preview and save the document to keep the changes.
-- Check local links, images and headings before sharing. Print the document or choose PDF in the print dialog. In the preview, select text and open the context menu to copy Markdown or formatted content. Plain-text paste destinations receive readable text.
+- Check local links, images and headings before sharing. Press Ctrl/Cmd+P or choose Print / PDF to print a clean Markdown layout or save it as PDF. Printing uses color by default; use the gear beside Print to switch to grayscale, enable a dark page, or adjust the printed text size. In the preview, select text and open the context menu to copy Markdown or formatted content. Plain-text paste destinations receive readable text.
 
 ## Security / Privacy
 
@@ -5452,6 +5741,8 @@ Edits on the left source pane update the right preview pane in real time. \`Save
 
 In edit mode, use \`Ctrl/Cmd+F\` to open the floating find bar and \`Ctrl/Cmd+H\` or \`Ctrl/Cmd+R\` to expand replace controls. \`Enter\` moves to the next match, \`Shift+Enter\` moves to the previous match, and \`Esc\` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. \`(?<=foo)bar\`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
 
+MathJax renders TeX math in the Markdown preview. Write inline math as \`$...$\` and display math as \`$$...$$\`. Prices such as \`$5 and $10\` stay plain text, \`\\$\` always shows a dollar sign, and code spans and code blocks stay literal. Turn off the Math typesetting setting to show the TeX source as text.
+
 Press \`Ctrl/Cmd+K\` (or \`Ctrl/Cmd+Shift+P\`) to open the command palette and run most editor actions from the keyboard. Zen mode hides the surrounding panels so you can focus on writing; press \`Esc\` to exit.
 Click the percentage button (100%) in the source or preview header to open − / Reset to 100% / + controls. Ctrl + scroll over either pane also changes its text size in 10 percentage point steps (50–200%). Scroll up to enlarge and down to shrink. Ctrl+0 resets the last pointed-to or focused pane to 100%. The current percentage stays visible in the header. Pane zoom lasts until the app is reloaded; the App font size setting controls the whole interface and is the 100% baseline.
 
@@ -5466,13 +5757,13 @@ Two options on the GitHub Releases page:
 1. **\`offline-md-editor-viewer.html\`** — single file, ideal for a quick try. Download and open it directly in Chrome.
 2. **\`offline-md-editor-viewer-browser-vX.X.X.zip\`** — includes README, CHANGELOG, LICENSE, and LICENSES/. Recommended for archiving or redistribution.
 
-The standalone HTML is completely self-contained: \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, \`highlight.js\`, and the \`Feather Icons\` SVG set are all bundled inline. No extra folders needed — open the file and it works offline. You can verify the full license texts anytime via the About dialog → **Show full license texts**.
+The standalone HTML is completely self-contained: \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, \`highlight.js\`, MathJax, and the \`Feather Icons\` SVG set are all bundled inline. No extra folders needed — open the file and it works offline. You can verify the full license texts anytime via the About dialog → **Show full license texts**.
 
 1. Download \`offline-md-editor-viewer.html\` (or extract it from the browser ZIP) and open it in Google Chrome (double-click or drag & drop onto Chrome)
 2. Load a \`.md\` file (drag & drop or file picker)
 3. Edit on the left, then click \`Save (Overwrite)\`
 
-> **If you cloned the repository:** Open \`apps/browser/offline-md-editor-viewer.html\` and keep \`apps/browser/lib/\` next to it. The source HTML loads its bundled libraries from that folder; removing \`lib/\` will break Markdown rendering. Note that the "Show full license texts" link in About shows empty content in the source version — full license texts are only embedded in release builds. Use the \`LICENSES/\` directory directly for license files.
+> **If you cloned the repository:** Open \`apps/browser/offline-md-editor-viewer.html\` and keep \`apps/browser/lib/\` next to it. The source HTML loads its bundled libraries from that folder; removing \`lib/\` will break Markdown rendering and math typesetting. Note that the "Show full license texts" link in About shows empty content in the source version — full license texts are only embedded in release builds. Use the \`LICENSES/\` directory directly for license files.
 
 Recommended on macOS and Linux for now — native desktop packages are currently Windows-only.
 
@@ -5485,7 +5776,7 @@ Recommended on macOS and Linux for now — native desktop packages are currently
 1. **\`offline-md-editor-viewer.exe\`** — single portable file, ideal for a quick try. Download and run it directly — no installation required.
 2. **\`offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip\`** — includes README, CHANGELOG, LICENSE, and LICENSES/. Recommended for archiving or redistribution.
 
-The exe is portable: no installation required, and it runs from a USB drive. The desktop app loads the same single HTML used by the browser edition inside a Tauri WebView, so both editions share identical frontend code. The About dialog → **Show full license texts** reveals the full license texts for all web dependencies (marked, DOMPurify, encoding-japanese, highlight.js, Feather Icons) as well as every Tauri/Rust crate license statically linked into the exe.
+The exe is portable: no installation required, and it runs from a USB drive. The desktop app loads the same single HTML used by the browser edition inside a Tauri WebView, so both editions share identical frontend code. The About dialog → **Show full license texts** reveals the full license texts for all web dependencies (marked, DOMPurify, encoding-japanese, highlight.js, MathJax, Feather Icons) as well as every Tauri/Rust crate license statically linked into the exe.
 
 - Double-click \`offline-md-editor-viewer.exe\` to launch (no installation required)
 - Open a file or folder from the toolbar, then edit and save
@@ -5579,7 +5870,7 @@ When a non-Markdown file is opened, the right-side preview shows a notice that p
 ## Privacy / Security Notes
 
 - File content is not sent to any external server.
-- \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, and \`highlight.js\` are bundled inline, and the SVG icons from \`Feather Icons\` are embedded in the HTML — no CDN requests are made when the app loads.
+- \`marked\`, \`DOMPurify\`, \`encoding-japanese\`, \`highlight.js\`, and MathJax are bundled inline, and the SVG icons from \`Feather Icons\` are embedded in the HTML — no CDN requests are made when the app loads.
 - Remote image URLs inside Markdown are blocked by the local-only Content Security Policy and will not be loaded automatically.
 - External links open in your browser only when the External links setting is enabled.
 
@@ -5597,6 +5888,7 @@ The app remembers some preferences in your browser's local storage so you don't 
 
 - UI language (initially detected from your system/browser language, then overridden by your selection)
 - Theme (dark/blue/light) and font size
+- Math typesetting in the preview (on by default; turn it off to show TeX as text)
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
 - Recent files list and outline panel visibility
@@ -5637,7 +5929,7 @@ The author and contributors are not liable for any damages resulting from its us
 
 \`.md\` を開いて左側で編集、右側でプレビュー、そのまま元のファイルに上書き保存。アカウント登録も同期もなく、起動から終了までネットワークに触れずに完結します。
 
-**完全オフラインで動作します。** \`marked\`、\`DOMPurify\`、\`encoding-japanese\`、\`highlight.js\` はインライン化して同梱しており、\`Feather Icons\` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN や外部サービスへの通信は発生しません。外部リンクは、設定の「外部リンク」を有効にして \`http\` / \`https\` リンクをクリックした場合だけブラウザで開きます。
+**完全オフラインで動作します。** \`marked\`、\`DOMPurify\`、\`encoding-japanese\`、\`highlight.js\`、MathJax はインライン化して同梱しており、\`Feather Icons\` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN や外部サービスへの通信は発生しません。外部リンクは、設定の「外部リンク」を有効にして \`http\` / \`https\` リンクをクリックした場合だけブラウザで開きます。
 
 
 > **まずはブラウザ版がおすすめです。** 使ってみて、ちょっと使いにくいと感じたり、デスクトップ版の機能が必要と感じたときにデスクトップ版をお試しください。
@@ -5673,7 +5965,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 - 開いたフォルダ全体を本文検索できます。結果の相対パスで同名ファイルを区別し、繰り返し読む節には見出しのしおりを付けられます。プレビューの読み幅・行間はペイン倍率と別に調整できます。
 - 保存履歴は文書ごとに有効にします。上書き前の版を新しいタブで開き、現在の原稿と見比べられます。履歴は直近10版、7日間、全体で100 MiBまで保持します。
 - Markdown の表をセル単位で編集したり、PNG を文書のフォルダへ挿入したりできます。プレビューで確認し、原稿を保存してください。
-- 渡す前にリンク・画像・見出しの参照先を点検できます。本文を印刷するときは印刷画面でPDFも選べます。プレビューで文字を選択し、右クリックすると Markdown と書式付きのコピーを選べます。プレーンテキスト欄には表示文字が貼り付きます。
+- 渡す前にリンク・画像・見出しの参照先を点検できます。Ctrl/Cmd+P または「印刷・PDF」から、整形した本文を印刷したりPDFとして保存したりできます。印刷はカラーが既定です。「印刷」横の歯車からグレースケールへの切り替え、ダーク背景の有効化、文字サイズの調整ができます。プレビューで文字を選択し、右クリックすると Markdown と書式付きのコピーを選べます。プレーンテキスト欄には表示文字が貼り付きます。
 
 ## セキュリティ / プライバシー
 
@@ -5690,6 +5982,8 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 
 編集モードでは \`Ctrl/Cmd+F\` でフローティング検索バーを開き、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
 
+MathJax で Markdown プレビューに TeX 数式を表示できます。インライン数式は \`$...$\`、別行数式は \`$$...$$\` で書きます。\`$5 と $10\` のような金額は文字のまま表示され、\`\\$\` と書けば必ずドル記号になります。コードとコードブロックの中も文字のままです。設定の「数式の組版」を OFF にすると TeX のソースをそのまま表示します。
+
 \`Ctrl/Cmd+K\`（または \`Ctrl/Cmd+Shift+P\`）でコマンドパレットを開き、主要な操作をキーボードから実行できます。Zen モードは周囲のパネルを隠して執筆に集中でき、\`Esc\` で終了します。
 開いている文書はエディタ上部にタブとして並びます。タブをクリックすると切り替わります。本文・アンドゥ履歴・カーソル位置・文字コード・BOM・改行コード・読み取り専用は文書ごとに保持されるので、タブを切り替えても別の文書の設定が混ざることはありません。\`+\` は無題のタブを新しく開きます。\`新規\` はフォルダを開いているときはそのフォルダ内にファイルを作り、開いていないときは無題のタブを開きます。どちらの場合も、いま編集中の内容を置き換えることはなくなりました。未保存のタブには印が付き、閉じるときに「保存して閉じる／破棄／戻る」を確認します。ウィンドウを閉じるときも未保存の文書を 1 件ずつ同じ形で確認し、どれか 1 つでも取り消すと終了しません。
 
@@ -5704,13 +5998,13 @@ GitHub Releases ページに2つの選択肢があります。
 1. **\`offline-md-editor-viewer.html\`** — 単一ファイル。すぐ試したい方はこちら。ダウンロードしてそのまま Chrome で開けます。
 2. **\`offline-md-editor-viewer-browser-vX.X.X.zip\`** — README / CHANGELOG / LICENSE / LICENSES/ を同梱。保管や再配布にはこちらを推奨。
 
-単体 HTML は完全な self-contained ファイルです。\`marked\`・\`DOMPurify\`・\`encoding-japanese\`・\`highlight.js\`・\`Feather Icons\` の SVG セットがすべてインライン化されており、余分なフォルダは不要で、ファイルを開くだけでオフライン動作します。ライセンス全文は About ダイアログ → **ライセンス本文を表示** からいつでも確認できます。
+単体 HTML は完全な self-contained ファイルです。\`marked\`・\`DOMPurify\`・\`encoding-japanese\`・\`highlight.js\`・MathJax・\`Feather Icons\` の SVG セットがすべてインライン化されており、余分なフォルダは不要で、ファイルを開くだけでオフライン動作します。ライセンス全文は About ダイアログ → **ライセンス本文を表示** からいつでも確認できます。
 
 1. \`offline-md-editor-viewer.html\`（またはブラウザ版 ZIP から展開）を Chrome で開く（ダブルクリックまたは Chrome へドラッグ&ドロップ）
 2. \`.md\` を読み込む（ドラッグ&ドロップ または ファイル選択）
 3. 左側で編集し、\`保存（上書き）\`
 
-> **リポジトリを clone した場合:** \`apps/browser/offline-md-editor-viewer.html\` を開き、\`apps/browser/lib/\` はそのままにしてください。ソース版 HTML はこのフォルダのライブラリを読み込むため、\`lib/\` を削除すると Markdown のレンダリングが動かなくなります。なお、ソース版では About ダイアログの「ライセンス本文を表示」が空になります（ライセンス全文の埋め込みはリリース版のみ）。ライセンスファイルは \`LICENSES/\` ディレクトリを直接参照してください。
+> **リポジトリを clone した場合:** \`apps/browser/offline-md-editor-viewer.html\` を開き、\`apps/browser/lib/\` はそのままにしてください。ソース版 HTML はこのフォルダのライブラリを読み込むため、\`lib/\` を削除すると Markdown のレンダリングと数式組版が動かなくなります。なお、ソース版では About ダイアログの「ライセンス本文を表示」が空になります（ライセンス全文の埋め込みはリリース版のみ）。ライセンスファイルは \`LICENSES/\` ディレクトリを直接参照してください。
 
 macOS / Linux では当面ブラウザ版をご利用ください。デスクトップアプリは現在 Windows のみビルド対象です。
 
@@ -5723,7 +6017,7 @@ macOS / Linux では当面ブラウザ版をご利用ください。デスクト
 1. **\`offline-md-editor-viewer.exe\`** — 単一ポータブルファイル。すぐ試したい方はこちら。ダウンロードしてそのまま実行できます（インストール不要）。
 2. **\`offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip\`** — README / CHANGELOG / LICENSE / LICENSES/ を同梱。保管や再配布にはこちらを推奨。
 
-exe はポータブルです。インストール不要で、USB メモリからも直接実行できます。デスクトップ版はブラウザ版と同じ単一 HTML を Tauri の WebView で読み込むため、フロントエンドコードは両版で完全に共通です。About ダイアログ → **ライセンス本文を表示** から、Web 依存（marked / DOMPurify / encoding-japanese / highlight.js / Feather Icons）と exe に静的リンクされた Tauri/Rust クレートすべてのライセンス全文を確認できます。
+exe はポータブルです。インストール不要で、USB メモリからも直接実行できます。デスクトップ版はブラウザ版と同じ単一 HTML を Tauri の WebView で読み込むため、フロントエンドコードは両版で完全に共通です。About ダイアログ → **ライセンス本文を表示** から、Web 依存（marked / DOMPurify / encoding-japanese / highlight.js / MathJax / Feather Icons）と exe に静的リンクされた Tauri/Rust クレートすべてのライセンス全文を確認できます。
 
 - \`offline-md-editor-viewer.exe\` をダブルクリックで起動（インストール不要）
 - ツールバーからファイルやフォルダを開き、編集・保存します
@@ -5811,7 +6105,7 @@ Markdown 以外を開いた場合は、右側のプレビュー領域に「こ�
 ## Privacy / Security Notes
 
 - ファイル内容を外部サーバーへ送信することはありません。
-- \`marked\`、\`DOMPurify\`、\`encoding-japanese\`、\`highlight.js\` はインライン化して同梱しており、\`Feather Icons\` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN への通信は発生しません。
+- \`marked\`、\`DOMPurify\`、\`encoding-japanese\`、\`highlight.js\`、MathJax はインライン化して同梱しており、\`Feather Icons\` の SVG アイコンも HTML に埋め込み済みのため、アプリ読み込み時に CDN への通信は発生しません。
 - Markdown 内のリモート画像 URL は、ローカル限定の Content Security Policy によりブロックされ、自動読み込みされません。
 - Markdown 内の外部リンクは、設定の「外部リンク」を有効にした場合だけブラウザで開きます。
 
@@ -5829,6 +6123,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
 - UI 言語（初回はシステム/ブラウザ言語から自動判定、ユーザーが選択するとそれ以降は選択値を優先）
 - テーマ（ダーク/ブルー/ライト）と文字サイズ
+- 数式の組版（既定で有効。OFF にすると TeX のソースをそのまま表示）
 - ファイル一覧の並び順、ツール行の表示/非表示
 - カード（ファイル一覧 / ソース / プレビュー）の表示/非表示と幅
 - 最近使ったファイルの一覧とアウトラインパネルの表示/非表示
@@ -5872,6 +6167,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const STORAGE_THEME_KEY = STORAGE_KEY_PREFIX + "theme";
       const STORAGE_THEME_SCHEMA_KEY = STORAGE_KEY_PREFIX + "theme_schema";
       const STORAGE_FONT_SCALE_KEY = STORAGE_KEY_PREFIX + "font_scale";
+      const STORAGE_PRINT_COLOR_KEY = STORAGE_KEY_PREFIX + "print_color";
+      const STORAGE_PRINT_SCALE_KEY = STORAGE_KEY_PREFIX + "print_scale";
+      const STORAGE_PRINT_DARK_KEY = STORAGE_KEY_PREFIX + "print_dark";
       const STORAGE_DENSITY_KEY = STORAGE_KEY_PREFIX + "density";
       const FONT_SCALE_OPTIONS = [
         { key: "small", value: 0.85, labelKey: "fontSizeSmall" },
@@ -5892,6 +6190,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const STORAGE_FILE_TREE_SHOW_ALL_KEY = STORAGE_KEY_PREFIX + "file_tree_show_all";
       const STORAGE_FAVORITES_KEY = STORAGE_KEY_PREFIX + "favorites";
       const STORAGE_EXTERNAL_LINKS_ENABLED_KEY = STORAGE_KEY_PREFIX + "external_links_enabled";
+      const STORAGE_MATH_TYPESETTING_ENABLED_KEY = STORAGE_KEY_PREFIX + "math_typesetting_enabled";
       const STORAGE_EXTERNAL_LINKS_BLOCKED_NOTICE_SEEN_KEY = STORAGE_KEY_PREFIX + "external_links_blocked_notice_seen";
       const STORAGE_DISMISSED_HINTS_KEY = STORAGE_KEY_PREFIX + "dismissed_hints";
       const DIRECTORY_DB_NAME = "offline_md_editor_viewer_directory";
@@ -6159,6 +6458,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       let currentLang = FALLBACK_LANG;
       let fileTreeShowAll = safeLocalStorageGet(STORAGE_FILE_TREE_SHOW_ALL_KEY) !== "false";
       let externalLinksEnabled = safeLocalStorageGet(STORAGE_EXTERNAL_LINKS_ENABLED_KEY) === "true";
+      let mathTypesettingEnabled = safeLocalStorageGet(STORAGE_MATH_TYPESETTING_ENABLED_KEY) !== "false";
+      let previewTypesetGeneration = 0;
+      let previewTypesetQueue = Promise.resolve();
       const tauriCore = window.__TAURI__ && window.__TAURI__.core;
       const tauriInternals = window.__TAURI_INTERNALS__;
       const isTauri = !!(
@@ -6240,6 +6542,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "editing.stale": ["The document changed. Open the action again.","文書が変わりました。もう一度操作してください。","文件已變更，請重新操作。","文档已更改，请重新操作。","El documento cambió. Repita la acción.","Dokument geändert. Aktion erneut öffnen.","문서가 변경되었습니다. 다시 실행하세요.","O documento mudou. Repita a operação.","Документ изменился. Повторите действие.","Tài liệu đã đổi. Vui lòng thử lại.","Le document a changé. Réessayez.","Documento modificato. Riprova.","Dokumen berubah. Silakan ulangi."],
         "preview.share.links": ["Check document links","リンクを点検","檢查文件連結","检查文档链接","Comprobar enlaces","Dokumentlinks prüfen","문서 링크 검사","Verificar links","Проверить ссылки","Kiểm tra liên kết","Vérifier les liens","Verifica collegamenti","Periksa tautan"],
         "preview.share.print": ["Print / PDF","印刷・PDF","列印 / PDF","打印 / PDF","Imprimir / PDF","Drucken / PDF","인쇄 / PDF","Imprimir / PDF","Печать / PDF","In / PDF","Imprimer / PDF","Stampa / PDF","Cetak / PDF"],
+        "preview.share.printButton": ["Print","印刷","列印","打印","Imprimir","Drucken","인쇄","Imprimir","Печать","In","Imprimer","Stampa","Cetak"],
+        "preview.printSettings.title": ["Print settings","印刷設定","列印設定","打印设置","Configuración de impresión","Druckeinstellungen","인쇄 설정","Configurações de impressão","Настройки печати","Cài đặt in","Paramètres d’impression","Impostazioni di stampa","Pengaturan cetak"],
+        "preview.printSettings.color": ["Print in color","カラーで印刷","彩色列印","彩色打印","Imprimir en color","In Farbe drucken","컬러로 인쇄","Imprimir em cores","Печать в цвете","In màu","Imprimer en couleur","Stampa a colori","Cetak berwarna"],
+        "preview.printSettings.dark": ["Dark background","ダーク背景","深色背景","深色背景","Fondo oscuro","Dunkler Hintergrund","어두운 배경","Fundo escuro","Тёмный фон","Nền tối","Fond sombre","Sfondo scuro","Latar gelap"],
+        "preview.printSettings.scale": ["Print text size","印刷時の文字サイズ","列印文字大小","打印文字大小","Tamaño del texto impreso","Drucktextgröße","인쇄 글자 크기","Tamanho do texto impresso","Размер текста при печати","Cỡ chữ khi in","Taille du texte à l’impression","Dimensione testo di stampa","Ukuran teks cetak"],
+        "preview.printSettings.button": ["Print settings","印刷設定","列印設定","打印设置","Configuración de impresión","Druckeinstellungen","인쇄 설정","Configurações de impressão","Настройки печати","Cài đặt in","Paramètres d’impression","Impostazioni di stampa","Pengaturan cetak"],
         "preview.share.markdown": ["Copy as Markdown","Markdownでコピー","複製為 Markdown","复制为 Markdown","Copiar como Markdown","Als Markdown kopieren","Markdown으로 복사","Copiar como Markdown","Копировать как Markdown","Sao chép dạng Markdown","Copier en Markdown","Copia come Markdown","Salin sebagai Markdown"],
         "preview.share.rich": ["Copy as displayed","表示どおりにコピー","依顯示格式複製","按显示格式复制","Copiar con formato","Formatiert kopieren","서식 있게 복사","Copiar com formatação","Копировать с оформлением","Sao chép kèm định dạng","Copier avec mise en forme","Copia con formattazione","Salin dengan format"],
         "preview.share.good": ["Found","参照先あり","已找到","已找到","Encontrado","Gefunden","찾음","Encontrado","Найдено","Đã tìm thấy","Trouvé","Trovato","Ditemukan"],
@@ -6477,6 +6785,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.externalLinksLabel": ["External links", "外部リンク", "外部連結", "外部链接", "Enlaces externos", "Externe Links", "외부 링크", "Links externos", "Внешние ссылки", "Liên kết ngoài", "Liens externes", "Link esterni", "Tautan eksternal"],
         "ui.externalLinksTitle": ["Allow http/https links to open in your browser", "http/httpsリンクをブラウザで開くことを許可", "允許在瀏覽器開啟 http/https 連結", "允许在浏览器中打开 http/https 链接", "Permitir abrir enlaces http/https en el navegador", "http/https-Links im Browser erlauben", "http/https 링크를 브라우저에서 열도록 허용", "Permitir abrir links http/https no navegador", "Разрешить открывать ссылки http/https в браузере", "Cho phép mở liên kết http/https trong trình duyệt", "Autoriser l'ouverture des liens http/https dans le navigateur", "Consenti di aprire link http/https nel browser", "Izinkan tautan http/https dibuka di browser"],
         "ui.externalLinksHelp": ["OFF: the app does not access the internet.", "※OFFの場合、インターネットへのアクセスは行いません", "OFF 時，應用程式不會存取網際網路。", "OFF 时，应用不会访问互联网。", "OFF: la app no accede a internet.", "AUS: Die App greift nicht auf das Internet zu.", "OFF: 앱이 인터넷에 접속하지 않습니다.", "OFF: o app nao acessa a internet.", "Выкл.: приложение не обращается к интернету.", "OFF: ứng dụng không truy cập internet.", "OFF : l'application n'accede pas a internet.", "OFF: l'app non accede a internet.", "OFF: aplikasi tidak mengakses internet."],
+        "ui.mathTypesettingLabel": ["Math typesetting", "数式の組版", "數學公式排版", "数学公式排版", "Composición matemática", "Mathematischer Formelsatz", "수식 조판", "Composição matemática", "Набор формул", "Trình bày công thức", "Composition mathématique", "Composizione matematica", "Penyusunan rumus"],
+        "ui.mathTypesettingTitle": ["Render TeX formulas in Markdown previews", "Markdown プレビューで TeX 数式を描画", "在 Markdown 預覽中排版 TeX 公式", "在 Markdown 预览中排版 TeX 公式", "Renderizar fórmulas TeX en la vista previa de Markdown", "TeX-Formeln in Markdown-Vorschauen darstellen", "Markdown 미리보기에서 TeX 수식 렌더링", "Renderizar fórmulas TeX na pré-visualização Markdown", "Отображать формулы TeX в предварительном просмотре Markdown", "Hiển thị công thức TeX trong bản xem trước Markdown", "Afficher les formules TeX dans l’aperçu Markdown", "Visualizza formule TeX nell’anteprima Markdown", "Render rumus TeX di pratinjau Markdown"],
+        "ui.mathTypesettingHelp": ["OFF: show TeX source as text.", "OFF: TeX ソースをそのまま表示します。", "OFF：以文字顯示 TeX 原始碼。", "OFF：以文本显示 TeX 源码。", "OFF: mostrar el código TeX como texto.", "AUS: TeX-Quelltext als Text anzeigen.", "OFF: TeX 소스를 텍스트로 표시합니다.", "OFF: mostrar o código TeX como texto.", "Выкл.: показывать исходный код TeX как текст.", "TẮT: hiển thị mã TeX dưới dạng văn bản.", "DÉSACTIVÉ : afficher le code TeX tel quel.", "OFF: mostra il codice TeX come testo.", "OFF: tampilkan kode TeX sebagai teks."],
         "ui.fontSizeSmall": ["Small", "小", "小", "小", "Pequeña", "Klein", "작게", "Pequena", "Мелкий", "Nhỏ", "Petit", "Piccolo", "Kecil"],
         "ui.fontSizeMedium": ["Medium", "中", "中", "中", "Mediana", "Mittel", "보통", "Media", "Средний", "Vừa", "Moyen", "Medio", "Sedang"],
         "ui.fontSizeLarge": ["Large", "大", "大", "大", "Grande", "Gross", "크게", "Grande", "Крупный", "Lớn", "Grand", "Grande", "Besar"],
@@ -6587,6 +6898,21 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           "BSD 3-Clause License. Utilisé pour appliquer une coloration syntaxique par langage aux blocs de code.",
           "BSD 3-Clause License. Usato per applicare la colorazione della sintassi per linguaggio ai blocchi di codice.",
           "BSD 3-Clause License. Digunakan untuk menerapkan pewarnaan sintaks per bahasa pada blok kode.",
+        ],
+        "about.mathJaxLicense": [
+          "Apache License 2.0. Used to typeset TeX math in the preview.",
+          "Apache License 2.0。プレビューで TeX 数式を組版するために使用しています。",
+          "Apache License 2.0。用於在預覽中排版 TeX 數學公式。",
+          "Apache License 2.0. Used to typeset TeX math in the preview.",
+          "Apache License 2.0. Se usa para componer fórmulas TeX en la vista previa.",
+          "Apache License 2.0. Wird zum Setzen von TeX-Formeln in der Vorschau verwendet.",
+          "Apache License 2.0. 미리보기에서 TeX 수식을 조판하는 데 사용됩니다.",
+          "Apache License 2.0. Usada para compor fórmulas TeX na pré-visualização.",
+          "Apache License 2.0. Используется для набора формул TeX в предварительном просмотре.",
+          "Apache License 2.0. Dùng để trình bày công thức TeX trong bản xem trước.",
+          "Apache License 2.0. Utilisée pour composer les formules TeX dans l’aperçu.",
+          "Apache License 2.0. Usata per comporre formule TeX nell’anteprima.",
+          "Apache License 2.0. Digunakan untuk menyusun rumus TeX di pratinjau.",
         ],
         "about.tauriLicense": [
           "Apache License 2.0 / MIT License. Framework for the Windows desktop edition (Rust + WebView2).",
@@ -6835,6 +7161,21 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.fsOpenFailed": ["Failed to open with overwrite support: ", "上書き対応オープンに失敗: ", "開啟覆寫支援失敗：", "以覆盖模式打开失败: ", "Error al abrir con soporte de sobrescritura: ", "Oeffnen mit Ueberschreib-Unterstuetzung fehlgeschlagen: ", "덮어쓰기 지원으로 열기 실패: ", "Falha ao abrir com suporte a sobrescrita: ", "Не удалось открыть с поддержкой перезаписи: ", "Không mở được với hỗ trợ ghi đè: ", "Échec de l'ouverture avec prise en charge de l'écrasement : ", "Apertura con supporto alla sovrascrittura fallita: ", "Gagal membuka dengan dukungan penimpaan: "],
         "status.saveFailed": ["Save failed: ", "保存に失敗: ", "儲存失敗：", "保存失败: ", "Error al guardar: ", "Speichern fehlgeschlagen: ", "저장 실패: ", "Falha ao salvar: ", "Не удалось сохранить: ", "Lưu thất bại: ", "Échec de l'enregistrement : ", "Salvataggio fallito: ", "Penyimpanan gagal: "],
         "status.convertFailed": ["Markdown conversion failed: ", "Markdownの変換に失敗しました: ", "Markdown 轉換失敗：", "Markdown 转换失败: ", "Error en la conversión de Markdown: ", "Markdown-Konvertierung fehlgeschlagen: ", "Markdown 변환 실패: ", "Falha na conversao de Markdown: ", "Не удалось преобразовать Markdown: ", "Chuyển đổi Markdown thất bại: ", "Échec de la conversion Markdown : ", "Conversione Markdown fallita: ", "Konversi Markdown gagal: "],
+        "status.mathRenderFailed": [
+          "MathJax rendering failed: ",
+          "数式の描画に失敗しました: ",
+          "MathJax 數學公式渲染失敗：",
+          "MathJax 数学公式渲染失败: ",
+          "Error al renderizar las fórmulas con MathJax: ",
+          "MathJax konnte die Formeln nicht darstellen: ",
+          "MathJax 수식 렌더링 실패: ",
+          "Falha ao renderizar fórmulas com MathJax: ",
+          "Не удалось отобразить формулы MathJax: ",
+          "Không thể hiển thị công thức MathJax: ",
+          "Échec du rendu des formules MathJax : ",
+          "Errore nel rendering delle formule MathJax: ",
+          "Gagal merender rumus MathJax: ",
+        ],
         "status.chooseMdOnly": ["Cannot open binary file: ", "バイナリファイルは開けません: ", "無法開啟二進位檔案：", "无法打开二进制文件: ", "No se puede abrir un archivo binario: ", "Binaerdatei kann nicht geoeffnet werden: ", "바이너리 파일을 열 수 없습니다: ", "Nao e possivel abrir arquivo binario: ", "Не удается открыть бинарный файл: ", "Không thể mở tệp nhị phân: ", "Impossible d'ouvrir un fichier binaire : ", "Impossibile aprire un file binario: ", "Tidak dapat membuka file biner: "],
         "status.unsupportedFile": ["Cannot open binary file.", "バイナリファイルは開けません。", "無法開啟二進位檔案。", "无法打开二进制文件。", "No se puede abrir un archivo binario.", "Binaerdatei kann nicht geoeffnet werden.", "바이너리 파일을 열 수 없습니다.", "Nao e possivel abrir arquivo binario.", "Не удается открыть бинарный файл.", "Không thể mở tệp nhị phân.", "Impossible d'ouvrir un fichier binaire.", "Impossibile aprire un file binario.", "Tidak dapat membuka file biner."],
         "status.fileReadFailed": ["File read failed: ", "ファイル読み込み失敗: ", "檔案讀取失敗：", "文件读取失败: ", "Error al leer el archivo: ", "Datei konnte nicht gelesen werden: ", "파일 읽기 실패: ", "Falha ao ler arquivo: ", "Не удалось прочитать файл: ", "Đọc tệp thất bại: ", "Échec de la lecture du fichier : ", "Lettura file fallita: ", "Pembacaan file gagal: "],
@@ -7585,6 +7926,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         aboutDomPurifyLicense.textContent = t("about", "domPurifyLicense");
         aboutEncodingJapaneseLicense.textContent = t("about", "encodingJapaneseLicense");
         aboutHighlightJsLicense.textContent = t("about", "highlightJsLicense");
+        aboutMathJaxLicense.textContent = t("about", "mathJaxLicense");
         const licenseLinkTooltip = t("about", "licenseLinkTooltip");
         setUiTooltip(aboutMarkedLink, licenseLinkTooltip, { aria: false });
         aboutMarkedLink.setAttribute("aria-label", `marked 18.0.6 — ${licenseLinkTooltip}`);
@@ -7594,6 +7936,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         aboutEncodingJapaneseLink.setAttribute("aria-label", `encoding-japanese 2.2.0 — ${licenseLinkTooltip}`);
         setUiTooltip(aboutHighlightJsLink, licenseLinkTooltip, { aria: false });
         aboutHighlightJsLink.setAttribute("aria-label", `highlight.js 11.12.0 — ${licenseLinkTooltip}`);
+        setUiTooltip(aboutMathJaxLink, licenseLinkTooltip, { aria: false });
+        aboutMathJaxLink.setAttribute("aria-label", `MathJax 3.2.2 — ${licenseLinkTooltip}`);
         aboutTauriLicense.textContent = t("about", "tauriLicense");
         setUiTooltip(aboutTauriLink, licenseLinkTooltip, { aria: false });
         aboutTauriLink.setAttribute("aria-label", `Tauri 2.12.7 — ${licenseLinkTooltip}`);
@@ -7948,6 +8292,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         createUntitledDocument();
       });
 
+      documentTabs.addEventListener("auxclick", (e) => {
+        if (e.button !== 1) return;
+        const tabEl = e.target.closest(".document-tab");
+        if (!tabEl) return;
+        e.preventDefault();
+        requestCloseDocument(tabEl.dataset.documentId).catch((err) => {
+          setStatus(t("status", "closeFailed") + (err && err.message ? err.message : String(err)), true);
+        });
+      });
+
       documentTabs.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         const tabEl = e.target.closest(".document-tab");
@@ -8068,6 +8422,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         externalLinksHelp.textContent = t("ui", "externalLinksHelp");
         externalLinksToggle.setAttribute("aria-label", t("ui", "externalLinksLabel"));
         setUiTooltip(externalLinksToggle.closest("label"), t("ui", "externalLinksTitle"));
+        mathTypesettingLabel.textContent = t("ui", "mathTypesettingLabel");
+        mathTypesettingHelp.textContent = t("ui", "mathTypesettingHelp");
+        mathTypesettingToggle.checked = mathTypesettingEnabled;
+        mathTypesettingToggle.setAttribute("aria-label", t("ui", "mathTypesettingLabel"));
+        setUiTooltip(mathTypesettingToggle.closest("label"), t("ui", "mathTypesettingTitle"));
         densityLabel.textContent = t("ui", "densityLabel");
         densitySelect.setAttribute("aria-label", t("ui", "densityLabel"));
         setBtnLabel(newBtn, t("ui", "newBtn"), t("ui", "newBtn"));
@@ -8190,7 +8549,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (langSelect) {
           renderLangOptions();
           langSelect.value = currentLang;
-          document.getElementById("versionHistoryBtn").textContent = editingText("history");
+          document.getElementById("versionHistoryText").textContent = editingText("history");
         }
         safeLocalStorageSet(STORAGE_LANG_KEY, currentLang);
       }
@@ -8428,6 +8787,54 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }[ch]));
       }
 
+      // $...$ and $$...$$ become math tokens before Markdown escapes and emphasis
+      // run, so the TeX reaches MathJax unchanged (\\, \{, *, _). The dollar rules
+      // follow Pandoc: the opening $ is followed by a non-space, the closing $ is
+      // preceded by a non-space and not followed by a digit, so "$5 and $10" stays
+      // text. \$ is a Markdown escape and stays a literal dollar sign. The element
+      // shows the source until schedulePreviewMathTypesetting() converts it.
+      function createMarkdownMathExtension(escape) {
+        const render = (token, tag) =>
+          `<${tag} class="markdown-math" data-math="${token.display ? "display" : "inline"}" data-tex="${escape(token.text)}">` +
+          `${escape(token.raw.trim())}</${tag}>`;
+        return {
+          extensions: [
+            {
+              name: "mathBlock",
+              level: "block",
+              tokenizer(src) {
+                const match = /^ {0,3}\$\$(?!\$)((?:(?!\n[ \t]*\n)[\s\S])+?)\$\$[ \t]*(?:\n+|$)/.exec(src);
+                if (!match || !match[1].trim()) return undefined;
+                return { type: "mathBlock", raw: match[0], text: match[1].trim(), display: true };
+              },
+              renderer(token) {
+                return render(token, "div") + "\n";
+              }
+            },
+            {
+              name: "mathInline",
+              level: "inline",
+              start(src) {
+                const index = src.indexOf("$");
+                return index < 0 ? undefined : index;
+              },
+              tokenizer(src) {
+                let match = /^\$\$(?!\$)([\s\S]+?)\$\$/.exec(src);
+                if (match && match[1].trim()) {
+                  return { type: "mathInline", raw: match[0], text: match[1].trim(), display: true };
+                }
+                match = /^\$(?![\s$])((?:\\[\s\S]|[^\\$])+?)(?<!\s)\$(?!\d)/.exec(src);
+                if (match) return { type: "mathInline", raw: match[0], text: match[1], display: false };
+                return undefined;
+              },
+              renderer(token) {
+                return render(token, "span");
+              }
+            }
+          ]
+        };
+      }
+
       function setupMarkdownCodeHighlight() {
         if (typeof marked === "undefined") return;
         const renderer = new marked.Renderer();
@@ -8474,6 +8881,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       setupMarkdownCodeHighlight();
+      if (typeof marked !== "undefined") marked.use(createMarkdownMathExtension(escapeHtml));
 
       const sharingDialog = document.getElementById("sharingDialog");
       const sharingMenu = document.getElementById("sharingCopyMenu");
@@ -8482,15 +8890,59 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const sharingResults = document.getElementById("sharingResults");
       const sharingPaper = document.getElementById("sharingPaper");
       const sharingPrintButton = document.getElementById("sharingPrint");
+      const printPreviewButton = document.getElementById("printPreviewBtn");
+      const printPreviewLabel = document.getElementById("printPreviewLabel");
+      const printSettingsButton = document.getElementById("printSettingsBtn");
+      const printSettingsPopover = document.getElementById("printSettingsPopover");
+      const printColorToggle = document.getElementById("printColorToggle");
+      const printDarkToggle = document.getElementById("printDarkToggle");
+      const printScaleInput = document.getElementById("printScaleInput");
+      const printScaleOutput = document.getElementById("printScaleOutput");
+      const savedPrintScale = Number(safeLocalStorageGet(STORAGE_PRINT_SCALE_KEY));
+      let printFontScale = Number.isInteger(savedPrintScale) && savedPrintScale >= 70 &&
+        savedPrintScale <= 150 && savedPrintScale % 5 === 0 ? savedPrintScale : 100;
+      let printColorEnabled = safeLocalStorageGet(STORAGE_PRINT_COLOR_KEY) !== "false";
+      let printDarkEnabled = safeLocalStorageGet(STORAGE_PRINT_DARK_KEY) === "true";
       let sharingRender = null;
       let sharingSelection = null;
       let sharingTask = 0;
+      let sharingPrintCloseDialog = false;
+      let sharingPrintGeneratedPaper = false;
+      let sharingPrintPaperWasHidden = true;
+      let sharingPrintOriginalTitle = null;
+
+      function sharingUpdatePrintScaleTrack() {
+        const min = Number(printScaleInput.min);
+        const max = Number(printScaleInput.max);
+        const value = Number(printScaleInput.value);
+        printScaleInput.style.setProperty("--range-progress", `${((value - min) / (max - min)) * 100}%`);
+      }
 
       function sharingApplyLanguage() {
         document.getElementById("sharingClose").textContent = t("about", "close");
         document.getElementById("sharingCopyMarkdown").textContent = t("preview", "share.markdown");
         document.getElementById("sharingCopyRich").textContent = t("preview", "share.rich");
-        sharingPrintButton.textContent = t("preview", "share.print");
+        const printLabel = t("preview", "share.print");
+        sharingPrintButton.textContent = printLabel;
+        const printButtonLabel = t("preview", "share.printButton");
+        printPreviewLabel.textContent = printButtonLabel;
+        printPreviewButton.setAttribute("aria-label", printLabel);
+        printPreviewButton.title = printLabel;
+        const settingsLabel = t("preview.printSettings", "button");
+        printSettingsButton.setAttribute("aria-label", settingsLabel);
+        printSettingsButton.title = settingsLabel;
+        document.getElementById("printSettingsTitle").textContent = t("preview.printSettings", "title");
+        document.getElementById("printColorLabel").textContent = t("preview.printSettings", "color");
+        document.getElementById("printDarkLabel").textContent = t("preview.printSettings", "dark");
+        document.getElementById("printScaleLabel").textContent = t("preview.printSettings", "scale");
+        const closeLabel = t("about", "close");
+        document.getElementById("printSettingsClose").setAttribute("aria-label", closeLabel);
+        printColorToggle.checked = printColorEnabled;
+        printDarkToggle.checked = printDarkEnabled;
+        printScaleInput.value = String(printFontScale);
+        sharingUpdatePrintScaleTrack();
+        printScaleOutput.value = printFontScale + "%";
+        printScaleOutput.textContent = printFontScale + "%";
       }
 
       function sharingInvalidatePreview() {
@@ -8550,7 +9002,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const elements = Array.from(preview.children);
         const blocks = tokens.filter(token => !["space", "def"].includes(token.type));
         const rawBlocks = new WeakMap();
-        const tags = { paragraph:"P", code:"PRE", table:"TABLE", blockquote:"BLOCKQUOTE", hr:"HR" };
+        const tags = { paragraph:"P", code:"PRE", table:"TABLE", blockquote:"BLOCKQUOTE", hr:"HR", mathBlock:"DIV" };
         if (elements.length === blocks.length && blocks.every((token, index) => {
           const tag = token.type === "heading" ? "H" + token.depth :
             token.type === "list" ? (token.ordered ? "OL" : "UL") : tags[token.type];
@@ -8684,13 +9136,66 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
         root.querySelectorAll("button,input,select,textarea,form,iframe,script,style,.code-copy-btn,.table-copy-btn").forEach(node => node.remove());
         [root, ...root.querySelectorAll("*")].forEach(node => {
+          // MathJax output (already filtered by ui/safe) needs its SVG sizes,
+          // alignment and glyph references to print at the right size.
+          if (node.closest("mjx-container.MathJax")) return;
           for (const attr of Array.from(node.attributes)) {
-            if (!["href","src","alt","title","start","colspan","rowspan","data-local-image-path","data-sharing-check"].includes(attr.name)) node.removeAttribute(attr.name);
+            if (attr.name === "class") {
+              const highlightClasses = attr.value.split(/\s+/).filter(name => name === "hljs" || /^hljs-[\w-]+$/.test(name));
+              if (highlightClasses.length) node.setAttribute("class", highlightClasses.join(" "));
+              else node.removeAttribute("class");
+            } else if (!["href","src","alt","title","start","colspan","rowspan","data-local-image-path","data-sharing-check","data-math","data-tex"].includes(attr.name)) {
+              node.removeAttribute(attr.name);
+            }
           }
         });
       }
 
-      async function openSharingPrint() {
+      function sharingPrintHeadingSlug() {
+        const headingText = preview.querySelector("h1")?.textContent || "";
+        return headingText.normalize("NFC").toLowerCase().trim()
+          .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+          .replace(/^-+|-+$/g, "");
+      }
+
+      function positionPrintSettingsPopover() {
+        const rect = printSettingsButton.getBoundingClientRect();
+        const gap = 8;
+        const availableHeight = Math.max(80, window.innerHeight - rect.bottom - gap - 12);
+        printSettingsPopover.style.maxHeight = `${Math.round(availableHeight)}px`;
+        printSettingsPopover.style.top = `${Math.round(rect.bottom + gap)}px`;
+        printSettingsPopover.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`;
+      }
+
+      function closePrintSettings(restoreFocus = false) {
+        if (printSettingsPopover.classList.contains("hidden")) return;
+        printSettingsPopover.classList.add("hidden");
+        printSettingsButton.setAttribute("aria-expanded", "false");
+        if (restoreFocus) printSettingsButton.focus({preventScroll:true});
+      }
+
+      function openPrintSettings() {
+        printColorToggle.checked = printColorEnabled;
+        printDarkToggle.checked = printDarkEnabled;
+        printScaleInput.value = String(printFontScale);
+        printScaleOutput.value = printFontScale + "%";
+        printScaleOutput.textContent = printFontScale + "%";
+        printSettingsPopover.classList.remove("hidden");
+        positionPrintSettingsPopover();
+        printSettingsButton.setAttribute("aria-expanded", "true");
+        printColorToggle.focus({preventScroll:true});
+      }
+
+      function sharingPopulatePaper() {
+        const title = document.createElement("div");
+        title.className = "paper-title";
+        title.textContent = getPathFileName(getDocumentTabLabel(fileState));
+        const body = preview.cloneNode(true);
+        sharingClean(body);
+        sharingPaper.replaceChildren(title, ...Array.from(body.childNodes));
+      }
+
+      async function openSharingPrint(printImmediately = false) {
         const snapshot = sharingOpenDialog("print");
         if (!snapshot) return;
         const task = ++sharingTask;
@@ -8700,12 +9205,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           // cloning; shared URLs stay valid while this source document is active.
           if (typeof pendingLocalPreviewImages !== "undefined") await pendingLocalPreviewImages;
           if (!current()) return;
-          const title = document.createElement("div");
-          title.className = "paper-title";
-          title.textContent = getPathFileName(getDocumentTabLabel(fileState));
-          const body = preview.cloneNode(true);
-          sharingClean(body);
-          sharingPaper.replaceChildren(title, ...Array.from(body.childNodes));
+          sharingPopulatePaper();
           const images = Array.from(sharingPaper.querySelectorAll("img"));
           await Promise.allSettled(images.map(image => image.decode()));
           if (!current()) return;
@@ -8713,13 +9213,28 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           sharingMessage.textContent = t("preview", "share.paperHelp") +
             (missing ? " " + t("preview", "share.images") + ": " + missing : "");
           sharingPrintButton.disabled = false;
+          if (printImmediately) sharingPrintCurrent(true);
         } catch (error) {
           if (current()) sharingMessage.textContent = String(error.message || error);
         }
       }
 
       function sharingPreparePrint() {
-        if (!sharingFresh(sharingRender) || !sharingDialog.open || sharingPaper.hidden || sharingPrintButton.disabled) return false;
+        if (!sharingFresh(sharingRender)) return false;
+        const printTitle = sharingPrintHeadingSlug();
+        if (printTitle && sharingPrintOriginalTitle === null) {
+          sharingPrintOriginalTitle = document.title;
+          document.title = printTitle;
+        }
+        if (!sharingDialog.open || sharingPaper.hidden || sharingPrintButton.disabled) {
+          sharingPrintGeneratedPaper = true;
+          sharingPrintPaperWasHidden = sharingPaper.hidden;
+          sharingPaper.hidden = false;
+          sharingPopulatePaper();
+        }
+        sharingPaper.style.setProperty("--sharing-print-scale", String(printFontScale / 100));
+        document.body.classList.toggle("sharing-print-grayscale", !printColorEnabled);
+        document.body.classList.toggle("sharing-print-dark", printDarkEnabled);
         // A modal's top layer may be limited to one viewport in print. Put the
         // already decoded paper in normal document flow for page fragmentation.
         document.body.appendChild(sharingPaper);
@@ -8727,13 +9242,33 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return true;
       }
       function sharingFinishPrint() {
+        const closeDialog = sharingPrintCloseDialog;
+        const generatedPaper = sharingPrintGeneratedPaper;
+        sharingPrintCloseDialog = false;
+        sharingPrintGeneratedPaper = false;
         document.body.classList.remove("sharing-print");
-        if (sharingPaper.parentNode === document.body) sharingDialog.insertBefore(sharingPaper, sharingPrintButton);
+        document.body.classList.remove("sharing-print-grayscale");
+        document.body.classList.remove("sharing-print-dark");
+        if (sharingPaper.parentNode === document.body) {
+          if (sharingDialog.open) sharingDialog.insertBefore(sharingPaper, sharingPrintButton);
+          else sharingPaper.remove();
+        }
+        if (generatedPaper) {
+          sharingPaper.hidden = sharingPrintPaperWasHidden;
+          sharingPaper.replaceChildren();
+        }
+        if (sharingPrintOriginalTitle !== null) {
+          document.title = sharingPrintOriginalTitle;
+          sharingPrintOriginalTitle = null;
+        }
+        if (closeDialog && sharingDialog.open) sharingDialog.close();
       }
-      function sharingPrintCurrent() {
+      function sharingPrintCurrent(closeDialog = false) {
         if (!sharingPreparePrint()) return;
+        sharingPrintCloseDialog = closeDialog;
         try { window.print(); }
         catch (error) {
+          sharingPrintCloseDialog = false;
           sharingFinishPrint();
           sharingMessage.textContent = String(error.message || error);
         }
@@ -8748,7 +9283,40 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         sharingResults.replaceChildren();
       });
       document.getElementById("sharingClose").addEventListener("click", () => sharingDialog.close());
-      sharingPrintButton.addEventListener("click", sharingPrintCurrent);
+      sharingPrintButton.addEventListener("click", () => sharingPrintCurrent());
+      printPreviewButton.addEventListener("click", () => openSharingPrint(true));
+      printSettingsButton.addEventListener("click", event => {
+        event.stopPropagation();
+        if (printSettingsPopover.classList.contains("hidden")) openPrintSettings();
+        else closePrintSettings();
+      });
+      document.getElementById("printSettingsClose").addEventListener("click", () => closePrintSettings(true));
+      document.addEventListener("pointerdown", event => {
+        if (!printSettingsPopover.classList.contains("hidden") &&
+            !printSettingsPopover.contains(event.target) && !printSettingsButton.contains(event.target)) {
+          closePrintSettings();
+        }
+      });
+      printColorToggle.addEventListener("change", () => {
+        printColorEnabled = printColorToggle.checked;
+        safeLocalStorageSet(STORAGE_PRINT_COLOR_KEY, printColorEnabled ? "true" : "false");
+      });
+      printDarkToggle.addEventListener("change", () => {
+        printDarkEnabled = printDarkToggle.checked;
+        safeLocalStorageSet(STORAGE_PRINT_DARK_KEY, printDarkEnabled ? "true" : "false");
+      });
+      printScaleInput.addEventListener("input", () => {
+        const value = Number(printScaleInput.value);
+        if (!Number.isInteger(value) || value < 70 || value > 150 || value % 5 !== 0) return;
+        printFontScale = value;
+        sharingUpdatePrintScaleTrack();
+        printScaleOutput.value = value + "%";
+        printScaleOutput.textContent = value + "%";
+        safeLocalStorageSet(STORAGE_PRINT_SCALE_KEY, String(value));
+      });
+      window.addEventListener("resize", () => {
+        if (!printSettingsPopover.classList.contains("hidden")) positionPrintSettingsPopover();
+      });
       sharingPaper.addEventListener("click", event => {
         if (event.target.closest("a")) event.preventDefault();
       });
@@ -8786,9 +9354,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return holder;
       }
 
+      function sharingMathSource(node) {
+        if (node.nodeType !== Node.ELEMENT_NODE || !node.hasAttribute("data-math") || !node.hasAttribute("data-tex")) return null;
+        const fence = node.getAttribute("data-math") === "display" ? "$$" : "$";
+        return fence + node.getAttribute("data-tex") + fence;
+      }
+
       function sharingMarkdown(node) {
         if (node.nodeType === Node.TEXT_NODE) return node.data.replace(/([\\`*_\[\]~])/g, "\\$1");
         if (node.nodeType !== Node.ELEMENT_NODE) return "";
+        const math = sharingMathSource(node);
+        if (math !== null) return node.tagName === "DIV" ? math + "\n\n" : math;
         const inner = () => Array.from(node.childNodes, sharingMarkdown).join("");
         const destination = value => /[()<>\s]/.test(value || "")
           ? "<" + String(value).replace(/[<>\s]/g, c => encodeURIComponent(c)) + ">" : String(value || "");
@@ -8838,6 +9414,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function sharingPlain(node) {
         if (node.nodeType === Node.TEXT_NODE) return node.data;
         if (node.nodeType !== Node.ELEMENT_NODE) return "";
+        const math = sharingMathSource(node);
+        if (math !== null) return node.tagName === "DIV" ? math + "\n" : math;
         if (node.tagName === "TABLE") return tableToTsv(node) + "\n\n";
         if (node.tagName === "BR") return "\n";
         if (node.tagName === "IMG") return node.getAttribute("alt") || "";
@@ -8862,6 +9440,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
         if (!markdown.length) return null;
         const plain = sharingPlain(selected).replace(/\n+$/, "");
+        // The formatted copy carries the TeX source; the sanitizer would drop the SVG.
+        selected.querySelectorAll("[data-math][data-tex]").forEach(math => {
+          math.textContent = sharingMathSource(math);
+          math.removeAttribute("data-math");
+          math.removeAttribute("data-tex");
+        });
         selected.querySelectorAll("[data-local-image-path]").forEach(img => img.removeAttribute("data-local-image-path"));
         selected.querySelectorAll("[data-sharing-check]").forEach(mark => mark.removeAttribute("data-sharing-check"));
         return {snapshot, markdown:markdown.join("\n\n"), html:sanitizeMarkdownHtml(selected.innerHTML), plain};
@@ -9549,6 +10133,74 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return DOMPurify.sanitize(rawHtml, MARKDOWN_SANITIZE_OPTIONS);
       }
 
+      // Converted formulas are reused while typing, so a keystroke only converts
+      // the formulas it changed. Cleared when it grows past the limit.
+      const mathTypesetCache = new Map();
+      const MATH_TYPESET_CACHE_LIMIT = 500;
+      const MATH_TYPESET_SLICE_MS = 24;
+
+      function cancelPreviewMathTypesetting() {
+        previewTypesetGeneration += 1;
+      }
+
+      function typesetMathElement(mathJax, element) {
+        const display = element.getAttribute("data-math") === "display";
+        const tex = element.getAttribute("data-tex");
+        const key = (display ? "D:" : "I:") + tex;
+        let node = mathTypesetCache.get(key);
+        if (!node) {
+          node = mathJax.tex2svg(tex, { display });
+          if (mathTypesetCache.size >= MATH_TYPESET_CACHE_LIMIT) mathTypesetCache.clear();
+          mathTypesetCache.set(key, node);
+        }
+        element.replaceChildren(node.cloneNode(true));
+      }
+
+      function schedulePreviewMathTypesetting() {
+        cancelPreviewMathTypesetting();
+        const generation = previewTypesetGeneration;
+        if (!mathTypesettingEnabled) return;
+        const elements = Array.from(preview.querySelectorAll(".markdown-math[data-math][data-tex]"));
+        if (!elements.length) return;
+        previewTypesetQueue = previewTypesetQueue.then(async () => {
+          const mathJax = window.MathJax;
+          if (!mathJax || !mathJax.startup || typeof mathJax.tex2svg !== "function") {
+            throw new Error("MathJax is not ready");
+          }
+          await mathJax.startup.promise;
+          const sheet = mathJax.svgStylesheet();
+          if (sheet && !sheet.isConnected) document.head.appendChild(sheet);
+          let firstError = null;
+          let converted = 0;
+          let sliceStart = performance.now();
+          for (const element of elements) {
+            if (generation !== previewTypesetGeneration) return;
+            if (!element.isConnected) continue;
+            try {
+              typesetMathElement(mathJax, element);
+              converted += 1;
+            } catch (error) {
+              firstError = firstError || error;
+            }
+            if (performance.now() - sliceStart > MATH_TYPESET_SLICE_MS) {
+              // Let input and painting run between slices of a long document.
+              await new Promise((resolve) => setTimeout(resolve, 0));
+              sliceStart = performance.now();
+            }
+          }
+          if (generation !== previewTypesetGeneration) return;
+          if (converted) {
+            updateScrollSyncAnchors();
+            syncScroll(source, preview);
+          }
+          if (firstError) throw firstError;
+        }).catch((error) => {
+          if (generation !== previewTypesetGeneration) return;
+          const message = error && error.message ? error.message : String(error);
+          setStatus(t("status", "mathRenderFailed") + message, true);
+        });
+      }
+
       function neutralizeRenderedControls(root) {
         if (!root) return;
         root.querySelectorAll("form").forEach((form) => {
@@ -9677,10 +10329,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           ? outcome.preferredPosition
           : source.selectionStart;
         const nextIndex = findState.matches.findIndex((match) => match.start >= oldStart);
-        selectFindMatch(nextIndex >= 0 ? nextIndex : 0);
+        if (outcome.preserveSourceSelection) {
+          findState.currentIndex = nextIndex >= 0 ? nextIndex : 0;
+          updateFindCount();
+        } else {
+          selectFindMatch(nextIndex >= 0 ? nextIndex : 0);
+        }
       }
 
-      function startRegexFindWorker(preferredPosition, generation, documentId = activeDocumentId) {
+      function startRegexFindWorker(preferredPosition, generation, documentId = activeDocumentId, preserveSourceSelection = false) {
         if (
           typeof Worker !== "function"
           || typeof Blob !== "function"
@@ -9712,7 +10369,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             finishRegexFindRequest(documentId, generation, requestId, {
               matches: result.matches,
               capped: result.capped,
-              preferredPosition
+              preferredPosition,
+              preserveSourceSelection
             });
           };
           worker.onerror = () => {
@@ -9887,7 +10545,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         updateFindCount();
       }
 
-      function refreshFindMatches(preferredPosition = source.selectionStart) {
+      function refreshFindMatches(preferredPosition = source.selectionStart, preserveSourceSelection = false) {
         const oldStart = Number.isFinite(preferredPosition) ? preferredPosition : source.selectionStart;
         findGeneration += 1;
         const generation = findGeneration;
@@ -9900,7 +10558,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (findRegexToggle.checked && findInput.value) {
           findState.pending = true;
           updateFindCount();
-          startRegexFindWorker(oldStart, generation, activeDocumentId);
+          startRegexFindWorker(oldStart, generation, activeDocumentId, preserveSourceSelection);
           return;
         }
         findState.matches = collectLiteralFindMatches();
@@ -9909,7 +10567,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           return;
         }
         const nextIndex = findState.matches.findIndex((match) => match.start >= oldStart);
-        selectFindMatch(nextIndex >= 0 ? nextIndex : 0);
+        if (preserveSourceSelection) {
+          findState.currentIndex = nextIndex >= 0 ? nextIndex : 0;
+          updateFindCount();
+        } else {
+          selectFindMatch(nextIndex >= 0 ? nextIndex : 0);
+        }
       }
 
       function applySelectedTextToFindInput() {
@@ -10044,7 +10707,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
         sourceCompositionChanged = false;
         updateEditorMetrics();
-        if (isFindBarOpen()) refreshFindMatches(source.selectionStart);
+        if (isFindBarOpen()) refreshFindMatches(source.selectionStart, true);
         scheduleMirroredSelectionUpdate();
         scheduleSourceRender();
         return true;
@@ -10840,12 +11503,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           });
           enhanceCodeBlocks(preview);
           enhanceTables(preview);
+          schedulePreviewMathTypesetting();
           sharingRecordPreview(tokens, normalized);
           updateExternalLinkAvailability();
           updateScrollSyncAnchors();
           syncScroll(source, preview);
           scheduleMirroredSelectionUpdate();
         } catch (err) {
+          cancelPreviewMathTypesetting();
           scrollSyncHeadingLines = [];
           scrollSyncAnchors = [];
           preview.classList.remove("hint");
@@ -15881,6 +16546,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         applyLicensePlaceholderFallback("licenseDomPurifyText", "licenseInlineUnavailable");
         applyLicensePlaceholderFallback("licenseEncodingJapaneseText", "licenseInlineUnavailable");
         applyLicensePlaceholderFallback("licenseHighlightJsText", "licenseInlineUnavailable");
+        applyLicensePlaceholderFallback("licenseMathJaxText", "licenseInlineUnavailable");
         applyLicensePlaceholderFallback("licenseFeatherText", "licenseInlineUnavailable");
         applyLicensePlaceholderFallback("licenseDesktopText", "licenseDesktopUnavailable");
         licenseTextsOverlay.hidden = false;
@@ -17254,6 +17920,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       window.addEventListener("keydown", (e) => {
         // --- Escape: close dialogs / bars / menus ---
         if (e.key === "Escape") {
+          if (!printSettingsPopover.classList.contains("hidden")) { closePrintSettings(true); return; }
           if (!paneZoomMenu.hidden) { closePaneZoomMenu(true); return; }
           if (!documentCloseOverlay.hidden) { closeDocumentCloseDialog("cancel"); return; }
           if (!confirmOverlay.hidden) { closeConfirmDialog(false); return; }
@@ -17269,6 +17936,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           closeAppMenu();
           hideFileContextMenu();
           hideDocumentTabContextMenu();
+          return;
+        }
+        // --- Ctrl/Cmd+P: print the rendered Markdown, not the editor UI ---
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
+          e.preventDefault();
+          openSharingPrint(true);
           return;
         }
         // --- Ctrl/Cmd+K or Ctrl/Cmd+Shift+P: command palette ---
@@ -17392,6 +18065,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       externalLinksToggle.addEventListener("change", () => {
         applyExternalLinksEnabled(externalLinksToggle.checked);
+      });
+
+      function applyMathTypesettingEnabled(enabled) {
+        mathTypesettingEnabled = !!enabled;
+        mathTypesettingToggle.checked = mathTypesettingEnabled;
+        safeLocalStorageSet(STORAGE_MATH_TYPESETTING_ENABLED_KEY, mathTypesettingEnabled ? "true" : "false");
+        renderContent(source.value);
+      }
+
+      mathTypesettingToggle.addEventListener("change", () => {
+        applyMathTypesettingEnabled(mathTypesettingToggle.checked);
       });
 
       function applyFileTreeShowAll(enabled) {

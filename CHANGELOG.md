@@ -2,9 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- Close a document tab with a middle click.
+- Print / PDF from the preview header or with `Ctrl/Cmd+P`: the rendered Markdown is printed as a clean page with code syntax colors, without the editor around it. The gear next to Print switches to grayscale, enables a dark page and sets the printed text size (70–150%). When the document has a first-level heading, the suggested PDF file name is made from it.
+- Math in the preview: TeX written as `$...$` (inline) or `$$...$$` (display) is typeset by a bundled copy of MathJax 3.2.2, without any network access. Markdown escapes and emphasis do not change the TeX, prices such as `$5 and $10` and an escaped `\$` stay text, and math inside code stays literal. TeX in a document cannot load files, create links, or put styles, classes or ids on the page (MathJax's ui/safe extension, `\require` removed, MathJax menu off). Copying a selection keeps the TeX source, and printing keeps the typeset formulas. Turn off the Math typesetting setting to show the TeX source as text.
+
 ### Changed
 
 - npm launcher: the minimum supported Node.js version is now 22 (`engines.node` raised from `>=18` to `>=22`). CI runs the launcher tests on Node.js 22 and 24.
+- Document tabs line up with the bottom border of the document bar, the tab strip no longer shows a vertical scrollbar, and the new-tab button is square. The app menu selects and toggles no longer sit in pill-shaped frames, and Save history uses the same icon and text layout as the other menu actions.
 
 ### Fixed
 
@@ -12,6 +19,7 @@
 - The replace button tooltip now reads `Ctrl/Cmd+H` in all thirteen UI languages, matching the command palette. Previously the toolbar tooltip showed `Ctrl/Cmd+R` while the palette showed `Ctrl+H` for the same action. Both keys still work, as documented in the README copies; only the displayed label is unified.
 - Light theme: code block syntax highlighting no longer uses the dark-oriented GitHub Dark token colors. Only `hljs-github-dark.min.css` is bundled, so token colors (for example `const` in pinkish red) clashed with the light background. The highlight.js GitHub light palette is now applied as CSS overrides when the light theme is active, without adding another vendored file.
 - The character count in the status bar now counts Unicode code points instead of UTF-16 code units, so characters outside the Basic Multilingual Plane (emoji such as `😀`, some rare kanji) count as one character instead of two.
+- The find/replace bar stays above the editor text, so its buttons can be clicked again. While a search is active the editor caret stays visible, and typing no longer selects the next match, which made the following keystroke replace it.
 
 ## 0.5.0 - 2026-11-25
 

@@ -2,6 +2,8 @@
 .vscode/
 CLAUDE.local.md
 GEMINI.md
+# Per-machine AI tool settings
+opencode.json
 
 # Local/private docs and scripts
 docs/local/

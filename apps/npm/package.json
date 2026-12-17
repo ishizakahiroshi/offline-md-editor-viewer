@@ -21,7 +21,7 @@
     "single-file"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "bin": {
     "offline-md-editor-viewer": "bin/offline-md-editor-viewer.js"

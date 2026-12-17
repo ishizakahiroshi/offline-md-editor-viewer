@@ -61,7 +61,6 @@ jobs:
           node scripts/ci/test-browser-regex-worker.mjs
           node scripts/ci/test-tauri-filesystem-contracts.mjs
           node scripts/ci/test-tauri-ipc-lifecycle-contracts.mjs
-          node scripts/ci/test-npm-launcher.mjs
           node scripts/ci/test-encoding-fixtures.mjs
           node scripts/ci/test-workspace-references.mjs
           node scripts/ci/test-reading-features.mjs
@@ -77,6 +76,31 @@ jobs:
       # Inlining rewrites the script blocks, so the generated file is checked too.
       - name: Check inline JavaScript syntax (generated single HTML)
         run: node scripts/ci/check-html-inline-js.mjs dist/browser/offline-md-editor-viewer.html
+
+  # The npm launcher is the only artifact that runs on the user's Node.js, so it is
+  # tested on both the declared minimum (apps/npm/package.json engines: >=22) and the
+  # Node version the rest of this workflow uses. Keep the matrix floor in step with
+  # engines.node when the minimum changes.
+  npm-launcher:
+    name: npm launcher (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Run npm launcher tests
+        run: node scripts/ci/test-npm-launcher.mjs
 
   consistency:
     name: Version and MSIX manifest consistency

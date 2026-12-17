@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- npm launcher: the minimum supported Node.js version is now 22 (`engines.node` raised from `>=18` to `>=22`). CI runs the launcher tests on Node.js 22 and 24.
+
 ### Fixed
 
 - Browser/desktop shared UI: the editor layout no longer collapses to a few lines of height with the rest of the window left empty when no file (or only a short document) is open. `.app` uses `grid-template-rows: auto auto minmax(0, 1fr)`, but when `#currentDocumentBar` is `display:none` the grid auto-placement moved `.layout` into the auto-sized second row and left the flexible third row empty, so the panels sized to their content instead of filling the viewport. `.layout` is now pinned to the third row explicitly.

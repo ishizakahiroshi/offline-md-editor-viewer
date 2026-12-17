@@ -38,9 +38,9 @@ Everything else comes from [GitHub Releases](https://github.com/ishizakahiroshi/
 | Archive or redistribute the browser edition | `offline-md-editor-viewer-browser-vX.X.X.zip` |
 | Archive or redistribute the Windows edition | `offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip` |
 
-## Try with npm (Node.js 18+)
+## Try with npm (Node.js 22+)
 
-If you have Node.js 18 or later, one command opens the browser edition (the single HTML file) in your default browser:
+If you have Node.js 22 or later, one command opens the browser edition (the single HTML file) in your default browser:
 
 ```bash
 # Try it once

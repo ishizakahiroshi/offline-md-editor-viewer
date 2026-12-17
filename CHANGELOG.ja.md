@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- npm ランチャー: 対応する Node.js の下限を 22 に引き上げた(`engines.node` を `>=18` から `>=22` へ)。CI でランチャー検査を Node.js 22 と 24 の両方で実行する。
+
 ### Fixed
 
 - ブラウザ版/デスクトップ版共通の UI: ファイルを開いていない状態(または短い文書だけの状態)で、編集エリアが数行分の高さに潰れてウィンドウ残りが空白になる問題を修正した。`.app` は `grid-template-rows: auto auto minmax(0, 1fr)` を使うが、`#currentDocumentBar` が `display:none` のとき grid の自動配置で `.layout` が auto サイズの 2 行目に入り、可変の 3 行目が空のまま残っていたため、パネルがビューポートを埋めずコンテンツの高さになっていた。`.layout` を明示的に 3 行目へ固定した。

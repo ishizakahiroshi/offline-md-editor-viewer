@@ -55,6 +55,16 @@ and release single HTML expose the same texts from the About dialog.
 
 The license headers in the bundled library files are retained.
 
+## MathJax
+
+- Project: https://github.com/mathjax/MathJax
+- Version: 3.2.2
+- License: Apache License 2.0
+- Usage: Typesets TeX math in Markdown previews using the SVG output component; the ui/safe extension filters links, styles, classes and ids requested by TeX input
+- Source bundle: `apps/browser/lib/mathjax-tex-svg-full.min.js`, `apps/browser/lib/mathjax-ui-safe.min.js` (unchanged copies of `es5/tex-svg-full.js` and `es5/ui/safe.js` from the `mathjax` npm package)
+- Browser release: inlined into `offline-md-editor-viewer.html` (browser release ZIP)
+- License text: `LICENSES/MathJax-LICENSE.txt`
+
 ## Feather Icons
 
 - Project: https://github.com/feathericons/feather

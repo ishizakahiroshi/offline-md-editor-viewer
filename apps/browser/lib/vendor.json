@@ -37,6 +37,16 @@
         { "path": "apps/browser/lib/highlight.min.js", "source": "highlight.min.js", "headerLabel": "Highlight.js" },
         { "path": "apps/browser/lib/hljs-github-dark.min.css", "source": "styles/github-dark.min.css", "headerLabel": null }
       ]
+    },
+    {
+      "name": "MathJax",
+      "version": "3.2.2",
+      "npm": "mathjax",
+      "repository": "https://github.com/mathjax/MathJax",
+      "files": [
+        { "path": "apps/browser/lib/mathjax-tex-svg-full.min.js", "source": "es5/tex-svg-full.js", "headerLabel": null },
+        { "path": "apps/browser/lib/mathjax-ui-safe.min.js", "source": "es5/ui/safe.js", "headerLabel": null }
+      ]
     }
   ]
 }

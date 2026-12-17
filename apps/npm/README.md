@@ -27,7 +27,7 @@ offline-md-editor-viewer --help
 offline-md-editor-viewer --version
 ```
 
-Requires Node.js 18+.
+Requires Node.js 22+.
 
 ## What opens
 
@@ -43,7 +43,7 @@ The **browser version** of Offline MD Editor & Viewer: a single HTML file that r
 - お試し: `npx offline-md-editor-viewer`
 - 常用: `npm i -g offline-md-editor-viewer`
 - `--path` で同梱 HTML のパス表示のみ（ブラウザは開きません）
-- Node.js 18 以上が必要です
+- Node.js 22 以上が必要です
 - アプリ本体・Windows デスクトップ版: https://github.com/ishizakahiroshi/offline-md-editor-viewer/releases
 
 ## License

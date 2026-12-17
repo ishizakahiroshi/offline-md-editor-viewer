@@ -8,6 +8,10 @@
 - Desktop edition: the app window stays on the app page. Navigation to any other page is refused; external links still open in your browser through the External links setting.
 - Desktop edition: copying, pasting or dropping files in the folder tree, and moving them across drives, keeps Windows' "downloaded from the internet" mark (Mark-of-the-Web), as Explorer does. On drives that cannot store the mark, such as FAT / exFAT USB drives, files are copied without it as before.
 
+### Changed
+
+- npm launcher: the minimum supported Node.js version is now 22 (`engines.node` raised from `>=18` to `>=22`). CI runs the launcher tests on Node.js 22 and 24.
+
 ### Fixed
 
 - Desktop edition: a junction folder chosen in the Open folder dialog now opens. When a chosen folder cannot be opened, an error is shown instead of an empty folder.
@@ -17,6 +21,10 @@
 - Desktop edition: the bundled page now allows the app's local IPC endpoint in its own Content Security Policy, so opening and saving large files no longer goes through the slower fallback channel.
 - Browser edition: moving, copying, pasting, renaming and dropping files in the folder tree no longer loads each whole file into memory first. A rename whose write fails removes the empty file it created and keeps the original.
 - Copying part of a paragraph as Markdown now escapes `<` and `&`, so text such as `<br>` or `&copy;` stays literal where you paste it.
+- Browser/desktop shared UI: the editor layout no longer collapses to a few lines of height with the rest of the window left empty when no file (or only a short document) is open. `.app` uses `grid-template-rows: auto auto minmax(0, 1fr)`, but when `#currentDocumentBar` is `display:none` the grid auto-placement moved `.layout` into the auto-sized second row and left the flexible third row empty, so the panels sized to their content instead of filling the viewport. `.layout` is now pinned to the third row explicitly.
+- The replace button tooltip now reads `Ctrl/Cmd+H` in all thirteen UI languages, matching the command palette. Previously the toolbar tooltip showed `Ctrl/Cmd+R` while the palette showed `Ctrl+H` for the same action. Both keys still work, as documented in the README copies; only the displayed label is unified.
+- Light theme: code block syntax highlighting no longer uses the dark-oriented GitHub Dark token colors. Only `hljs-github-dark.min.css` is bundled, so token colors (for example `const` in pinkish red) clashed with the light background. The highlight.js GitHub light palette is now applied as CSS overrides when the light theme is active, without adding another vendored file.
+- The character count in the status bar now counts Unicode code points instead of UTF-16 code units, so characters outside the Basic Multilingual Plane (emoji such as `😀`, some rare kanji) count as one character instead of two.
 
 ## 0.5.0 - 2026-11-25
 

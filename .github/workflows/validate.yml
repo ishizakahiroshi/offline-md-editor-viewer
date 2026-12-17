@@ -45,6 +45,13 @@ jobs:
       - name: Check workflow and documentation contracts
         run: node scripts/ci/check-workflows.mjs
 
+      # dependabot does not see apps/browser/lib/. Its versions are written by hand in
+      # the file headers, THIRD_PARTY_NOTICES.md and the About dialog, so they must all
+      # match apps/browser/lib/vendor.json. Newer upstream releases are reported by
+      # vendored-libs-update-check.yml.
+      - name: Check vendored browser library versions
+        run: node scripts/ci/check-vendored-libs.mjs
+
       # The app is one HTML file with its runtime in inline <script> blocks, so a
       # syntax error produces a page that loads and does nothing. Compile it.
       - name: Check inline JavaScript syntax (source HTML)

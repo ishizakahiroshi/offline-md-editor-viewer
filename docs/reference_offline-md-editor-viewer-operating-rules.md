@@ -1,6 +1,6 @@
 # offline-md-editor-viewer の製品・配布ルール
 
-> 最終更新: 2026-08-19(水) 20:37:18
+> 最終更新: 2026-12-18(金) 07:34:42
 
 `CLAUDE.md` から降格した、ブラウザ版・Tauri 版・配布物で共有する規約の正本。実装の詳細はコードと CI の検査へ委ね、ここでは判断の境界だけを固定する。
 
@@ -9,6 +9,7 @@
 - ブラウザ版は `apps/browser/` の単一 HTML をビルドツールなしで開く。デスクトップ版は同じ HTML を `apps/desktop/` の Tauri WebView で読む。
 - オフライン動作が主思想。例外として単一 HTML を Web サーバーへ置けるが、CSP の `connect-src 'none'` で外部通信ゼロを維持する。具体的な作者環境の手順は git 管理外の manual を参照する。
 - CDN は使わず、marked / DOMPurify / encoding-japanese / highlight.js は `apps/browser/lib/` に同梱する。
+- 同梱ライブラリの版・npm パッケージ・取り出し元のファイルは `apps/browser/lib/vendor.json` を正本とする。版を上げるときはファイル本体・`vendor.json`・`THIRD_PARTY_NOTICES.md`・HTML の About 表示を一緒に直し、`node scripts/ci/check-vendored-libs.mjs` を実行する（PR の Validate でも走る）。新しい版が出たかは、月 1 回の `vendored-libs-update-check.yml` が npm に照会して失敗で知らせる。
 
 ## Browser / Tauri runtime safety
 

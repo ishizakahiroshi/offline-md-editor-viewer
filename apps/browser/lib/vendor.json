@@ -1,0 +1,42 @@
+{
+  "$comment": "Source of truth for the libraries vendored in this folder. path: file in this repository; source: the same file inside the npm package; headerLabel: the name that precedes the version in the file's license header (null when the header carries no version). When upgrading, update the file, this manifest, THIRD_PARTY_NOTICES.md and the About dialog in offline-md-editor-viewer.html together, then run node scripts/ci/check-vendored-libs.mjs.",
+  "libraries": [
+    {
+      "name": "marked",
+      "version": "18.0.6",
+      "npm": "marked",
+      "repository": "https://github.com/markedjs/marked",
+      "files": [
+        { "path": "apps/browser/lib/marked.min.js", "source": "lib/marked.umd.js", "headerLabel": "marked" }
+      ]
+    },
+    {
+      "name": "DOMPurify",
+      "version": "3.4.14",
+      "npm": "dompurify",
+      "repository": "https://github.com/cure53/DOMPurify",
+      "files": [
+        { "path": "apps/browser/lib/purify.min.js", "source": "dist/purify.min.js", "headerLabel": "DOMPurify" }
+      ]
+    },
+    {
+      "name": "encoding-japanese",
+      "version": "2.2.0",
+      "npm": "encoding-japanese",
+      "repository": "https://github.com/polygonplanet/encoding.js",
+      "files": [
+        { "path": "apps/browser/lib/encoding.min.js", "source": "encoding.min.js", "headerLabel": "encoding-japanese" }
+      ]
+    },
+    {
+      "name": "highlight.js",
+      "version": "11.12.0",
+      "npm": "@highlightjs/cdn-assets",
+      "repository": "https://github.com/highlightjs/highlight.js",
+      "files": [
+        { "path": "apps/browser/lib/highlight.min.js", "source": "highlight.min.js", "headerLabel": "Highlight.js" },
+        { "path": "apps/browser/lib/hljs-github-dark.min.css", "source": "styles/github-dark.min.css", "headerLabel": null }
+      ]
+    }
+  ]
+}

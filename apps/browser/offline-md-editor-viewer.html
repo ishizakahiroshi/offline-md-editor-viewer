@@ -10145,10 +10145,32 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         previewTypesetGeneration += 1;
       }
 
-      function typesetMathElement(mathJax, element) {
+      // MathJax keeps macros, colors, tags and labels from every formula it converts
+      // until it starts again. Without a restart an edited definition is ignored, a
+      // labelled formula fails as "multiply defined" on the next keystroke, and one
+      // document's macros reach the others.
+      const MATH_DEFINITION_PATTERN = /\\(?:(?:re)?new(?:command|environment|tagform)|Newextarrow|(?:def|let)(?![A-Za-z])|Declare[A-Z][A-Za-z]*|definecolor|label|tag|usetagform|mathtoolsset|setOptions)/;
+      let mathDefinitionsKept = false;
+
+      function resetMathDefinitions(mathJax) {
+        if (!mathDefinitionsKept) return;
+        mathJax.startup.getComponents();
+        mathJax.startup.makeMethods();
+        mathDefinitionsKept = false;
+      }
+
+      // `definitions` is the TeX of the defining formulas above this one. It is part of
+      // the cache key, and the updated value for the next formula is returned.
+      function typesetMathElement(mathJax, element, definitions) {
         const display = element.getAttribute("data-math") === "display";
         const tex = element.getAttribute("data-tex");
-        const key = (display ? "D:" : "I:") + tex;
+        const formula = (display ? "D:" : "I:") + tex;
+        if (MATH_DEFINITION_PATTERN.test(tex)) {
+          mathDefinitionsKept = true;
+          element.replaceChildren(mathJax.tex2svg(tex, { display }));
+          return definitions + formula + "\n";
+        }
+        const key = definitions + formula;
         let node = mathTypesetCache.get(key);
         if (!node) {
           node = mathJax.tex2svg(tex, { display });
@@ -10156,6 +10178,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           mathTypesetCache.set(key, node);
         }
         element.replaceChildren(node.cloneNode(true));
+        return definitions;
       }
 
       function schedulePreviewMathTypesetting() {
@@ -10170,8 +10193,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             throw new Error("MathJax is not ready");
           }
           await mathJax.startup.promise;
+          if (generation !== previewTypesetGeneration) return;
+          resetMathDefinitions(mathJax);
           const sheet = mathJax.svgStylesheet();
-          if (sheet && !sheet.isConnected) document.head.appendChild(sheet);
+          if (sheet && !document.getElementById(sheet.id)) document.head.appendChild(sheet);
+          let definitions = "";
           let firstError = null;
           let converted = 0;
           let sliceStart = performance.now();
@@ -10179,7 +10205,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             if (generation !== previewTypesetGeneration) return;
             if (!element.isConnected) continue;
             try {
-              typesetMathElement(mathJax, element);
+              definitions = typesetMathElement(mathJax, element, definitions);
               converted += 1;
             } catch (error) {
               firstError = firstError || error;

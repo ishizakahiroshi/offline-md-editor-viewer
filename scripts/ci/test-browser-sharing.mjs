@@ -64,6 +64,69 @@ console.log("OK sharing link positions and rendered heading names");
   console.log("OK sharing Markdown copy keeps literal < and &");
 }
 
+// Ctrl/Cmd+P right after opening a document must print the formulas, not their TeX, and
+// the browser's own print command must leave the paper in the print dialog.
+{
+  let finishTypesetting;
+  let typeset = false;
+  const printed = [];
+  const makeButton = () => ({ disabled: true });
+  const dialog = {
+    open: true,
+    children: [],
+    insertBefore(node) { node.parentNode = dialog; dialog.children.push(node); },
+    close() { dialog.open = false; }
+  };
+  const body = { classList: { remove() {} } };
+  const paper = {
+    parentNode: dialog,
+    hidden: false,
+    querySelectorAll: () => [],
+    replaceChildren() {},
+    remove() { paper.parentNode = null; }
+  };
+  const printContext = vm.createContext({
+    sharingTask: 0,
+    sharingDialog: dialog,
+    sharingPaper: paper,
+    sharingMessage: {},
+    sharingPrintButton: makeButton(),
+    sharingPrintCloseDialog: false,
+    sharingPrintGeneratedPaper: false,
+    sharingPrintPaperWasHidden: true,
+    sharingPrintOriginalTitle: null,
+    sharingOpenDialog: () => ({}),
+    sharingFresh: () => true,
+    sharingPopulatePaper() { printed.push(typeset ? "formula" : "TeX"); },
+    sharingPrintCurrent() { printed.push("print"); },
+    pendingLocalPreviewImages: Promise.resolve(),
+    previewTypesetQueue: new Promise((resolve) => { finishTypesetting = () => { typeset = true; resolve(); }; }),
+    document: { body, title: "" },
+    t: () => ""
+  });
+  const load = (first, next) => {
+    let start = html.indexOf("      function " + first + "(");
+    if (start < 0) start = html.indexOf("      async function " + first + "(");
+    const end = html.indexOf("      " + next, start);
+    assert.ok(start >= 0 && end > start, "production function exists: " + first);
+    vm.runInContext(html.slice(start, end), printContext);
+  };
+  load("openSharingPrint", "function sharingPreparePrint(");
+  load("sharingFinishPrint", "function sharingPrintCurrent(");
+
+  const opening = vm.runInContext("openSharingPrint(true)", printContext);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  finishTypesetting();
+  await opening;
+  assert.deepEqual(printed, ["formula", "print"], "printing waits for the formulas");
+
+  dialog.open = false;
+  paper.parentNode = body;
+  vm.runInContext("sharingFinishPrint()", printContext);
+  assert.equal(paper.parentNode, dialog, "the paper returns to the print dialog after the browser's own print");
+  console.log("OK printing waits for math and keeps the print dialog's paper");
+}
+
 // Real Range boundaries, including sub-character selection in formatted text,
 // require a browser DOM. Run with --chromium /path/to/chrome when available.
 if (process.argv[2] === "--chromium") {
@@ -176,8 +239,12 @@ if (process.argv[2] === "--chromium") {
         sharingPaper.style.getPropertyValue("--sharing-print-scale") === "1.25",
       "file name heading, H1 PDF title, grayscale, dark background, and custom scale are applied to print");
       window.dispatchEvent(new Event("afterprint"));
-      check(!document.body.classList.contains("sharing-print") && !document.body.contains(sharingPaper) &&
+      check(!document.body.classList.contains("sharing-print") && sharingPaper.parentNode === sharingDialog &&
         sharingPaper.childElementCount === 0 && document.title === originalDocumentTitle, "native print restores document state");
+      await openSharingPrint();
+      check(sharingDialog.contains(sharingPaper) && sharingPaper.textContent.includes("Heading"),
+        "the print dialog still shows the paper after a native print");
+      sharingDialog.close();
       printSettingsButton.click();
       colorToggle.checked = true;
       colorToggle.dispatchEvent(new Event("change", {bubbles:true}));

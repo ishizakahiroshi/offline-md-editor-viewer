@@ -9204,6 +9204,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           // The image handler owns object URLs. Wait for its current render before
           // cloning; shared URLs stay valid while this source document is active.
           if (typeof pendingLocalPreviewImages !== "undefined") await pendingLocalPreviewImages;
+          // Formulas are typeset after the text; without this the paper shows their TeX.
+          await previewTypesetQueue;
           if (!current()) return;
           sharingPopulatePaper();
           const images = Array.from(sharingPaper.querySelectorAll("img"));
@@ -9249,10 +9251,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         document.body.classList.remove("sharing-print");
         document.body.classList.remove("sharing-print-grayscale");
         document.body.classList.remove("sharing-print-dark");
-        if (sharingPaper.parentNode === document.body) {
-          if (sharingDialog.open) sharingDialog.insertBefore(sharingPaper, sharingPrintButton);
-          else sharingPaper.remove();
-        }
+        if (sharingPaper.parentNode === document.body) sharingDialog.insertBefore(sharingPaper, sharingPrintButton);
         if (generatedPaper) {
           sharingPaper.hidden = sharingPrintPaperWasHidden;
           sharingPaper.replaceChildren();

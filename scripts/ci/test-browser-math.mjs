@@ -109,6 +109,8 @@ console.log("OK math tokenizer and MathJax configuration");
           conversions += 1;
           const macro = /^\\newcommand\{\\(\w+)\}\{(.+)\}$/.exec(tex);
           if (macro) { macros.set(macro[1], macro[2]); return node(""); }
+          const alias = /^\\let\\(\w+)(\\\w+)$/.exec(tex);
+          if (alias) { macros.set(alias[1], alias[2]); return node(""); }
           tex = tex.replace(/\\([a-z]+)/g, (all, name) => macros.get(name) ?? all);
           const label = /\\label\{(\w+)\}/.exec(tex);
           if (label && labels.has(label[1])) return node("multiply defined");
@@ -180,6 +182,11 @@ console.log("OK math tokenizer and MathJax configuration");
   assert.equal((await typeset(labelMacro, "x" + BS + "eqn", BS + "ref{m}")).at(-1), "M");
   assert.deepEqual((await typeset(labelMacro, "xx" + BS + "eqn", BS + "ref{m} r")).slice(1), ["xx" + BS + "tag{M}", "M r"]);
   assert.equal((await typeset(labelMacro, "xx" + BS + "eqn", BS + "ref{m} s")).at(-1), "M s");
+  // The same for another name of \label.
+  const alias = BS + "let" + BS + "lb" + BS + "label";
+  assert.equal((await typeset(alias, "x" + BS + "tag{1}" + BS + "lb{n}", BS + "ref{n}")).at(-1), "1");
+  assert.equal((await typeset(alias, "x" + BS + "tag{2}" + BS + "lb{n}", BS + "ref{n}")).at(-1), "2");
+  assert.equal((await typeset(alias, "x" + BS + "tag{2}" + BS + "lb{n}", BS + "ref{n}q")).at(-1), "2q");
   console.log("OK math definitions follow the document");
 }
 

@@ -10170,13 +10170,18 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         mathDefinitionsKept = false;
       }
 
-      // True for \newcommand{\set}[1]{\def\x{#1}}: using \set defines something as well.
+      // True for \newcommand{\set}[1]{\def\x{#1}} and \let\set\def: using \set defines
+      // something as well.
       function mathMacroDefinesMore(tex) {
+        const defines = (part) => MATH_DEFINITION_PATTERN.test(part) || MATH_LABEL_PATTERN.test(part);
         let depth = 0;
+        for (const [, target] of tex.matchAll(/\\let\s*\\(?:[A-Za-z]+|[^])\s*=?\s*(\\[A-Za-z]+)/g)) {
+          if (defines(target)) return true;
+        }
         for (const [part] of tex.matchAll(/\\(?:[A-Za-z]+|[^])|[{}]/g)) {
           if (part === "{") depth += 1;
           else if (part === "}") depth -= 1;
-          else if (depth > 0 && (MATH_DEFINITION_PATTERN.test(part) || MATH_LABEL_PATTERN.test(part))) return true;
+          else if (depth > 0 && defines(part)) return true;
         }
         return false;
       }

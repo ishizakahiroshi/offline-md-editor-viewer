@@ -14479,7 +14479,6 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
         const targetEntry = resolvePasteTargetEntry();
         const targetTauriPath = targetEntry && targetEntry.tauriPath ? targetEntry.tauriPath : (isTauri ? dirState.handle : null);
-        const targetDisplayPath = targetEntry ? targetEntry.path : "";
 
         if (isTauri) {
           const sourceTauriPath = dirState.clipboardEntry.tauriPath;
@@ -14558,14 +14557,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (sourceParentHandle && targetParentHandle === sourceParentHandle) {
           // Same parent directory is allowed — a new numbered copy will be made automatically
         }
-        // Prevent pasting a dir into itself or descendant
-        if (dirState.clipboardEntry.kind === "dir") {
-          if (targetDisplayPath === dirState.clipboardEntry.path || isPathInsideDirectory(targetDisplayPath, dirState.clipboardEntry.path)) {
+        try {
+          // Prevent pasting a dir into itself or descendant. Ask the handles: the copied
+          // entry's tree path belongs to the folder that was open when it was copied.
+          if (dirState.clipboardEntry.kind === "dir"
+              && await dirState.clipboardEntry.directoryHandle.resolve(targetParentHandle)) {
             setStatus(t("status", "pasteSelf"), true);
             return;
           }
-        }
-        try {
           let copiedHandle;
           if (dirState.clipboardEntry.kind === "dir") {
             copiedHandle = await copyDirectoryHandleToDirectory(dirState.clipboardEntry.directoryHandle, targetParentHandle, dirState.clipboardEntry.name);

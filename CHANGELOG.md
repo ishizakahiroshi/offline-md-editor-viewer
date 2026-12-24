@@ -34,7 +34,7 @@
 - Light theme: code block syntax highlighting no longer uses the dark-oriented GitHub Dark token colors. Only `hljs-github-dark.min.css` is bundled, so token colors (for example `const` in pinkish red) clashed with the light background. The highlight.js GitHub light palette is now applied as CSS overrides when the light theme is active, without adding another vendored file.
 - The character count in the status bar now counts Unicode code points instead of UTF-16 code units, so characters outside the Basic Multilingual Plane (emoji such as `😀`, some rare kanji) count as one character instead of two.
 - The find/replace bar stays above the editor text, so its buttons can be clicked again. While a search is active the editor caret stays visible, and typing no longer selects the next match, which made the following keystroke replace it.
-
+- Browser edition: pasting a copied folder into itself after opening that folder is refused; before, it kept copying its own output. A folder in another opened tree that has the same path as the copied one is accepted again.
 ## 0.5.0 - 2026-11-25
 
 ### Added

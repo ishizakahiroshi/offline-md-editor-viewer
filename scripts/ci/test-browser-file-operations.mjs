@@ -899,4 +899,88 @@ assert.match(
   "repeated close requests do not start a second confirmation loop"
 );
 
+// A folder copied in the tree can be pasted after another folder was opened, so its tree
+// path says nothing about where it is on disk. Pasting it inside itself must be refused
+// (the copy would keep finding its own output), and a folder of another tree that happens
+// to have the same path must stay a valid target.
+{
+  const makeDirectory = (name, parent = null) => {
+    const directory = {
+      kind: "directory",
+      name,
+      parent,
+      children: new Map(),
+      async *values() { yield* directory.children.values(); },
+      async getDirectoryHandle(childName, { create = false } = {}) {
+        if (!directory.children.has(childName)) {
+          if (!create) throw Object.assign(new Error("not found"), { name: "NotFoundError" });
+          let depth = 0;
+          for (let up = directory; up; up = up.parent) depth += 1;
+          assert.ok(depth < 20, "a folder pasted into itself is copied without end");
+          directory.children.set(childName, makeDirectory(childName, directory));
+        }
+        return directory.children.get(childName);
+      },
+      async getFileHandle() { throw Object.assign(new Error("not found"), { name: "NotFoundError" }); },
+      async requestPermission() { return "granted"; },
+      async removeEntry(childName) { directory.children.delete(childName); },
+      // Same contract as FileSystemDirectoryHandle.resolve().
+      async resolve(descendant) {
+        const names = [];
+        for (let node = descendant; node; node = node.parent) {
+          if (node === directory) return names;
+          names.unshift(node.name);
+        }
+        return null;
+      },
+    };
+    return directory;
+  };
+  const pasteStatuses = [];
+  const pasteContext = {
+    console,
+    isTauri: false,
+    dirState: {},
+    resolvePasteTargetEntry: () => pasteContext.targetEntry,
+    t: (_group, key) => key,
+    setStatus: (message) => pasteStatuses.push(message),
+    appendDirectoryNode() {},
+    sortDirectoryFiles() {},
+    renderFileList() {},
+  };
+  for (const name of [
+    "webDirectoryEntryExists",
+    "resolveUniqueWebName",
+    "copyDirectoryContents",
+    "copyDirectoryHandleToDirectory",
+    "isPathInsideDirectory",
+    "pasteClipboardEntry",
+  ]) {
+    vm.runInNewContext(`${extractFunction(name)}\nthis[${JSON.stringify(name)}] = ${name};`, pasteContext);
+  }
+
+  const first = makeDirectory("first");
+  const notes = await first.getDirectoryHandle("notes", { create: true });
+  const drafts = await notes.getDirectoryHandle("drafts", { create: true });
+  const clipboardEntry = { kind: "dir", name: "notes", path: "notes", directoryHandle: notes, parentDirectoryHandle: first };
+
+  // "notes" was opened as the folder after it was copied.
+  pasteContext.dirState = { handle: notes, clipboardEntry };
+  pasteContext.targetEntry = null;
+  await pasteContext.pasteClipboardEntry();
+  assert.equal(pasteStatuses.at(-1), "pasteSelf", "pasting a folder into itself is refused");
+  pasteContext.targetEntry = { path: "drafts", directoryHandle: drafts };
+  await pasteContext.pasteClipboardEntry();
+  assert.equal(pasteStatuses.at(-1), "pasteSelf", "pasting a folder into its own subfolder is refused");
+  assert.deepEqual([...notes.children.keys()], ["drafts"]);
+
+  const second = makeDirectory("second");
+  const otherNotes = await second.getDirectoryHandle("notes", { create: true });
+  pasteContext.dirState = { handle: second, clipboardEntry };
+  pasteContext.targetEntry = { path: "notes", directoryHandle: otherNotes };
+  await pasteContext.pasteClipboardEntry();
+  assert.equal(pasteStatuses.at(-1), "pasteEntryDone", "a folder with the same path in another tree is a valid target");
+  assert.ok(otherNotes.children.get("notes").children.has("drafts"));
+}
+
 console.log("OK browser file operation contracts");

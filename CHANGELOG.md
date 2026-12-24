@@ -7,6 +7,7 @@
 - Preview: Markdown image maps (`<map>` / `<area>`) are no longer rendered, and `area` links go through the same link handling as other links. Clicking an image area could leave the app page without checking the External links setting.
 - Desktop edition: the app window stays on the app page. Navigation to any other page is refused; external links still open in your browser through the External links setting.
 - Desktop edition: copying, pasting or dropping files in the folder tree, and moving them across drives, keeps Windows' "downloaded from the internet" mark (Mark-of-the-Web), as Explorer does. On drives that cannot store the mark, such as FAT / exFAT USB drives, files are copied without it as before.
+- Desktop edition: updated the bundled `cookie`, `serde_json`, `url` and `tokio` crates to versions with published security fixes. No path from a document to the reported problems was found in this app.
 
 ### Added
 

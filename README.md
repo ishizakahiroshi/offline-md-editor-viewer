@@ -246,6 +246,9 @@ The app remembers some preferences in your browser's local storage so you don't 
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
 - Recent files list and outline panel visibility
+- Print settings (color, dark page, text size) and the preview reading layout
+- Heading bookmarks (stored in IndexedDB)
+- Earlier versions of the documents whose save history you turned on. This is the document text itself, stored in IndexedDB and removed after 7 days, when the app next starts; to delete it sooner, use "Delete this file’s history" in the save history window. Reset settings does not remove it.
 - Last opened folder handle (stored in IndexedDB; permission may still be re-prompted on next use)
 
 These values stay on the device and browser profile where you set them. They are not synced across devices or browsers. They are cleared if you clear site data, use a private/incognito window, or switch browsers.

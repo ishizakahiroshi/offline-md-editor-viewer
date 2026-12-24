@@ -10141,7 +10141,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       // Converted formulas are reused while typing, so a keystroke only converts
-      // the formulas it changed. Both maps are cleared when they grow past the limit.
+      // the formulas it changed. Past the limit, only the formulas of the
+      // current document are kept.
       const mathTypesetCache = new Map();
       // The latest result of a formula under any definitions. It is shown until the
       // formula is converted again, so editing a definition does not flash TeX source.
@@ -10217,6 +10218,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return { formulas, definers };
       }
 
+      function trimMathNodes(nodes, keysInUse) {
+        if (nodes.size < MATH_TYPESET_CACHE_LIMIT) return;
+        const keep = new Set(keysInUse);
+        for (const key of nodes.keys()) if (!keep.has(key)) nodes.delete(key);
+      }
+
       function schedulePreviewMathTypesetting() {
         cancelPreviewMathTypesetting();
         const generation = previewTypesetGeneration;
@@ -10241,6 +10248,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             sliceStart = performance.now();
           };
           const { formulas, definers } = planMathTypesetting(elements.filter((element) => element.isConnected));
+          trimMathNodes(mathTypesetCache, formulas.map((formula) => formula.key));
+          trimMathNodes(mathLatestNodes, formulas.map((formula) => formula.plainKey));
           const missing = [];
           for (const formula of formulas) {
             const cached = mathTypesetCache.get(formula.key);
@@ -10274,8 +10283,6 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                   nextDefiner += 1;
                 }
                 node = convert(formula);
-                if (mathTypesetCache.size >= MATH_TYPESET_CACHE_LIMIT) mathTypesetCache.clear();
-                if (mathLatestNodes.size >= MATH_TYPESET_CACHE_LIMIT) mathLatestNodes.clear();
                 mathTypesetCache.set(formula.key, node);
                 mathLatestNodes.set(formula.plainKey, node);
               }

@@ -143,6 +143,11 @@ console.log("OK math tokenizer and MathJax configuration");
   await typeset("a", "b", "d");
   assert.equal(conversions, 1, "a keystroke converts only the formula it changed");
 
+  const many = Array.from({ length: 1200 }, (_, i) => "m" + i);
+  await typeset(...many);
+  await typeset(...many.with(600, "edited"));
+  assert.equal(conversions, 1, "this also holds for a document with more formulas than the cache limit");
+
   // Numbered formulas are reused like any other formula.
   const tagged = Array.from({ length: 20 }, (_, i) => "x" + i + BS + "tag{" + i + "}");
   const labelled = Array.from({ length: 20 }, (_, i) => "y" + i + BS + "tag{" + i + "}" + BS + "label{e" + i + "}");

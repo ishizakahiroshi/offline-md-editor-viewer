@@ -10141,8 +10141,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       // Converted formulas are reused while typing, so a keystroke only converts
-      // the formulas it changed. Cleared when it grows past the limit.
+      // the formulas it changed. Both maps are cleared when they grow past the limit.
       const mathTypesetCache = new Map();
+      // The latest result of a formula under any definitions. It is shown until the
+      // formula is converted again, so editing a definition does not flash TeX source.
+      const mathLatestNodes = new Map();
       const MATH_TYPESET_CACHE_LIMIT = 500;
       const MATH_TYPESET_SLICE_MS = 24;
 
@@ -10150,11 +10153,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         previewTypesetGeneration += 1;
       }
 
-      // MathJax keeps macros, colors, tags and labels from every formula it converts
-      // until it starts again. Without a restart an edited definition is ignored, a
-      // labelled formula fails as "multiply defined" on the next keystroke, and one
-      // document's macros reach the others.
-      const MATH_DEFINITION_PATTERN = /\\(?:(?:re)?new(?:command|environment|tagform)|Newextarrow|(?:def|let)(?![A-Za-z])|Declare[A-Z][A-Za-z]*|definecolor|label|tag|usetagform|mathtoolsset|setOptions)/;
+      // MathJax keeps macros, colors and labels from every formula it converts until it
+      // starts again. Without a restart an edited definition is ignored, a labelled
+      // formula fails as "multiply defined" on the next keystroke, and one document's
+      // macros reach the others. A \tag alone leaves nothing behind.
+      const MATH_DEFINITION_PATTERN = /\\(?:(?:re)?new(?:command|environment|tagform)|Newextarrow|(?:def|let)(?![A-Za-z])|Declare[A-Z][A-Za-z]*|definecolor|usetagform|mathtoolsset|setOptions)/;
+      const MATH_LABEL_PATTERN = /\\label(?![A-Za-z])/;
+      const MATH_REFERENCE_PATTERN = /\\(?:ref|eqref|refeq)(?![A-Za-z])/;
       let mathDefinitionsKept = false;
 
       function resetMathDefinitions(mathJax) {
@@ -10164,26 +10169,52 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         mathDefinitionsKept = false;
       }
 
-      // `definitions` is the TeX of the defining formulas above this one. It is part of
-      // the cache key, and the updated value for the next formula is returned.
-      function typesetMathElement(mathJax, element, definitions) {
-        const display = element.getAttribute("data-math") === "display";
-        const tex = element.getAttribute("data-tex");
-        const formula = (display ? "D:" : "I:") + tex;
-        if (MATH_DEFINITION_PATTERN.test(tex)) {
-          mathDefinitionsKept = true;
-          element.replaceChildren(mathJax.tex2svg(tex, { display }));
-          return definitions + formula + "\n";
+      // True for \newcommand{\set}[1]{\def\x{#1}}: using \set defines something as well.
+      function mathMacroDefinesMore(tex) {
+        let depth = 0;
+        for (const [part] of tex.matchAll(/\\(?:[A-Za-z]+|[^])|[{}]/g)) {
+          if (part === "{") depth += 1;
+          else if (part === "}") depth -= 1;
+          else if (depth > 0 && (MATH_DEFINITION_PATTERN.test(part) || MATH_LABEL_PATTERN.test(part))) return true;
         }
-        const key = definitions + formula;
-        let node = mathTypesetCache.get(key);
-        if (!node) {
-          node = mathJax.tex2svg(tex, { display });
-          if (mathTypesetCache.size >= MATH_TYPESET_CACHE_LIMIT) mathTypesetCache.clear();
-          mathTypesetCache.set(key, node);
-        }
-        element.replaceChildren(node.cloneNode(true));
-        return definitions;
+        return false;
+      }
+
+      // Lists the formulas with their cache keys, and the ones that leave something behind
+      // in MathJax (`definers`). A key holds what the formula depends on: the macro
+      // definitions above it, and the labelled formulas above only when it refers to a
+      // label or repeats one.
+      function planMathTypesetting(elements) {
+        const definers = [];
+        const labelNames = new Set();
+        let macros = "";
+        let history = "";
+        let everyFormulaDefines = false;
+        const formulas = elements.map((element) => {
+          const display = element.getAttribute("data-math") === "display";
+          const tex = element.getAttribute("data-tex");
+          const plainKey = (display ? "D:" : "I:") + tex;
+          const definesMacros = everyFormulaDefines || MATH_DEFINITION_PATTERN.test(tex);
+          const names = Array.from(tex.matchAll(/\\label\s*\{([^}]*)\}/g), (match) => match[1].trim());
+          const usesLabels = everyFormulaDefines
+            || MATH_REFERENCE_PATTERN.test(tex)
+            || MATH_REFERENCE_PATTERN.test(macros)
+            || names.some((name) => labelNames.has(name));
+          const formula = {
+            element, tex, display, plainKey, definesMacros, usesLabels,
+            key: (usesLabels ? history : macros) + plainKey,
+            definersAbove: definers.length
+          };
+          if (definesMacros || MATH_LABEL_PATTERN.test(tex)) {
+            definers.push(formula);
+            history += plainKey + "\n";
+            if (definesMacros) macros += plainKey + "\n";
+            names.forEach((name) => labelNames.add(name));
+            if (definesMacros && mathMacroDefinesMore(tex)) everyFormulaDefines = true;
+          }
+          return formula;
+        });
+        return { formulas, definers };
       }
 
       function schedulePreviewMathTypesetting() {
@@ -10199,30 +10230,63 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           await mathJax.startup.promise;
           if (generation !== previewTypesetGeneration) return;
-          resetMathDefinitions(mathJax);
           const sheet = mathJax.svgStylesheet();
           if (sheet && !document.getElementById(sheet.id)) document.head.appendChild(sheet);
-          let definitions = "";
           let firstError = null;
-          let converted = 0;
           let sliceStart = performance.now();
-          for (const element of elements) {
+          const pauseWhenSliceIsOver = async () => {
+            if (performance.now() - sliceStart <= MATH_TYPESET_SLICE_MS) return;
+            // Let input and painting run between slices of a long document.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            sliceStart = performance.now();
+          };
+          const { formulas, definers } = planMathTypesetting(elements.filter((element) => element.isConnected));
+          const missing = [];
+          for (const formula of formulas) {
+            const cached = mathTypesetCache.get(formula.key);
+            const node = cached || mathLatestNodes.get(formula.plainKey);
+            if (node) formula.element.replaceChildren(node.cloneNode(true));
+            if (cached) mathLatestNodes.set(formula.plainKey, cached);
+            else missing.push(formula);
+            await pauseWhenSliceIsOver();
             if (generation !== previewTypesetGeneration) return;
-            if (!element.isConnected) continue;
+          }
+          // Start MathJax again and repeat the definitions above each missing formula.
+          if (missing.length) resetMathDefinitions(mathJax);
+          const labelsUsed = missing.some((formula) => formula.usesLabels);
+          let nextDefiner = 0;
+          const convert = ({ tex, display }) => mathJax.tex2svg(tex, { display });
+          for (const formula of missing) {
             try {
-              definitions = typesetMathElement(mathJax, element, definitions);
-              converted += 1;
+              while (nextDefiner < formula.definersAbove) {
+                const definer = definers[nextDefiner];
+                nextDefiner += 1;
+                if (!definer.definesMacros && !labelsUsed) continue;
+                mathDefinitionsKept = true;
+                convert(definer);
+                await pauseWhenSliceIsOver();
+                if (generation !== previewTypesetGeneration) return;
+              }
+              let node = mathTypesetCache.get(formula.key);
+              if (!node) {
+                if (definers[nextDefiner] === formula) {
+                  mathDefinitionsKept = true;
+                  nextDefiner += 1;
+                }
+                node = convert(formula);
+                if (mathTypesetCache.size >= MATH_TYPESET_CACHE_LIMIT) mathTypesetCache.clear();
+                if (mathLatestNodes.size >= MATH_TYPESET_CACHE_LIMIT) mathLatestNodes.clear();
+                mathTypesetCache.set(formula.key, node);
+                mathLatestNodes.set(formula.plainKey, node);
+              }
+              formula.element.replaceChildren(node.cloneNode(true));
             } catch (error) {
               firstError = firstError || error;
             }
-            if (performance.now() - sliceStart > MATH_TYPESET_SLICE_MS) {
-              // Let input and painting run between slices of a long document.
-              await new Promise((resolve) => setTimeout(resolve, 0));
-              sliceStart = performance.now();
-            }
+            await pauseWhenSliceIsOver();
+            if (generation !== previewTypesetGeneration) return;
           }
-          if (generation !== previewTypesetGeneration) return;
-          if (converted) {
+          if (formulas.length) {
             updateScrollSyncAnchors();
             syncScroll(source, preview);
           }

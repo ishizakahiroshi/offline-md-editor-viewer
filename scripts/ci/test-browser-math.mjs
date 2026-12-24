@@ -73,14 +73,14 @@ console.log("OK math tokenizer and MathJax configuration");
 // --- Definitions (macros, labels) ------------------------------------------------------
 
 // MathJax keeps \newcommand macros and \label names until it is started again. This fake
-// keeps them the same way, so the preview has to reset it and must not reuse a formula
-// converted under other definitions.
+// keeps them the same way, so the preview has to reset it, must not reuse a formula
+// converted under other definitions, and must not convert formulas nothing changed for.
 {
   const start = html.indexOf("      // Converted formulas are reused while typing");
   const end = html.indexOf("      function neutralizeRenderedControls(", start);
   assert.ok(start >= 0 && end > start, "typesetting functions exist");
   const macros = new Map();
-  const labels = new Set();
+  const labels = new Map();
   let conversions = 0;
   let elements = [];
   const node = (text) => ({ text, cloneNode: () => node(text) });
@@ -107,12 +107,14 @@ console.log("OK math tokenizer and MathJax configuration");
         svgStylesheet: () => null,
         tex2svg(tex) {
           conversions += 1;
+          const macro = /^\\newcommand\{\\(\w+)\}\{(.+)\}$/.exec(tex);
+          if (macro) { macros.set(macro[1], macro[2]); return node(""); }
+          tex = tex.replace(/\\([a-z]+)/g, (all, name) => macros.get(name) ?? all);
           const label = /\\label\{(\w+)\}/.exec(tex);
           if (label && labels.has(label[1])) return node("multiply defined");
-          if (label) labels.add(label[1]);
-          const macro = /^\\newcommand\{\\(\w+)\}\{(\w+)\}$/.exec(tex);
-          if (macro) { macros.set(macro[1], macro[2]); return node(""); }
-          return node(tex.replace(/\\label\{\w+\}/, "").replace(/\\([a-z]+)/g, (all, name) => macros.get(name) ?? all));
+          const tag = /\\tag\{(\w+)\}/.exec(tex);
+          if (label) labels.set(label[1], tag ? tag[1] : "");
+          return node(tex.replace(/\\label\{\w+\}/, "").replace(/\\ref\{(\w+)\}/, (all, name) => labels.get(name) ?? "???"));
         }
       }
     }
@@ -122,8 +124,10 @@ console.log("OK math tokenizer and MathJax configuration");
     elements = formulas.map((tex) => ({
       isConnected: true,
       getAttribute: (name) => name === "data-tex" ? tex : "inline",
-      replaceChildren(child) { this.shown = child.text; }
+      steps: [],
+      replaceChildren(child) { this.shown = child.text; this.steps.push(child.text); }
     }));
+    conversions = 0;
     vm.runInContext("schedulePreviewMathTypesetting()", mathContext);
     await vm.runInContext("previewTypesetQueue", mathContext);
     return elements.map((element) => element.shown);
@@ -136,9 +140,41 @@ console.log("OK math tokenizer and MathJax configuration");
   assert.deepEqual(await typeset(BS + "label{eq}x"), ["x"]);
   assert.deepEqual(await typeset(BS + "label{eq}xy"), ["xy"], "a labelled formula can be edited");
   await typeset("a", "b", "c");
-  conversions = 0;
   await typeset("a", "b", "d");
   assert.equal(conversions, 1, "a keystroke converts only the formula it changed");
+
+  // Numbered formulas are reused like any other formula.
+  const tagged = Array.from({ length: 20 }, (_, i) => "x" + i + BS + "tag{" + i + "}");
+  const labelled = Array.from({ length: 20 }, (_, i) => "y" + i + BS + "tag{" + i + "}" + BS + "label{e" + i + "}");
+  for (const [name, numbered] of [["tag", tagged], ["label", labelled]]) {
+    await typeset("p0", ...numbered, "p1");
+    await typeset("p0", ...numbered, "p1");
+    assert.equal(conversions, 0, name + ": nothing is converted when no formula changed");
+    await typeset("p0z" + name, ...numbered, "p1");
+    assert.equal(conversions, 1, name + ": editing another formula converts only that one");
+    const shown = await typeset("p0", ...numbered.with(10, "z" + numbered[10]), "p1");
+    assert.equal(conversions, 1, name + ": editing a numbered formula converts only that one");
+    assert.ok(!shown.includes("multiply defined"));
+  }
+  const reference = BS + "ref{e3}";
+  assert.equal((await typeset(...labelled, reference)).at(-1), "3");
+  const renumbered = labelled.with(3, labelled[3].replace("tag{3}", "tag{A}"));
+  assert.equal((await typeset(...renumbered, reference)).at(-1), "A", "a reference follows an edited number");
+  assert.equal((await typeset(...renumbered, reference + "q")).at(-1), "Aq", "an edited reference finds labels that were reused");
+  assert.equal((await typeset(...labelled, labelled[3])).at(-1), "multiply defined", "a repeated label is still an error");
+  assert.equal((await typeset(labelled[3])).at(-1), "y3" + BS + "tag{3}", "and is fine again when the first one is removed");
+
+  // Definitions that are reused still apply to a formula edited below them.
+  await typeset(define("A"), "a", BS + "foo", "p1");
+  assert.deepEqual(await typeset(define("A"), "a", BS + "foo", BS + "foo y"), ["", "a", "A", "A y"]);
+  assert.equal(conversions, 2, "the definition is repeated once for the edited formula");
+  await typeset(define("C"), "a", BS + "foo", "p1");
+  assert.deepEqual(elements[2].steps, ["A", "C"], "the last result is shown until the new one is ready, not the TeX source");
+  // A macro that sets a label: using it defines something, although the formula does not say so.
+  const labelMacro = BS + "newcommand{" + BS + "eqn}{" + BS + "tag{M}" + BS + "label{m}}";
+  assert.equal((await typeset(labelMacro, "x" + BS + "eqn", BS + "ref{m}")).at(-1), "M");
+  assert.deepEqual((await typeset(labelMacro, "xx" + BS + "eqn", BS + "ref{m} r")).slice(1), ["xx" + BS + "tag{M}", "M r"]);
+  assert.equal((await typeset(labelMacro, "xx" + BS + "eqn", BS + "ref{m} s")).at(-1), "M s");
   console.log("OK math definitions follow the document");
 }
 
@@ -238,6 +274,11 @@ if (process.argv[2] === "--chromium") {
     check((await renderMath("$$" + bs + "label{eq} x$$", 1))[0] === "x", "label");
     check((await renderMath("$$" + bs + "label{eq} xy$$", 1))[0] === "xy", "a labelled formula can be edited");
     check((await renderMath("$$x" + bs + "tag{1}" + bs + "label{r}$$ $" + bs + "ref{r}$", 2))[1] === "1", "a reference finds its label");
+    check((await renderMath("$$x" + bs + "tag{2}" + bs + "label{r}$$ $" + bs + "ref{r}$", 2))[1] === "2", "a reference follows an edited number");
+    check((await renderMath("$$x" + bs + "tag{2}" + bs + "label{r}$$ $" + bs + "ref{r}+1$", 2))[1] === "2+1", "an edited reference finds its label");
+    // A tag alone changes no other formula, so it needs no restart and is reused.
+    check((await renderMath("$$x" + bs + "tag{1}$$\n\n$$y" + bs + "tag{1}$$\n\n$$x" + bs + "tag{1}$$", 3)).every((text) => !/multiply/.test(text)) &&
+      !preview.querySelector("[data-mjx-error]"), "a repeated tag");
     check((await renderMath("$" + bs + "newcommand{" + bs + "h}{" + bs + "href{https://example.com/}{h}}" + bs + "h$", 1)).length === 1 &&
       !preview.querySelector("mjx-container [href^='http'], mjx-container a[*|href^='http']"), "links stay blocked after a reset");
     check(document.querySelectorAll("#MJX-SVG-styles").length === 1, "still one MathJax stylesheet");

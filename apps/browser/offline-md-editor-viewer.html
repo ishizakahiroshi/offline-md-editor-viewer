@@ -6529,6 +6529,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           lastSaveOtherTargetError: false,// true when Save As to a different file threw FILE_CHANGED / FILE_NOT_FOUND
           externalPendingBytes: null,     // first unstable disk read awaiting a matching second read
           externalPendingMissing: false,  // first missing-file observation awaiting a second check
+          externalPendingSince: 0,        // Date.now() when current pending settle/missing wait started
+          externalCheckTextAtStart: null, // source.value captured at start of pending settle wait
           externalReadRetries: 0,
           externalCheckTimer: null,
           externalCheckRunning: false,
@@ -6609,6 +6611,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const next = getDocumentState(documentId);
         if (!next || next.closed) return false;
         captureActiveDocumentState();
+        if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         clearTimeout(renderDebounceTimer);
         renderDebounceTimer = null;
@@ -6636,8 +6639,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setReadOnlyMode(next.readOnly);
         updateCardLayout();
         updateEditorMetrics();
-        renderContent(next.text);
+        renderContent(next.text, { preservePreviewAnchor: false });
         preview.scrollTop = next.previewScrollTop;
+        if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         if (isFindBarOpen()) refreshFindMatches(next.selectionStart);
         setDirtyState(next.unsaved);
         setAppDocumentTitle(next.name || (next.handle && next.handle.name) || null);
@@ -6666,6 +6670,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         state.lastSaveOtherTargetError = false;
         state.externalPendingBytes = null;
         state.externalPendingMissing = false;
+        state.externalPendingSince = 0;
+        state.externalCheckTextAtStart = null;
         state.undoStack.length = 0;
         state.redoStack.length = 0;
         documentStates.delete(documentId);
@@ -11733,11 +11739,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         // （前ファイルの encoding で 1 フレーム分の推定バイト数が表示されるのを防ぐ）。
         fileState.encoding = encoding;
         fileState.encodingChosen = !!options.encodingChosen;
+        fileState.externalUpdatedAt = null;
+        fileState.externalConflict = null;
+        fileState.externalMissing = null;
+        if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
+        if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         // BUG-MD-001: 新ファイルの lineRanges を先に確定してから renderMarkdown を呼ぶ。
         // updateScrollSyncAnchors が前ファイルの lineRanges を読まないように順序を入れ替える。
         updateEditorMetrics();
-        renderContent(text);
+        renderContent(text, { preservePreviewAnchor: false });
         preview.scrollTop = 0;
+        if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         setEncodingSelectValue(encoding);
         bomCheckbox.checked = fileState.bom;
         lineEndingSelect.value = fileState.lineEnding;
@@ -11805,6 +11817,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             lastSaveOtherTargetError: false,
             externalPendingBytes: null,
             externalPendingMissing: false,
+            externalPendingSince: 0,
+            externalCheckTextAtStart: null,
             unsaved: false,
             readOnly: false,
             hasContent: true,
@@ -11834,6 +11848,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         fileState.lastSaveOtherTargetError = false;
         fileState.externalPendingBytes = null;
         fileState.externalPendingMissing = false;
+        fileState.externalPendingSince = 0;
+        fileState.externalCheckTextAtStart = null;
         removeNotice("fileChanged", activeDocumentId);
         fileState.bom = hasBom;
         fileState.lineEnding = detectLineEnding(text);
@@ -11860,6 +11876,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         fileState.lastSaveOtherTargetError = false;
         fileState.externalPendingBytes = null;
         fileState.externalPendingMissing = false;
+        fileState.externalPendingSince = 0;
+        fileState.externalCheckTextAtStart = null;
         removeNotice("fileChanged", activeDocumentId);
         fileState.bom = false;
         fileState.lineEnding = "lf";
@@ -11881,7 +11899,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         fileState.previewAutoCollapsed = false;
         setBaselineText("");
         updateCardLayout();
-        renderMarkdown("");
+        if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
+        if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
+        renderMarkdown("", { preservePreviewAnchor: false });
         preview.scrollTop = 0;
         updateEditorMetrics();
         fileState.unsaved = false;
@@ -11891,12 +11911,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setOutlineVisible(false);
       }
 
-      function renderContent(text) {
+      function renderContent(text, options = {}) {
         if (fileState.viewMode === "plain") {
           renderPlainTextNotice();
           return;
         }
-        renderMarkdown(text);
+        renderMarkdown(text, options);
       }
 
       const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -12070,9 +12090,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         (pastedFile ? description : picker).focus();
       }
 
-      function renderMarkdown(markdownText) {
+      function renderMarkdown(markdownText, options = {}) {
+        const preservePreviewAnchor = options.preservePreviewAnchor !== false;
         const sourceHidden = typeof isSourcePanelHidden === "function" && isSourcePanelHidden();
-        const savedPreviewAnchor = sourceHidden && typeof capturePreviewReadingAnchor === "function"
+        const savedPreviewAnchor = preservePreviewAnchor && sourceHidden && typeof capturePreviewReadingAnchor === "function"
           ? capturePreviewReadingAnchor(preview)
           : null;
         if (typeof previewAnchorGeneration === "number") previewAnchorGeneration += 1;
@@ -12112,7 +12133,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           schedulePreviewMathTypesetting();
           sharingRecordPreview(tokens, normalized);
           updateExternalLinkAvailability();
-          if (sourceHidden) {
+          if (preservePreviewAnchor && sourceHidden) {
             const anchorToUse = (typeof pendingExternalPreviewAnchor !== "undefined" && pendingExternalPreviewAnchor)
               ? pendingExternalPreviewAnchor
               : savedPreviewAnchor;
@@ -12124,8 +12145,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           } else {
             if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
             if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
-            updateScrollSyncAnchors();
-            syncScroll(source, preview);
+            if (!sourceHidden) {
+              updateScrollSyncAnchors();
+              syncScroll(source, preview);
+            }
           }
           scheduleMirroredSelectionUpdate();
         } catch (err) {
@@ -12139,6 +12162,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function renderPlainTextNotice() {
+        if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
+        if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         preview.classList.remove("error");
         preview.classList.add("hint");
         setPreviewHint(t("preview", "noPreviewForType"));
@@ -14123,9 +14148,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         };
         const save = async () => {
           try {
-            const saveArgs = options.suggestedName
-              ? { documentId, forcePick, suggestedName: options.suggestedName }
-              : { documentId, forcePick };
+            const saveArgs = { documentId, forcePick };
+            if (options.suggestedName) saveArgs.suggestedName = options.suggestedName;
+            if (options.expectedDiskBytes instanceof ArrayBuffer) saveArgs.expectedDiskBytes = options.expectedDiskBytes;
             const result = await saveFile(saveArgs);
             if (!result) return false;
             removeNotice("saveFailed", documentId);
@@ -14275,61 +14300,68 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const target = getDocumentState(saveDocumentId);
           if (!target || target.closed) return;
           const destination = handleState.handle;
-          if (!isTauri && await destination.requestPermission({ mode: "readwrite" }) !== "granted") {
-            throw createSaveError("PERMISSION_DENIED", t("status", "saveCausePermission"));
-          }
-          const original = await readSaveTarget(destination);
-          // 開いた後に消えたファイル。「別名で保存」で同じ場所を選び直したときだけ、作り直す。
-          if (handleState.existing && original === null && !forcePick) {
-            throw createSaveError("FILE_NOT_FOUND", t("status", "saveCauseNotFound"));
-          }
-          const emptiedByPicker = target.emptiedByPicker && original?.byteLength === 0;
-          const changedElsewhere = handleState.existing && original !== null && target.buffer && !emptiedByPicker &&
-            !equalFileBytes(original, target.buffer);
-          if (changedElsewhere) {
-            if (!handleState.pickedOpenFile) {
-              target.externalConflict = { diskBytes: original, stamp: null, fromSave: true };
-              throw Object.assign(createSaveError("FILE_CHANGED", editingText("conflict")), { diskBytes: original });
-            }
-            const question = t("status", "changedElsewhereConfirm").replace("{name}", () => destination.name);
-            if (!await openConfirmDialog("", question)) {
-              if (activeDocumentId === saveDocumentId) setStatus(t("status", "saveCanceled"), false);
-              return;
-            }
-          }
-          // BUG-SAVE-SYNC-CONFIRM-001: 保存の途中の確認は、どれも openConfirmDialog を使う。同期
-          // window.confirm は Tauri webview ではネイティブモーダルとして出て webview と IPC を止める。
-          if (!handleState.existing && original?.byteLength > 0 &&
-              !await openConfirmDialog("", t("status", "saveHint").replace("{name}", () => destination.name))) return;
-          if (original && (handleState.existing || original.byteLength > 0)) {
-            try {
-              await rememberVersion(destination, original, target.buffer, target.encoding);
-            } catch (err) {
-              if (!await openConfirmDialog("", editingText("historyFail") + "\n" + String(err.message || err))) return;
-            }
-          }
-          if (!getDocumentState(saveDocumentId) || target.readOnly) return;
-          const bytes = encodeFileContent(snapshot.text, snapshot.encoding, snapshot.bom, snapshot.lineEnding);
+          const expectedDiskBytes = options.expectedDiskBytes instanceof ArrayBuffer ? options.expectedDiskBytes : null;
+          let original;
+          let changedElsewhere = false;
+          let bytes;
           try {
+            if (!isTauri && await destination.requestPermission({ mode: "readwrite" }) !== "granted") {
+              throw createSaveError("PERMISSION_DENIED", t("status", "saveCausePermission"));
+            }
+            original = await readSaveTarget(destination);
+            // 開いた後に消えたファイル。「別名で保存」で同じ場所を選び直したときだけ、作り直す。
+            if (handleState.existing && original === null && !forcePick) {
+              throw createSaveError("FILE_NOT_FOUND", t("status", "saveCauseNotFound"));
+            }
+            const emptiedByPicker = target.emptiedByPicker && original?.byteLength === 0;
+            const compareBuffer = expectedDiskBytes || target.buffer;
+            changedElsewhere = handleState.existing && original !== null && compareBuffer && !emptiedByPicker &&
+              !equalFileBytes(original, compareBuffer);
+            if (changedElsewhere) {
+              if (!handleState.pickedOpenFile) {
+                target.externalConflict = { diskBytes: original, stamp: null, fromSave: true };
+                throw Object.assign(createSaveError("FILE_CHANGED", editingText("conflict")), { diskBytes: original });
+              }
+              const question = t("status", "changedElsewhereConfirm").replace("{name}", () => destination.name);
+              if (!await openConfirmDialog("", question)) {
+                if (activeDocumentId === saveDocumentId) setStatus(t("status", "saveCanceled"), false);
+                return;
+              }
+            }
+            // BUG-SAVE-SYNC-CONFIRM-001: 保存の途中の確認は、どれも openConfirmDialog を使う。同期
+            // window.confirm は Tauri webview ではネイティブモーダルとして出て webview と IPC を止める。
+            if (!handleState.existing && original?.byteLength > 0 &&
+                !await openConfirmDialog("", t("status", "saveHint").replace("{name}", () => destination.name))) return;
+            if (original && (handleState.existing || original.byteLength > 0)) {
+              try {
+                await rememberVersion(destination, original, target.buffer, target.encoding);
+              } catch (err) {
+                if (!await openConfirmDialog("", editingText("historyFail") + "\n" + String(err.message || err))) return;
+              }
+            }
+            if (!getDocumentState(saveDocumentId) || target.readOnly) return;
+            bytes = encodeFileContent(snapshot.text, snapshot.encoding, snapshot.bom, snapshot.lineEnding);
             await writeSaveTarget(destination, bytes, original);
-          } catch (writeErr) {
+          } catch (destErr) {
             if (!handleState.existing) {
               target.lastSaveOtherTargetError = true;
-            } else if (typeof getSaveErrorCode === "function" && getSaveErrorCode(writeErr) === "FILE_CHANGED") {
-              let latestBytes = (writeErr && writeErr.diskBytes instanceof ArrayBuffer) ? writeErr.diskBytes : null;
+            } else if (typeof getSaveErrorCode === "function" && getSaveErrorCode(destErr) === "FILE_CHANGED") {
+              let latestBytes = (destErr && destErr.diskBytes instanceof ArrayBuffer) ? destErr.diskBytes : null;
               if (!latestBytes && destination) {
                 latestBytes = await readSaveTarget(destination).catch(() => null);
               }
-              if (latestBytes && !target.closed) {
-                target.externalConflict = { diskBytes: latestBytes, stamp: null, fromSave: true };
+              if (!target.closed) {
+                target.externalConflict = latestBytes
+                  ? { diskBytes: latestBytes, stamp: null, fromSave: true }
+                  : null;
               }
             }
-            throw writeErr;
+            throw destErr;
           }
           if (!getDocumentState(saveDocumentId)) return true;
           // 同じ中身をもう一度保存しただけなら、その前の保存をまだ戻せる。
           if (!handleState.existing || !equalFileBytes(original, bytes)) {
-            target.lastSave = createLastSave(target, original, { linked: handleState.existing, changedElsewhere });
+            target.lastSave = createLastSave(target, original, { linked: handleState.existing, changedElsewhere: changedElsewhere || !!expectedDiskBytes });
           }
           if (!handleState.existing) {
             const dir = destination.tauriPath ? getPathDirectoryName(destination.tauriPath) : "";
@@ -14349,6 +14381,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           target.lastSaveOtherTargetError = false;
           target.externalPendingBytes = null;
           target.externalPendingMissing = false;
+          target.externalPendingSince = 0;
+          target.externalCheckTextAtStart = null;
           removeNotice("fileChanged", saveDocumentId);
           if (typeof refreshDocumentDiskStamp === "function") await refreshDocumentDiskStamp(target);
           target.savedAt = Date.now();
@@ -14485,7 +14519,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             lastSave: null, savedAt: null, unsaved: true, dismissedDiskBytes: null,
             dismissedOversizeStamp: null, dismissedMissing: false,
             externalUpdatedAt: null, externalConflict: null, externalMissing: null,
-            externalPendingBytes: null, externalPendingMissing: false });
+            externalPendingBytes: null, externalPendingMissing: false,
+            externalPendingSince: 0, externalCheckTextAtStart: null });
           removeNotice("undoFailed", documentId);
           removeNotice("fileChanged", documentId);
           if (lastSave.link) {
@@ -14603,6 +14638,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return false;
       }
 
+      function isBinaryBufferForState(state, buffer) {
+        if (!buffer) return false;
+        if (state && state.encodingChosen && (state.encoding === "utf-16le" || state.encoding === "utf-16be")
+          && buffer.byteLength % 2 === 0) {
+          return false;
+        }
+        return typeof isBinaryBuffer === "function" && isBinaryBuffer(buffer);
+      }
+
       function decodeDiskBytesForState(state, buffer) {
         if (state && state.encodingChosen && state.encoding && state.encoding !== "auto") {
           const encoding = state.encoding;
@@ -14689,7 +14733,33 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function getPreviewBlockKey(el) {
         if (!el) return "";
         const tag = el.tagName || "";
-        const text = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200);
+        const hasMath = (el.classList && typeof el.classList.contains === "function"
+          && el.classList.contains("markdown-math") && el.dataset && el.dataset.tex !== undefined)
+          || (typeof el.querySelector === "function" && !!el.querySelector(".markdown-math[data-tex]"));
+        let rawText = "";
+        if (hasMath) {
+          const parts = [];
+          const walk = (node) => {
+            if (!node) return;
+            if (node.nodeType === 3) {
+              parts.push(node.nodeValue || "");
+              return;
+            }
+            if (node.nodeType === 1) {
+              if (node.classList && typeof node.classList.contains === "function"
+                && node.classList.contains("markdown-math") && node.dataset && node.dataset.tex !== undefined) {
+                parts.push(`$${node.dataset.tex}$`);
+                return;
+              }
+              for (let child = node.firstChild; child; child = child.nextSibling) walk(child);
+            }
+          };
+          walk(el);
+          rawText = parts.join("");
+        } else {
+          rawText = el.textContent || "";
+        }
+        const text = rawText.replace(/\s+/g, " ").trim().slice(0, 200);
         if (text) return `${tag}:${text}`;
         const img = typeof el.querySelector === "function" ? el.querySelector("img") : null;
         const extra = img ? (img.dataset?.localImagePath || img.getAttribute("src") || img.getAttribute("alt") || "") : "";
@@ -14816,7 +14886,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         state.externalConflict = null;
         state.externalMissing = null;
         const documentId = state.id;
-        const when = formatClockTime(state.externalUpdatedAt);
+        const updatedAt = state.externalUpdatedAt;
         const action = state.readOnly
           ? {
               label: () => t("ui", "viewPreviousContent"),
@@ -14843,7 +14913,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         showNotice({
           kind: "fileChanged",
           documentId,
-          title: () => t("status", "fileReloadedAt").replace("{time}", () => when),
+          title: () => t("status", "fileReloadedAt").replace("{time}", () => formatClockTime(updatedAt)),
           actions: [action],
           onClose: () => {
             state.externalUpdatedAt = null;
@@ -14856,6 +14926,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const documentId = state.id;
         const fromSave = !!options.fromSave;
         const details = options.details || "";
+        state.diskStamp = null;
         state.externalUpdatedAt = null;
         state.externalConflict = null;
         state.externalMissing = { fromSave, details };
@@ -14886,7 +14957,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const fromSave = !!options.fromSave;
         const details = options.details || "";
         const oversize = !!options.oversize;
-        const binary = !!(diskBytes && typeof isBinaryBuffer === "function" && isBinaryBuffer(diskBytes));
+        const isBinary = (bytes) => (typeof isBinaryBufferForState === "function"
+          ? isBinaryBufferForState(state, bytes)
+          : (typeof isBinaryBuffer === "function" && isBinaryBuffer(bytes)));
+        const binary = !!(diskBytes && isBinary(diskBytes));
         const canReadContent = !oversize && !binary && (!!diskBytes || (fromSave && !!state.handle));
         state.externalUpdatedAt = null;
         state.externalMissing = null;
@@ -14903,9 +14977,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
             return latest;
           } catch (err) {
-            if (!state.closed && state.id === activeDocumentId && typeof getSaveErrorCode === "function"
-              && getSaveErrorCode(err) === "FILE_NOT_FOUND") {
-              showExternalMissingNotice(state, { fromSave });
+            if (!state.closed && state.id === activeDocumentId) {
+              if (typeof getSaveErrorCode === "function" && getSaveErrorCode(err) === "FILE_NOT_FOUND") {
+                showExternalMissingNotice(state, { fromSave });
+              } else if (typeof setStatus === "function") {
+                const msg = (typeof describeSaveError === "function" && describeSaveError(err))
+                  || (typeof getSaveErrorDetails === "function" && getSaveErrorDetails(err))
+                  || String(err);
+                setStatus(msg, true);
+              }
             }
             return null;
           }
@@ -14919,7 +14999,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               if (state.closed || state.id !== activeDocumentId) return;
               const bytes = await resolveDiskBytes();
               if (!bytes || state.closed || state.id !== activeDocumentId) return;
-              if (typeof isBinaryBuffer === "function" && isBinaryBuffer(bytes)) return;
+              if (isBinary(bytes)) return;
               const decoded = decodeDiskBytesForState(state, bytes);
               openDiffView({
                 leftText: decoded.text,
@@ -14938,7 +15018,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               if (state.closed || state.id !== activeDocumentId || state.readOnly || state.fileWork || state.saveInProgress) return;
               const bytes = await resolveDiskBytes();
               if (!bytes || state.closed || state.id !== activeDocumentId || state.readOnly || state.fileWork || state.saveInProgress) return;
-              if (typeof isBinaryBuffer === "function" && isBinaryBuffer(bytes)) return;
+              if (isBinary(bytes)) return;
               applyDiskContent(state, bytes, stamp);
             },
           });
@@ -14963,26 +15043,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               if (!shownBytes) {
                 const latest = await resolveDiskBytes();
                 if (!latest || state.closed || state.id !== activeDocumentId || state.handle !== handleAtClick) return;
-                showExternalChangedConflictNotice(state, latest, null, { fromSave: true, details });
-                return;
+                shownBytes = latest;
+                state.externalConflict = { diskBytes: latest, stamp: null, fromSave: true, details, oversize: false };
               }
               const confirmMessage = t("status", "overwriteExternalConfirm").replace("{name}", () => getDocumentTabLabel(state));
               const confirmed = await openConfirmDialog(t("ui", "overwriteWithYours"), confirmMessage, t("ui", "overwriteWithYours"));
               if (!confirmed) return;
               if (state.closed || state.id !== activeDocumentId || state.readOnly || state.fileWork || state.saveInProgress) return;
               if (state.handle !== handleAtClick || state.externalConflict?.diskBytes !== shownBytes) return;
-              const prevBuffer = state.buffer;
-              const prevBaselineText = state.baselineText;
-              const decodedShown = decodeDiskBytesForState(state, shownBytes);
-              state.buffer = shownBytes;
-              state.baselineText = decodedShown.text;
-              const saved = await runSave({ documentId });
-              if (saved === true) {
-                focusSourceAfterSave(documentId);
-              } else if (!state.closed && state.buffer === shownBytes) {
-                state.buffer = prevBuffer;
-                state.baselineText = prevBaselineText;
-              }
+              const saved = await runSave({ documentId, expectedDiskBytes: shownBytes });
+              if (saved === true) focusSourceAfterSave(documentId);
             },
           });
         }
@@ -15038,6 +15108,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         state.externalMissing = null;
         state.externalPendingBytes = null;
         state.externalPendingMissing = false;
+        state.externalPendingSince = 0;
+        state.externalCheckTextAtStart = null;
         state.unsaved = false;
         state.hasContent = true;
         state.readOnly = wasReadOnly;
@@ -15069,7 +15141,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const noticeShift = Math.max(0, paneTopAfter - paneTopBefore);
 
         updateEditorMetrics();
-        if (sourceHidden) {
+        if (sourceHidden && state.viewMode !== "plain") {
           pendingExternalPreviewAnchor = { ...previewAnchor, extraTopShift: noticeShift };
         }
         renderContent(source.value);
@@ -15096,7 +15168,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           showExternalChangedConflictNotice(state, diskBytes, stamp);
           return;
         }
-        if (isBinaryBuffer(diskBytes)) {
+        if (isBinaryBufferForState(state, diskBytes)) {
+          state.externalUpdatedAt = null;
+          state.externalConflict = null;
+          state.externalMissing = null;
           showNotice({
             kind: "fileChanged",
             documentId,
@@ -15107,6 +15182,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
         // 中身のある文書が 0 バイトになったときは、自動で消さずに聞く。
         if (diskBytes.byteLength === 0 && ((state.buffer && state.buffer.byteLength > 0) || source.value.length > 0)) {
+          state.externalUpdatedAt = null;
+          state.externalConflict = null;
+          state.externalMissing = null;
           showNotice({
             kind: "fileChanged",
             documentId,
@@ -15114,7 +15192,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             actions: [{
               label: () => t("ui", "useNewContent"),
               run: () => {
-                if (state.closed || state.id !== activeDocumentId) return;
+                if (state.closed || state.id !== activeDocumentId || state.fileWork || state.saveInProgress) return;
                 applyDiskContent(state, diskBytes, stamp);
               },
             }],
@@ -15151,6 +15229,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             if ((state.externalReadRetries || 0) < EXTERNAL_READ_MAX_RETRIES) {
               state.externalReadRetries = (state.externalReadRetries || 0) + 1;
               state.externalPendingBytes = null;
+              state.externalPendingSince = 0;
+              state.externalCheckTextAtStart = null;
               scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
             } else {
               state.externalReadRetries = 0;
@@ -15166,14 +15246,24 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (!stamp) return;
           if (!stamp.exists) {
             state.externalPendingBytes = null;
+            state.externalCheckTextAtStart = null;
             if (!state.externalPendingMissing) {
               state.externalPendingMissing = true;
+              state.externalPendingSince = Date.now();
               scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
               return;
             }
+            const missingElapsed = Date.now() - (state.externalPendingSince || 0);
+            if (missingElapsed < EXTERNAL_CHECK_RETRY_MS) {
+              scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS - missingElapsed);
+              return;
+            }
             state.externalPendingMissing = false;
+            state.externalPendingSince = 0;
             state.diskStamp = null;
-            if (!state.dismissedMissing) showExternalMissingNotice(state, { fromSave: false });
+            if (!state.dismissedMissing && !state.externalMissing) {
+              showExternalMissingNotice(state, { fromSave: false });
+            }
             return;
           }
           state.externalPendingMissing = false;
@@ -15185,12 +15275,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           if (stamp.size > MAX_FILE_BYTES) {
             state.externalPendingBytes = null;
+            state.externalPendingSince = 0;
+            state.externalCheckTextAtStart = null;
             state.externalReadRetries = 0;
             state.diskStamp = { modified: stamp.modified, size: stamp.size };
             if (state.dismissedOversizeStamp && sameDiskStamp(state.dismissedOversizeStamp, stamp)) return;
             if (state.unsaved) {
               showExternalChangedConflictNotice(state, null, stamp, { oversize: true });
             } else {
+              state.externalUpdatedAt = null;
+              state.externalConflict = null;
+              state.externalMissing = null;
               showNotice({
                 kind: "fileChanged",
                 documentId: docId,
@@ -15211,6 +15306,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               if ((state.externalReadRetries || 0) < EXTERNAL_READ_MAX_RETRIES) {
                 state.externalReadRetries = (state.externalReadRetries || 0) + 1;
                 state.externalPendingBytes = null;
+                state.externalPendingSince = 0;
+                state.externalCheckTextAtStart = null;
                 scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
               } else {
                 state.externalReadRetries = 0;
@@ -15226,46 +15323,70 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           if (diskBytes === null) {
             state.externalPendingBytes = null;
+            state.externalCheckTextAtStart = null;
             if (!state.externalPendingMissing) {
               state.externalPendingMissing = true;
+              state.externalPendingSince = Date.now();
               scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
               return;
             }
+            const missingElapsed = Date.now() - (state.externalPendingSince || 0);
+            if (missingElapsed < EXTERNAL_CHECK_RETRY_MS) {
+              scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS - missingElapsed);
+              return;
+            }
             state.externalPendingMissing = false;
+            state.externalPendingSince = 0;
             state.diskStamp = null;
-            if (!state.dismissedMissing) showExternalMissingNotice(state, { fromSave: false });
+            if (!state.dismissedMissing && !state.externalMissing) {
+              showExternalMissingNotice(state, { fromSave: false });
+            }
             return;
           }
           state.externalReadRetries = 0;
           if (equalFileBytes(diskBytes, state.buffer)) {
             state.diskStamp = { modified: stamp.modified, size: stamp.size };
             state.externalPendingBytes = null;
+            state.externalPendingSince = 0;
+            state.externalCheckTextAtStart = null;
             state.dismissedDiskBytes = null;
             state.dismissedOversizeStamp = null;
             state.dismissedMissing = false;
             state.externalConflict = null;
             state.externalMissing = null;
-            removeNotice("fileChanged", docId);
+            if (!state.externalUpdatedAt) removeNotice("fileChanged", docId);
             return;
           }
           const ageMs = Date.now() - stamp.modified;
           const unstable = stamp.size === 0 || diskBytes.byteLength === 0
             || (stamp.modified > 0 && ageMs >= 0 && ageMs < EXTERNAL_WRITE_SETTLE_MS);
+          let usedPending = false;
           if (state.externalPendingBytes) {
             if (!equalFileBytes(diskBytes, state.externalPendingBytes)) {
               state.externalPendingBytes = diskBytes;
-              state.externalCheckTextAtStart = textAtStart;
+              state.externalPendingSince = Date.now();
+              if (typeof state.externalCheckTextAtStart !== "string") state.externalCheckTextAtStart = textAtStart;
               scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
               return;
             }
+            const settleElapsed = Date.now() - (state.externalPendingSince || 0);
+            if (settleElapsed < EXTERNAL_CHECK_RETRY_MS) {
+              scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS - settleElapsed);
+              return;
+            }
             state.externalPendingBytes = null;
+            state.externalPendingSince = 0;
+            usedPending = true;
           } else if (unstable) {
             state.externalPendingBytes = diskBytes;
+            state.externalPendingSince = Date.now();
             state.externalCheckTextAtStart = textAtStart;
             scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
             return;
           }
-          const originalText = typeof state.externalCheckTextAtStart === "string" ? state.externalCheckTextAtStart : textAtStart;
+          const originalText = usedPending && typeof state.externalCheckTextAtStart === "string"
+            ? state.externalCheckTextAtStart
+            : textAtStart;
           state.externalCheckTextAtStart = null;
           state.diskStamp = { modified: stamp.modified, size: stamp.size };
           if (state.dismissedDiskBytes && equalFileBytes(diskBytes, state.dismissedDiskBytes)) {
@@ -15281,7 +15402,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           state.externalCheckRunning = false;
           if (state.externalCheckQueued) {
             state.externalCheckQueued = false;
-            if (!state.closed && state.id === activeDocumentId) {
+            if (!state.closed && state.id === activeDocumentId && !state.externalCheckTimer) {
               checkActiveDocumentExternalChange();
             }
           }

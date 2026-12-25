@@ -2757,8 +2757,10 @@ assert.match(
       previousContent: null, externalUpdatedAt: null, externalConflict: null, externalMissing: null,
       lastSaveOtherTargetError: false,
       externalPendingBytes: null, externalPendingMissing: false,
+      externalPendingSince: 0, externalCheckTextAtStart: null,
       externalReadRetries: 0, externalCheckTimer: null, externalCheckRunning: false, externalCheckQueued: false,
       undoStack: [], redoStack: [], sourceScrollTop: 0, selectionStart: 0, selectionEnd: 0,
+      viewMode: "markdown",
       notices: [],
     };
     const docs = new Map([["doc", state]]);
@@ -2770,8 +2772,11 @@ assert.match(
     const findRefreshes = [];
     const confirmCalls = [];
     const pickerCalls = [];
+    const statusCalls = [];
+    const rememberVersionCalls = [];
     const extraFiles = new Map();
     let confirmAnswer = true;
+    let clockLabel = "14:05";
     let tauriWriteConflictOnce = false;
     let saveAsTargetName = null;
     let outlineRenders = 0;
@@ -2839,8 +2844,8 @@ assert.match(
       getSourceLineHeightPx: () => 20,
       getLineTop: idx => idx * 20,
       t: (_g, key) => key + ({ fileReloadedAt: " {time}", overwriteExternalConfirm: " {name}" }[key] || ""), editingText: key => key,
-      formatClockTime: () => "14:05",
-      setStatus: () => {}, setDirtyState: v => { state.unsaved = v; },
+      formatClockTime: () => clockLabel,
+      setStatus: (msg, isErr) => { statusCalls.push({ msg, isErr: !!isErr }); }, setDirtyState: v => { state.unsaved = v; },
       renderSaveState: () => {},
       setEncodingSelectValue: v => { ctx.encodingSelect.value = v; },
       updateEncodingControls: () => {},
@@ -2869,12 +2874,11 @@ assert.match(
       normalizePathForCompare: p => String(p || "").toLowerCase(),
       getTauriFileHandle: p => (p === handle.tauriPath ? handle : { name: p.split("\\").pop(), tauriPath: p }),
       openConfirmDialog: async (title, msg, label) => { confirmCalls.push({ title, msg, label }); return confirmAnswer; },
-      rememberVersion: async () => {},
-      hasUnreadableBytes: () => false, detectEncodingLoss: () => false,
+      rememberVersion: async (dest, orig, origBuf, origEnc) => { rememberVersionCalls.push({ dest, orig, origBuf, origEnc }); },
+      detectEncodingLoss: () => false,
       detectLineEnding: text => text.includes("\r\n") ? "crlf" : "lf",
-      isBinaryBuffer: buf => new Uint8Array(buf).includes(0) && !(new Uint8Array(buf)[0] === 0xFF && new Uint8Array(buf)[1] === 0xFE) && !ctx._utf16Hint,
       encodeFileContent: text => enc(text),
-      decodeBuffer: (buf, encoding) => new TextDecoder(encoding).decode(buf),
+      decodeBuffer: (buf, encoding, opts) => new TextDecoder(encoding, opts).decode(buf),
       decodeMarkdownBuffer: buf => ({ text: new TextDecoder("utf-8").decode(buf), encoding: "utf-8", hasBom: false }),
       refillPickedFile: async () => {},
       showNotice: notice => { notices.push(notice); },
@@ -2921,6 +2925,7 @@ assert.match(
     vm.runInContext(html.slice(tableStart, html.indexOf("function createSaveError(", tableStart)), ctx);
     for (const name of [
       "parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
+      "looksLikeUtf16WithoutBom", "isBinaryBuffer", "isBinaryBufferForState", "hasUnreadableBytes",
       "getSuggestedSaveName", "buildCopySuggestedName",
       "equalFileBytes", "bytesToArrayBuffer", "writeFileHandleBytes", "readSaveTarget", "writeSaveTarget",
       "getSaveSnapshot", "isSaveSnapshotCurrent", "ensureWritableHandle", "createLastSave",
@@ -2947,13 +2952,14 @@ assert.match(
     };
     return {
       ctx, state, notices, removed, timers, flushTimers, diffCalls, applySourceCalls, findRefreshes,
-      confirmCalls, pickerCalls, extraFiles,
+      confirmCalls, pickerCalls, statusCalls, rememberVersionCalls, extraFiles,
       counts: () => ({ contentRenders, outlineRenders }),
       getDiskText: () => new TextDecoder().decode(diskBytes),
       setDisk: (text, mod) => { diskBytes = enc(text); diskModified = mod; diskExists = true; },
       setDiskRaw: (rawBytes, mod) => { diskBytes = new Uint8Array(rawBytes); diskModified = mod; diskExists = true; },
       setMissing: () => { diskExists = false; },
       setNow: value => { now = value; },
+      setClockLabel: value => { clockLabel = value; },
       setPerm: value => { perm = value; },
       setReadErrors: count => { readErrors = count; },
       setBlocking: value => { blockingOpen = value; },
@@ -3118,7 +3124,6 @@ assert.match(
 
   const utf16LeBytes = new Uint8Array([0x41, 0x00, 0x42, 0x00, 0x43, 0x00]); // "ABC" in UTF-16LE without BOM
   const utf16Harness = makeExternalHarness({ initial: "init", modified: 1_000_000 });
-  utf16Harness.ctx._utf16Hint = true;
   utf16Harness.state.encoding = "utf-16le";
   utf16Harness.state.encodingChosen = true;
   utf16Harness.setDiskRaw(utf16LeBytes, 1_005_000);
@@ -3385,6 +3390,271 @@ assert.match(
   };
   assert.equal(await otherTarget.ctx.runSave({ forcePick: true }), false);
   assert.equal(otherTarget.notices.at(-1).kind, "saveFailed", "conflict on a different Save As target does not masquerade as current file conflict");
+
+  // 21. Concurrent double-fired focus/visibility events never bypass the 1s settle or 1s missing-file wait.
+  const doubleFire = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  doubleFire.setDisk("PARTIAL", 1_005_000);
+  doubleFire.setNow(1_005_100); // 100ms old -> unstable
+  await Promise.all([
+    doubleFire.ctx.checkActiveDocumentExternalChange(),
+    doubleFire.ctx.checkActiveDocumentExternalChange(),
+  ]);
+  assert.equal(doubleFire.state.text, "v1", "double event at 0ms must not auto-reload unstable write");
+  assert.equal(doubleFire.notices.length, 0);
+  assert.equal(doubleFire.timers.size, 1);
+  // Calling again at +200ms still waits until full 1000ms has elapsed.
+  doubleFire.setNow(1_005_300);
+  await doubleFire.ctx.checkActiveDocumentExternalChange();
+  assert.equal(doubleFire.state.text, "v1", "re-check before 1s elapsed does not settle early");
+  doubleFire.setNow(1_006_200);
+  await doubleFire.flushTimers();
+  assert.equal(doubleFire.state.text, "PARTIAL", "settles after full 1s elapsed");
+
+  const doubleMissing = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  doubleMissing.setMissing();
+  doubleMissing.setNow(1_010_000);
+  await Promise.all([
+    doubleMissing.ctx.checkActiveDocumentExternalChange(),
+    doubleMissing.ctx.checkActiveDocumentExternalChange(),
+  ]);
+  assert.equal(doubleMissing.notices.length, 0, "double event at 0ms must not bypass 1s missing-file wait");
+  doubleMissing.setNow(1_011_100);
+  await doubleMissing.flushTimers();
+  assert.equal(doubleMissing.notices.length, 1, "missing notice appears after 1s");
+
+  // 22. Aborted unstable write does not poison externalCheckTextAtStart for future clean reloads.
+  const noPoison = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  noPoison.setDisk("temp", 1_005_000);
+  noPoison.setNow(1_005_100);
+  await noPoison.ctx.checkActiveDocumentExternalChange(); // records pending textAtStart="v1"
+  noPoison.setDisk("v1", 1_006_000);
+  noPoison.setNow(1_006_500);
+  await noPoison.flushTimers(); // reverted to v1
+  noPoison.state.text = "v2";
+  noPoison.state.unsaved = true;
+  assert.equal(await noPoison.ctx.runSave(), true); // clean v2
+  noPoison.setDisk("v3", 1_020_000);
+  noPoison.setNow(1_025_000);
+  await noPoison.ctx.checkActiveDocumentExternalChange();
+  assert.equal(noPoison.state.text, "v3", "clean doc auto-reloads v3 instead of seeing stale v1 textAtStart");
+
+  // 23. getPreviewBlockKey is invariant before and after MathJax replaces .markdown-math text with <mjx-container>.
+  {
+    const makeTextNode = value => ({ nodeType: 3, nodeValue: value, firstChild: null, nextSibling: null });
+    const makeElem = (tag, { classes = [], tex, children = [] } = {}) => {
+      const node = {
+        nodeType: 1, tagName: tag,
+        classList: { contains: c => classes.includes(c) },
+        dataset: tex !== undefined ? { tex } : {},
+        querySelector: sel => {
+          if (sel !== ".markdown-math[data-tex]") return null;
+          const find = list => {
+            for (const c of list) {
+              if (c.nodeType === 1 && c.classList.contains("markdown-math") && c.dataset.tex !== undefined) return c;
+              const nested = c._children ? find(c._children) : null;
+              if (nested) return nested;
+            }
+            return null;
+          };
+          return find(children);
+        },
+        _children: children,
+        get firstChild() { return children[0] || null; },
+        get textContent() { return children.map(c => c.nodeType === 3 ? c.nodeValue : c.textContent).join(""); },
+      };
+      children.forEach((c, i) => { c.nextSibling = children[i + 1] || null; });
+      return node;
+    };
+    const keyCtx = makeExternalHarness().ctx;
+    const inlineBefore = makeElem("P", {
+      children: [makeTextNode("Intro "), makeElem("SPAN", { classes: ["markdown-math"], tex: "x_{15}^2", children: [makeTextNode("$x_{15}^2$")] }), makeTextNode(" end.")],
+    });
+    const inlineAfter = makeElem("P", {
+      children: [makeTextNode("Intro "), makeElem("SPAN", { classes: ["markdown-math"], tex: "x_{15}^2", children: [makeElem("MJX-CONTAINER", { children: [makeTextNode("x152")] })] }), makeTextNode(" end.")],
+    });
+    assert.equal(keyCtx.getPreviewBlockKey(inlineBefore), keyCtx.getPreviewBlockKey(inlineAfter), "inline math block key stays identical across MathJax");
+    const displayBefore = makeElem("DIV", { classes: ["markdown-math", "markdown-math-display"], tex: "\\sum_{i=1}^n i", children: [makeTextNode("$$\\sum_{i=1}^n i$$")] });
+    const displayAfter = makeElem("DIV", { classes: ["markdown-math", "markdown-math-display"], tex: "\\sum_{i=1}^n i", children: [makeElem("MJX-CONTAINER", { children: [makeTextNode("∑i=1ni")] })] });
+    assert.equal(keyCtx.getPreviewBlockKey(displayBefore), keyCtx.getPreviewBlockKey(displayAfter), "display math block key stays identical across MathJax");
+  }
+
+  // 24. Overwrite with yours keeps hasUnreadableBytes and rememberVersion tied to the document's true buffer, not disk bytes.
+  {
+    const badUtf8 = new Uint8Array([0x61, 0xff, 0x62]);
+    const bypass = makeExternalHarness({ initial: "ok", modified: 1_000_000 });
+    bypass.state.buffer = badUtf8.slice().buffer;
+    bypass.state.baselineText = new TextDecoder("utf-8").decode(badUtf8);
+    bypass.state.text = bypass.state.baselineText + " edit";
+    bypass.state.unsaved = true;
+    bypass.setDisk("clean ascii from other app", 1_005_000);
+    assert.equal(await bypass.ctx.runSave(), false);
+    bypass.confirmCalls.length = 0;
+    await bypass.notices.at(-1).actions[3].run(); // Overwrite with yours
+    assert.ok(bypass.confirmCalls.some(c => c.msg === "unreadableBytesWarning"), "unreadableBytesWarning is NOT bypassed when other app wrote clean ASCII");
+    assert.equal(bypass.rememberVersionCalls.at(-1).origBuf.byteLength, 3, "rememberVersion receives the document's true original buffer");
+
+    const falsePos = makeExternalHarness({ initial: "clean", modified: 1_000_000 });
+    falsePos.state.text = "clean edit";
+    falsePos.state.unsaved = true;
+    falsePos.setDiskRaw(badUtf8, 1_005_000);
+    assert.equal(await falsePos.ctx.runSave(), false);
+    falsePos.confirmCalls.length = 0;
+    await falsePos.notices.at(-1).actions[3].run(); // Overwrite with yours
+    assert.equal(falsePos.confirmCalls.some(c => c.msg === "unreadableBytesWarning"), false, "unreadableBytesWarning does NOT false-positive on other app's invalid UTF-8");
+  }
+
+  // 25. Manually chosen BOM-less UTF-16LE Japanese file is not misclassified as binary by real isBinaryBuffer.
+  {
+    const toUtf16Le = str => {
+      const out = new Uint8Array(str.length * 2);
+      for (let i = 0; i < str.length; i += 1) {
+        const code = str.charCodeAt(i);
+        out[i * 2] = code & 0xff;
+        out[i * 2 + 1] = code >> 8;
+      }
+      return out;
+    };
+    const jaUtf16 = "# 日本語の見出し\n本文のテスト";
+    const jaBytes = toUtf16Le(jaUtf16);
+    const jaClean = makeExternalHarness({ initial: "init", modified: 1_000_000 });
+    jaClean.state.encoding = "utf-16le";
+    jaClean.state.encodingChosen = true;
+    jaClean.setDiskRaw(jaBytes, 1_005_000);
+    jaClean.setNow(1_010_000);
+    await jaClean.ctx.checkActiveDocumentExternalChange();
+    assert.equal(jaClean.state.text, jaUtf16, "BOM-less UTF-16LE Japanese reloads instead of binary rejection");
+
+    const jaConflict = makeExternalHarness({ initial: "init", modified: 1_000_000 });
+    jaConflict.state.encoding = "utf-16le";
+    jaConflict.state.encodingChosen = true;
+    jaConflict.state.unsaved = true;
+    jaConflict.state.text = "自分の編集";
+    jaConflict.setDiskRaw(jaBytes, 1_005_000);
+    jaConflict.setNow(1_010_000);
+    await jaConflict.ctx.checkActiveDocumentExternalChange();
+    assert.deepEqual(Array.from(jaConflict.notices.at(-1).actions, a => a.label()), ["viewDiff", "useNewContent", "saveCopyAs"]);
+  }
+
+  // 26. Missing-file notice clears when file is restored with identical stamp, and focus check does not downgrade save alert.
+  {
+    const restored = makeExternalHarness({ isTauri: true, initial: "hello", modified: 1_000_000 });
+    restored.state.text = "hello edit";
+    restored.state.unsaved = true;
+    restored.setMissing();
+    assert.equal(await restored.ctx.runSave(), false);
+    assert.equal(restored.notices.at(-1).isError, true);
+    // Focus return while still missing does NOT downgrade fromSave alert.
+    restored.setNow(1_010_000);
+    await restored.ctx.checkActiveDocumentExternalChange();
+    restored.setNow(1_011_500);
+    await restored.flushTimers();
+    assert.equal(restored.notices.at(-1).isError, true, "fromSave missing alert is not downgraded on focus return");
+    // Restored from recycle bin with the EXACT SAME timestamp/size -> missing notice is removed.
+    restored.removed.length = 0;
+    restored.setDisk("hello", 1_000_000);
+    restored.setNow(1_020_000);
+    await restored.ctx.checkActiveDocumentExternalChange();
+    assert.ok(restored.removed.some(([k]) => k === "fileChanged"), "restoring file with same stamp removes missing notice");
+  }
+
+  // 27. externalUpdatedAt is cleared on 0-byte/binary/>64MiB notices, and mtime-only touch preserves fileReloadedAt notice.
+  {
+    const mtimeTouch = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+    mtimeTouch.setDisk("v2", 1_005_000);
+    mtimeTouch.setNow(1_010_000);
+    await mtimeTouch.ctx.checkActiveDocumentExternalChange();
+    assert.ok(mtimeTouch.state.externalUpdatedAt, "updated notice active");
+    mtimeTouch.removed.length = 0;
+    mtimeTouch.setDisk("v2", 1_012_000); // same bytes, newer mtime
+    mtimeTouch.setNow(1_015_000);
+    await mtimeTouch.ctx.checkActiveDocumentExternalChange();
+    assert.equal(mtimeTouch.removed.some(([k]) => k === "fileChanged"), false, "mtime-only touch keeps fileReloadedAt notice");
+    // Truncating to 0 bytes clears externalUpdatedAt so tab-switch cannot resurrect stale fileReloadedAt.
+    mtimeTouch.setDisk("", 1_018_000);
+    mtimeTouch.setNow(1_020_000);
+    await mtimeTouch.ctx.checkActiveDocumentExternalChange();
+    mtimeTouch.setNow(1_021_500);
+    await mtimeTouch.flushTimers();
+    assert.equal(mtimeTouch.state.externalUpdatedAt, null, "0-byte notice clears stale externalUpdatedAt");
+  }
+
+  // 28. Desktop FILE_CHANGED read error clears stale v2, resolveDiskBytes lock error reports status, and null-diskBytes overwrite works on 1st click.
+  {
+    const staleClear = makeExternalHarness({ isTauri: true, initial: "v1", modified: 1_000_000 });
+    staleClear.state.unsaved = true;
+    staleClear.state.text = "mine";
+    staleClear.setDisk("v2", 1_005_000);
+    staleClear.setNow(1_010_000);
+    await staleClear.ctx.checkActiveDocumentExternalChange(); // externalConflict has v2
+    assert.equal(new TextDecoder().decode(staleClear.state.externalConflict.diskBytes), "v2");
+    staleClear.setDisk("v3", 1_012_000);
+    // Simulate saveFile reading v1? No, force writeSaveTarget to throw FILE_CHANGED while post-catch read fails once.
+    const origInvokeRaw2 = staleClear.ctx.invokeTauriRaw;
+    staleClear.state.buffer = enc("v3").slice().buffer; // so readSaveTarget matches, then writeSaveTarget fails
+    staleClear.ctx.invokeTauriRaw = async () => {
+      staleClear.setDisk("v4", 1_015_000);
+      staleClear.setReadErrors(1); // catch readSaveTarget fails
+      staleClear.ctx.invokeTauriRaw = origInvokeRaw2;
+      throw "FILE_CHANGED: File changed on disk.";
+    };
+    assert.equal(await staleClear.ctx.runSave(), false);
+    assert.equal(staleClear.state.externalConflict.diskBytes, null, "failed re-read clears stale v2 instead of keeping it");
+    // Lock error during View differences reports status instead of failing silently.
+    staleClear.setReadErrors(1);
+    await staleClear.notices.at(-1).actions[0].run();
+    assert.ok(staleClear.statusCalls.some(s => s.isErr), "resolveDiskBytes error surfaces to user status");
+    // Clicking Overwrite when diskBytes was null reads v4 and proceeds to confirm + overwrite on first click.
+    staleClear.confirmCalls.length = 0;
+    await staleClear.notices.at(-1).actions[3].run();
+    assert.equal(staleClear.confirmCalls.length, 1, "first click fetches v4 and asks confirm immediately");
+    assert.equal(staleClear.getDiskText(), "mine");
+  }
+
+  // 29. Save As to a different file whose readSaveTarget throws NotFoundError falls back to saveFailed (not original-file missing).
+  {
+    const otherNotFound = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+    otherNotFound.state.text = "mine";
+    otherNotFound.state.unsaved = true;
+    otherNotFound.ctx.window.showSaveFilePicker = async () => ({
+      name: "gone-other.md",
+      isSameEntry: async () => false,
+      requestPermission: async () => "granted",
+      getFile: async () => { const e = new Error("gone"); e.name = "NotFoundError"; throw e; },
+    });
+    assert.equal(await otherNotFound.ctx.runSave({ forcePick: true }), false);
+    assert.equal(otherNotFound.notices.at(-1).kind, "saveFailed", "NotFoundError on another Save As target does not claim original file is missing");
+  }
+
+  // 30. 0-byte notice guards fileWork/saveInProgress, updated notice refreshes clock locale, and plain-text mode skips preview anchor.
+  {
+    const misc = makeExternalHarness({ initial: "keep", modified: 1_000_000 });
+    misc.setDisk("", 1_005_000);
+    misc.setNow(1_010_000);
+    await misc.ctx.checkActiveDocumentExternalChange();
+    misc.setNow(1_011_500);
+    await misc.flushTimers();
+    misc.state.saveInProgress = true;
+    misc.notices.at(-1).actions[0].run();
+    assert.equal(misc.state.text, "keep", "0-byte Use new content is blocked while saveInProgress");
+    misc.state.saveInProgress = false;
+
+    const localeNotice = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+    localeNotice.setClockLabel("02:05 PM");
+    localeNotice.setDisk("v2", 1_005_000);
+    localeNotice.setNow(1_010_000);
+    await localeNotice.ctx.checkActiveDocumentExternalChange();
+    assert.equal(localeNotice.notices.at(-1).title(), "fileReloadedAt 02:05 PM");
+    localeNotice.setClockLabel("14:05");
+    assert.equal(localeNotice.notices.at(-1).title(), "fileReloadedAt 14:05", "timestamp updates dynamically on language change");
+
+    const plainDoc = makeExternalHarness({ initial: "plain1", modified: 1_000_000 });
+    plainDoc.state.viewMode = "plain";
+    plainDoc.ctx.cardVisibility.source = false;
+    plainDoc.setDisk("plain2", 1_005_000);
+    plainDoc.setNow(1_010_000);
+    await plainDoc.ctx.checkActiveDocumentExternalChange();
+    assert.equal(vm.runInContext("pendingExternalPreviewAnchor", plainDoc.ctx), null, "plain-text view does not leave unconsumed pendingExternalPreviewAnchor");
+  }
 }
 
 console.log("OK browser file operation contracts");

@@ -3098,7 +3098,7 @@
       z-index: 8;
     }
 
-    .source-scroll-shell.syntax-highlight-on.replace-preview-on .source-find-highlight {
+    .source-scroll-shell.replace-preview-on .source-find-highlight {
       z-index: 8;
       color: var(--text);
     }
@@ -3283,7 +3283,13 @@
       -webkit-text-fill-color: transparent !important;
     }
 
-    .source-scroll-shell.syntax-highlight-on.find-highlight-on #source::selection {
+    .source-scroll-shell.find-highlight-on.replace-preview-on #source {
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
+    }
+
+    .source-scroll-shell.syntax-highlight-on.find-highlight-on #source::selection,
+    .source-scroll-shell.find-highlight-on.replace-preview-on #source::selection {
       background: transparent;
       color: transparent;
       -webkit-text-fill-color: transparent;
@@ -3326,7 +3332,7 @@
         0 0 0 2px rgba(37, 99, 235, 0.22);
     }
 
-    .source-scroll-shell.syntax-highlight-on.find-highlight-on.replace-preview-on .find-match {
+    .source-scroll-shell.find-highlight-on.replace-preview-on .find-match {
       color: inherit;
     }
 
@@ -9159,6 +9165,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         applySourceFontStyle(probe, style, contentWidth, { tabSize: true });
         const markerProbe = document.createElement("span");
         markerProbe.textContent = "[EOF]";
+        markerProbe.style.display = "inline-block";
+        markerProbe.style.verticalAlign = "top";
         markerProbe.style.opacity = "0";
         markerProbe.style.pointerEvents = "none";
         probe.appendChild(document.createTextNode(lastLineText));
@@ -11550,7 +11558,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function moveFindSelection(direction) {
         if (!isFindBarOpen()) return;
         if (!findState.matches.length && !findState.pending && !findState.error && findInput.value) {
-          refreshFindMatches(source.selectionStart, true);
+          refreshFindMatches(source.selectionStart, !findRegexToggle.checked);
           if (findState.pending) return;
         }
         if (findState.pending || findState.error || !findState.matches.length) {
@@ -11639,13 +11647,22 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           return true;
         }
         sourceCompositionChanged = false;
+        if (typeof clearLineSelection === "function") clearLineSelection();
+        if (typeof findGeneration !== "undefined") findGeneration += 1;
+        if (typeof regexFindRequestId !== "undefined") regexFindRequestId += 1;
+        if (typeof disposeRegexFindWorker === "function") disposeRegexFindWorker();
         if (typeof findState !== "undefined" && findState) {
           findState.matches = [];
           findState.currentIndex = -1;
           findState.capped = false;
+          findState.pending = false;
+          findState.error = "";
         }
         if (isFindBarOpen() && typeof sourceFindHighlight !== "undefined" && sourceFindHighlight) {
           sourceFindHighlight.textContent = "";
+          if (typeof sourceScrollShell !== "undefined" && sourceScrollShell && sourceScrollShell.classList) {
+            sourceScrollShell.classList.remove("replace-preview-on");
+          }
         }
         if (typeof updateEditorMetricsImmediate === "function") {
           updateEditorMetricsImmediate(source.value);
@@ -11769,6 +11786,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         syncVisibleLineNumbers(true);
         totalLinesStatus.textContent = t("ui", "totalLines").replace("{count}", nextRanges.length.toLocaleString());
         updateSourceScrollChrome();
+        if (!text && typeof repositionEofMarker === "function") repositionEofMarker();
       }
 
       function scheduleDeferredEditorMetrics() {
@@ -11777,16 +11795,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!state) return;
         state.metricsGeneration = (state.metricsGeneration || 0) + 1;
         const generation = state.metricsGeneration;
-        const text = source.value;
         const delayMs = typeof DEFERRED_METRICS_DEBOUNCE_MS === "number" ? DEFERRED_METRICS_DEBOUNCE_MS : 150;
         clearTimeout(deferredMetricsTimer);
         deferredMetricsTimer = setTimeout(() => {
           deferredMetricsTimer = null;
           const current = getDocumentState(documentId);
           if (!current || current.closed || activeDocumentId !== documentId || current.metricsGeneration !== generation) return;
+          const liveText = source.value;
           if (isFindBarOpen()) refreshFindMatches(source.selectionStart, true);
-          updateByteCountStatus(text);
-          updateTextMetrics(text);
+          updateByteCountStatus(liveText);
+          updateTextMetrics(liveText);
           scheduleOutlineRefresh();
           updateEofMarker();
           updateScrollSyncAnchors();
@@ -11794,6 +11812,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function updateEditorMetrics() {
+        if (typeof deferredMetricsTimer !== "undefined" && deferredMetricsTimer) {
+          clearTimeout(deferredMetricsTimer);
+          deferredMetricsTimer = null;
+        }
+        const activeState = typeof getDocumentState === "function" ? getDocumentState() : null;
+        if (activeState) activeState.metricsGeneration = (activeState.metricsGeneration || 0) + 1;
         const text = source.value;
         lineRanges = getLineRanges(text);
         const lineCount = lineRanges.length;
@@ -12314,6 +12338,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         fileState.externalMissing = null;
         if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
+        if (typeof clearLineSelection === "function") clearLineSelection();
         // BUG-MD-001: 新ファイルの lineRanges を先に確定してから renderMarkdown を呼ぶ。
         // updateScrollSyncAnchors が前ファイルの lineRanges を読まないように順序を入れ替える。
         updateEditorMetrics();
@@ -12470,6 +12495,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         updateCardLayout();
         if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
+        if (typeof clearLineSelection === "function") clearLineSelection();
         renderMarkdown("", { preservePreviewAnchor: false });
         preview.scrollTop = 0;
         updateEditorMetrics();
@@ -20798,6 +20824,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       source.addEventListener("select", () => updateSelectionCountStatus());
       source.addEventListener("keyup", () => updateSelectionCountStatus());
       source.addEventListener("mouseup", () => updateSelectionCountStatus());
+      source.addEventListener("mousedown", () => { if (selectedLineRange) clearLineSelection(); });
       openFindBtn.addEventListener("click", () => openFindBar(false));
       openReplaceBtn.addEventListener("click", () => openFindBar(true));
 

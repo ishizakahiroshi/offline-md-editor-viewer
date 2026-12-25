@@ -413,6 +413,91 @@ assert.match(
   console.log("OK deferred metrics cancellation and rapid replace safety");
 }
 
+// --- 3d. Regression guards: regex worker invalidation, same-tab reload, regex moveFindSelection ---
+{
+  const timers = new Map();
+  let nextTimer = 1;
+  let disposedWorkers = 0;
+  let clearedLineSelection = 0;
+  const byteUpdates = [];
+  const refreshCalls = [];
+  const docA = { id: "doc-a", closed: false, metricsGeneration: 0, renderGeneration: 0, text: "abc foo", unsaved: true, readOnly: false, hasContent: true, undoStack: [], redoStack: [] };
+  const shellClasses = new Set(["find-highlight-on", "replace-preview-on"]);
+
+  const ctx = vm.createContext({
+    Array, String, Number, Math, Object,
+    activeDocumentId: "doc-a",
+    deferredMetricsTimer: null,
+    DEFERRED_METRICS_DEBOUNCE_MS: 150,
+    findGeneration: 5,
+    regexFindRequestId: 9,
+    sourceIsComposing: false,
+    sourceCompositionChanged: false,
+    lineRanges: [{ start: 0, end: 7, text: "abc foo" }],
+    source: { value: "XXXXabc foo", selectionStart: 4, selectionEnd: 4 },
+    sourceFindHighlight: { textContent: "old" },
+    sourceScrollShell: { classList: { remove: (c) => shellClasses.delete(c), contains: (c) => shellClasses.has(c) } },
+    totalLinesStatus: { textContent: "" },
+    findInput: { value: "foo" },
+    findRegexToggle: { checked: true },
+    findState: { matches: [{ start: 4, end: 7, text: "foo" }], currentIndex: 0, error: "err", capped: true, pending: true },
+    fileState: docA,
+    getDocumentState: (id = ctx.activeDocumentId) => (id === "doc-a" ? docA : null),
+    prepareSourceChange: () => true,
+    renderSaveState() {},
+    scheduleDocumentDraftSave() {},
+    clearLineSelection() { clearedLineSelection += 1; },
+    disposeRegexFindWorker() { disposedWorkers += 1; },
+    isFindBarOpen: () => true,
+    updateEditorMetricsImmediate() {},
+    scheduleMirroredSelectionUpdate() {},
+    scheduleSourceRender() {},
+    setTimeout: (fn) => { const id = nextTimer++; timers.set(id, fn); return id; },
+    clearTimeout: (id) => { timers.delete(id); },
+    getLineRanges: (t) => [{ start: 0, end: t.length, text: t }],
+    renderSourceHighlight() {},
+    renderLineNumbers() {},
+    updateScrollSyncAnchors() {},
+    updateByteCountStatus: (t) => { byteUpdates.push(t); },
+    updateTextMetrics() {},
+    scheduleOutlineRefresh() {},
+    updateSourceScrollChrome() {},
+    updateEofMarker() {},
+    refreshFindMatches: (pos, preserve) => { refreshCalls.push({ pos, preserve }); ctx.findState.pending = true; },
+    updateFindCount() {},
+    t: (_g, k) => k,
+  });
+  for (const name of ["scheduleDeferredEditorMetrics", "runSourceChangePipeline", "updateEditorMetrics", "moveFindSelection"]) {
+    vm.runInContext(extractFunction(name), ctx);
+  }
+
+  // Editing invalidates in-flight regex worker, clears pending/error, clears replace-preview-on, and clears line selection.
+  ctx.runSourceChangePipeline();
+  assert.equal(ctx.findGeneration, 6, "edit increments findGeneration");
+  assert.equal(ctx.regexFindRequestId, 10, "edit increments regexFindRequestId");
+  assert.equal(disposedWorkers, 1, "edit disposes in-flight regex worker");
+  assert.equal(ctx.findState.pending, false, "edit resets findState.pending");
+  assert.equal(ctx.findState.error, "", "edit resets findState.error");
+  assert.equal(shellClasses.has("replace-preview-on"), false, "edit removes replace-preview-on while highlight is cleared");
+  assert.equal(clearedLineSelection, 1, "edit clears gutter line selection");
+
+  // Same-tab full updateEditorMetrics cancels the pending deferred timer so stale metrics never overwrite.
+  const staleTimers = Array.from(timers.values());
+  ctx.source.value = "short";
+  ctx.updateEditorMetrics();
+  assert.equal(timers.size, 0, "updateEditorMetrics cancels deferredMetricsTimer");
+  for (const fn of staleTimers) fn();
+  assert.deepEqual(byteUpdates, ["short"], "stale deferred callback is ignored after updateEditorMetrics");
+
+  // moveFindSelection in regex mode right after edit passes preserveSourceSelection=false so match selects on completion.
+  ctx.findState.matches = [];
+  ctx.findState.pending = false;
+  ctx.moveFindSelection(1);
+  assert.equal(refreshCalls.length, 1);
+  assert.equal(refreshCalls[0].preserve, false, "regex moveFindSelection requests selection on async completion");
+  console.log("OK regex invalidation, same-tab metrics cancellation, and regex moveFindSelection");
+}
+
 // --- 4. Real Chromium layout tests (--chromium /path/to/chrome) ---------------------
 if (process.argv[2] === "--chromium") {
   assert.ok(process.argv[3], "missing chromium path after --chromium");

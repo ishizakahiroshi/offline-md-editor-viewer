@@ -969,6 +969,157 @@ try {
   assert.equal(statusResults.livePoliteEmptyOnNotice, true, "save failure notice does not duplicate into polite live region");
   assert.equal(statusResults.liveAssertiveEmptyOnNotice, true, "save failure notice does not duplicate into assertive live region");
   console.log("OK status toast duration, positioning, typing dismissal, aria-live & notice isolation");
+
+  // Scenario F: Regression checks (stacked z-index, body popovers, find+contextmenu Escape, cancelled pointerdown, printSettingsClose tooltip, statusClose focus, narrow stacked toast bounds)
+  const regressionResults = runChromiumScenario(
+    "dialog-and-toast-regressions",
+    async () => {
+      const wait = (ms = 35) => new Promise((r) => setTimeout(r, ms));
+      const src = document.getElementById("source");
+      const findBar = document.getElementById("findReplaceBar");
+      const findInput = document.getElementById("findInput");
+      const paneZoomBtn = document.getElementById("previewZoomIndicator");
+      const paneZoomMenu = document.getElementById("paneZoomMenu");
+      const fileContextMenu = document.getElementById("fileContextMenu");
+      const statusTextEl = document.getElementById("statusText");
+      const statusCloseEl = document.getElementById("statusCloseBtn");
+      src.value = "# Demo\n\nHello world\n";
+      src.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(30);
+
+      // 1. Prompt/confirm/documentClose z-indexes sit above 1200-level modals
+      const zPalette = parseInt(getComputedStyle(document.getElementById("commandPaletteOverlay")).zIndex || "0", 10);
+      const zPrompt = parseInt(getComputedStyle(document.getElementById("promptOverlay")).zIndex || "0", 10);
+      const zConfirm = parseInt(getComputedStyle(document.getElementById("confirmOverlay")).zIndex || "0", 10);
+      const zDocClose = parseInt(getComputedStyle(document.getElementById("documentCloseOverlay")).zIndex || "0", 10);
+      const modalZHierarchyOk = zPrompt > zPalette && zConfirm >= zPrompt && zDocClose >= zConfirm;
+
+      // Also verify stacked dynamic z-index on nested About -> License Texts
+      document.getElementById("appMenuBtn").click();
+      document.getElementById("aboutBtn").click();
+      await wait(25);
+      document.getElementById("aboutShowLicensesBtn").click();
+      await wait(25);
+      const zAboutStacked = parseInt(getComputedStyle(document.getElementById("aboutOverlay")).zIndex || "0", 10);
+      const zLicenseStacked = parseInt(getComputedStyle(document.getElementById("licenseTextsOverlay")).zIndex || "0", 10);
+      const stackedTopHigher = zLicenseStacked > zAboutStacked;
+      document.getElementById("licenseTextsCloseBtn").click();
+      await wait(20);
+      document.getElementById("aboutCloseBtn").click();
+      await wait(20);
+
+      // 2. Body-level #paneZoomMenu closes & becomes inert when a modal opens, then un-inerts on close
+      paneZoomBtn.click();
+      await wait(20);
+      const zoomOpenBeforeModal = !paneZoomMenu.hidden;
+      document.getElementById("appMenuBtn").click();
+      document.getElementById("aboutBtn").click();
+      await wait(25);
+      const zoomClosedAndInertDuringModal = paneZoomMenu.hidden && paneZoomMenu.inert === true;
+      document.getElementById("aboutCloseBtn").click();
+      await wait(25);
+      const zoomUninertAfterModal = paneZoomMenu.inert === false;
+
+      // 3. Find bar + open #fileContextMenu: Escape from #findInput closes #fileContextMenu first, leaving #findReplaceBar open
+      document.getElementById("folderBtn").click();
+      await wait(40);
+      const ackBtn = document.getElementById("statusAckBtn");
+      if (ackBtn && !ackBtn.closest("[hidden]")) ackBtn.click();
+      for (let i = 0; i < 40 && !document.querySelector('.file-list-item[data-path="alpha.md"]'); i++) await wait(25);
+
+      src.focus();
+      src.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true }));
+      await wait(25);
+      const alphaRow = document.querySelector('.file-list-item[data-path="alpha.md"]');
+      alphaRow.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 80, clientY: 120 }));
+      await wait(20);
+      const bothFindAndMenuOpen = !findBar.classList.contains("hidden") && !fileContextMenu.classList.contains("hidden");
+      findInput.focus();
+      findInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await wait(25);
+      const menuClosedFindKept = fileContextMenu.classList.contains("hidden") && !findBar.classList.contains("hidden");
+      findInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await wait(20);
+
+      // 4. Cancelled pointerdown on #appMenuBtn does not leak stale opener focus
+      const openBtn = document.getElementById("openBtn");
+      src.focus();
+      document.getElementById("appMenuBtn").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      document.getElementById("appMenuBtn").dispatchEvent(new PointerEvent("pointercancel", { bubbles: true }));
+      await wait(25);
+      openBtn.focus();
+      document.getElementById("appMenuBtn").click();
+      await wait(20);
+      document.getElementById("aboutBtn").click();
+      await wait(25);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await wait(25);
+      const cancelledPointerdownNoLeak = document.activeElement === openBtn;
+
+      // 5. #printSettingsClose has localized descriptive tooltip including Print settings title
+      const langSelect = document.getElementById("langSelect");
+      const printCloseOk = {};
+      for (const lang of ["ja", "en", "de"]) {
+        langSelect.value = lang;
+        langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(20);
+        const pTitle = document.getElementById("printSettingsTitle").textContent.trim();
+        const pClose = document.getElementById("printSettingsClose").getAttribute("aria-label") || "";
+        printCloseOk[lang] = pTitle.length > 0 && pClose.includes(pTitle);
+      }
+      langSelect.value = "en";
+      langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(20);
+
+      // 6. Clicking #statusCloseBtn moves focus out of #statusText before aria-hidden="true"
+      document.getElementById("diffBtn").click();
+      await wait(20);
+      document.getElementById("diffCloseBtn").click();
+      await wait(20);
+      // Trigger a normal status toast via opening alpha.md
+      alphaRow.click();
+      for (let i = 0; i < 40 && !statusTextEl.classList.contains("show"); i++) await wait(25);
+      statusCloseEl.focus();
+      statusCloseEl.click();
+      await wait(20);
+      const statusFocusMovedOut = !statusTextEl.contains(document.activeElement)
+        && statusTextEl.getAttribute("aria-hidden") === "true";
+
+      // 7. In <= 1100px stacked layout, #statusText stays clamped inside viewport even if #fileStatusBar is high up
+      alphaRow.click();
+      await wait(40);
+      const toastRect = statusTextEl.getBoundingClientRect();
+      const toastInViewportBounds = toastRect.top >= 11 && toastRect.bottom <= window.innerHeight + 1;
+
+      return {
+        modalZHierarchyOk,
+        stackedTopHigher,
+        zoomOpenBeforeModal,
+        zoomClosedAndInertDuringModal,
+        zoomUninertAfterModal,
+        bothFindAndMenuOpen,
+        menuClosedFindKept,
+        cancelledPointerdownNoLeak,
+        printCloseOk,
+        statusFocusMovedOut,
+        toastInViewportBounds,
+      };
+    },
+    { windowSize: "900,600", headScript: mockDirPickerHeadScript }
+  );
+
+  assert.equal(regressionResults.modalZHierarchyOk, true, "prompt/confirm/documentClose z-indexes sit above 1200-level modals");
+  assert.equal(regressionResults.stackedTopHigher, true, "stacked topmost modal gets dynamically higher z-index");
+  assert.equal(regressionResults.zoomOpenBeforeModal, true, "paneZoomMenu opened before modal");
+  assert.equal(regressionResults.zoomClosedAndInertDuringModal, true, "paneZoomMenu closes and becomes inert when modal opens");
+  assert.equal(regressionResults.zoomUninertAfterModal, true, "paneZoomMenu un-inerts when modal closes");
+  assert.equal(regressionResults.bothFindAndMenuOpen, true, "find bar and file context menu both open");
+  assert.equal(regressionResults.menuClosedFindKept, true, "Escape from findInput closes context menu first and keeps find bar open");
+  assert.equal(regressionResults.cancelledPointerdownNoLeak, true, "cancelled pointerdown on appMenuBtn does not leak stale return focus");
+  assert.deepEqual(regressionResults.printCloseOk, { ja: true, en: true, de: true }, "printSettingsCloseBtn has localized descriptive tooltip");
+  assert.equal(regressionResults.statusFocusMovedOut, true, "statusCloseBtn moves focus out of statusText before aria-hidden=true");
+  assert.equal(regressionResults.toastInViewportBounds, true, "status toast remains inside viewport bounds in <=1100px stacked layout");
+  console.log("OK dialog and toast regression checks (modal stacking, body popovers, Escape layering, toast clamping)");
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

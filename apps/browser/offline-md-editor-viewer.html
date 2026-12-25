@@ -319,7 +319,7 @@
     }
 
     .document-tab.is-active {
-      max-width: 380px;
+      max-width: min(380px, 100%);
       border-color: var(--line);
       border-bottom-color: var(--toolbar-bg);
       background: var(--panel-bg);
@@ -1610,7 +1610,7 @@
     }
 
     .prompt-overlay {
-      z-index: 60;
+      z-index: 1300;
     }
 
     .prompt-overlay[hidden] {
@@ -1671,7 +1671,7 @@
     }
 
     .confirm-overlay {
-      z-index: 61;
+      z-index: 1310;
     }
 
     .confirm-overlay[hidden] {
@@ -1679,7 +1679,7 @@
     }
 
     .document-close-overlay {
-      z-index: 62;
+      z-index: 1320;
     }
 
     .document-close-dialog {
@@ -8415,7 +8415,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const tabRect = tab.getBoundingClientRect();
         if (!stripRect.width || !tabRect.width) return;
         const margin = 4;
-        if (tabRect.left < stripRect.left) {
+        if (tabRect.width >= stripRect.width) {
+          documentTabs.scrollLeft = Math.max(0, documentTabs.scrollLeft + (tabRect.left - stripRect.left));
+        } else if (tabRect.left < stripRect.left) {
           documentTabs.scrollLeft = Math.max(0, documentTabs.scrollLeft - (stripRect.left - tabRect.left) - margin);
         } else if (tabRect.right > stripRect.right) {
           documentTabs.scrollLeft += (tabRect.right - stripRect.right) + margin;
@@ -10034,7 +10036,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         document.getElementById("printDarkLabel").textContent = t("preview.printSettings", "dark");
         document.getElementById("printScaleLabel").textContent = t("preview.printSettings", "scale");
         const closeLabel = t("about", "close");
-        document.getElementById("printSettingsClose").setAttribute("aria-label", closeLabel);
+        const printSettingsCloseBtn = document.getElementById("printSettingsClose");
+        const printSettingsCloseText = t("ui", "closeDocumentTab").replace("{name}", () => t("preview.printSettings", "title"));
+        if (typeof setUiTooltip === "function") setUiTooltip(printSettingsCloseBtn, printSettingsCloseText);
+        else printSettingsCloseBtn.setAttribute("aria-label", printSettingsCloseText || closeLabel);
         printColorToggle.checked = printColorEnabled;
         printDarkToggle.checked = printDarkEnabled;
         printScaleInput.value = String(printFontScale);
@@ -12686,6 +12691,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function handleFindKeydown(e) {
         if (e.key === "Escape") {
+          const hasHigherEscapeTarget = (typeof isAnyModalOverlayOpen === "function" && isAnyModalOverlayOpen())
+            || (typeof isAnyNativeDialogOpen === "function" && isAnyNativeDialogOpen())
+            || (typeof printSettingsPopover !== "undefined" && printSettingsPopover && !printSettingsPopover.classList.contains("hidden"))
+            || (typeof paneZoomMenu !== "undefined" && paneZoomMenu && !paneZoomMenu.hidden)
+            || (typeof sourceHeaderMoreMenu !== "undefined" && sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden"))
+            || (typeof appMenuPanel !== "undefined" && appMenuPanel && !appMenuPanel.classList.contains("hidden"))
+            || (typeof fileContextMenu !== "undefined" && fileContextMenu && !fileContextMenu.classList.contains("hidden"))
+            || (typeof documentTabContextMenu !== "undefined" && documentTabContextMenu && !documentTabContextMenu.classList.contains("hidden"));
+          if (hasHigherEscapeTarget) return;
           e.preventDefault();
           e.stopPropagation();
           closeFindBar();
@@ -13980,6 +13994,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return lengthDuration;
       }
 
+      function cancelStatusLiveTimers() {
+        for (const key of ["polite", "assertive"]) {
+          if (statusLiveTimers[key]) {
+            clearTimeout(statusLiveTimers[key]);
+            statusLiveTimers[key] = null;
+          }
+        }
+      }
+
       function announceStatusLive(message, assertive = false) {
         const text = String(message || "").trim();
         if (!text) return;
@@ -13988,10 +14011,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           ? (typeof statusLiveAssertive !== "undefined" ? statusLiveAssertive : null)
           : (typeof statusLivePolite !== "undefined" ? statusLivePolite : null);
         if (!region) return;
-        if (statusLiveTimers[key]) {
-          clearTimeout(statusLiveTimers[key]);
-          statusLiveTimers[key] = null;
-        }
+        cancelStatusLiveTimers();
         region.textContent = "";
         statusLiveTimers[key] = setTimeout(() => {
           statusLiveTimers[key] = null;
@@ -14004,10 +14024,19 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const bar = typeof fileStatusBar !== "undefined" ? fileStatusBar : null;
         if (bar && !bar.classList.contains("hidden") && typeof bar.getBoundingClientRect === "function" && typeof window !== "undefined") {
           const barRect = bar.getBoundingClientRect();
-          if (barRect.height > 0 && barRect.width > 0 && barRect.top < window.innerHeight && barRect.bottom > 0) {
-            const bottomOffset = Math.max(12, Math.ceil(window.innerHeight - barRect.top + 8));
-            statusText.style.bottom = `${bottomOffset}px`;
-            return;
+          const toastHeight = Math.max(48, Math.ceil((typeof statusText.getBoundingClientRect === "function" ? statusText.getBoundingClientRect().height : 0) || 56));
+          const defaultToastTop = window.innerHeight - 12 - toastHeight;
+          const overlapsBottomZone = barRect.height > 0
+            && barRect.width > 0
+            && barRect.top < window.innerHeight
+            && barRect.bottom > defaultToastTop - 4;
+          if (overlapsBottomZone) {
+            const desiredBottom = Math.max(12, Math.ceil(window.innerHeight - barRect.top + 8));
+            const maxBottom = Math.max(12, window.innerHeight - toastHeight - 12);
+            if (desiredBottom <= maxBottom) {
+              statusText.style.bottom = `${desiredBottom}px`;
+              return;
+            }
           }
         }
         statusText.style.bottom = "";
@@ -14017,6 +14046,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (statusHideTimer) {
           clearTimeout(statusHideTimer);
           statusHideTimer = null;
+        }
+        cancelStatusLiveTimers();
+        const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+        if (activeEl && typeof statusText !== "undefined" && statusText && typeof statusText.contains === "function" && statusText.contains(activeEl)) {
+          if (typeof activeEl.blur === "function") activeEl.blur();
+          if (typeof restoreWorkspaceFocus === "function") restoreWorkspaceFocus();
         }
         if (typeof statusText !== "undefined" && statusText) {
           statusText.classList.remove("show");
@@ -14400,6 +14435,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const modalOverlayStack = [];
       let lastWorkspaceFocusEl = null;
       let appMenuOpenerFocusEl = null;
+      let appMenuPendingOpenerEl = null;
+      let recentlyClosedAppMenuOpenerEl = null;
 
       function isAnyNativeDialogOpen() {
         return typeof document !== "undefined" && !!document.querySelector("dialog[open]");
@@ -14420,14 +14457,38 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return true;
       }
 
+      function closeTransientPopoversForModal() {
+        if (typeof closePrintSettings === "function") closePrintSettings(false);
+        if (typeof closePaneZoomMenu === "function") closePaneZoomMenu(false);
+        if (typeof closeSourceHeaderMoreMenu === "function") closeSourceHeaderMoreMenu(false);
+        if (typeof hideFileContextMenu === "function") hideFileContextMenu();
+        if (typeof hideDocumentTabContextMenu === "function") hideDocumentTabContextMenu();
+        if (typeof document !== "undefined") {
+          const copyMenu = document.getElementById("sharingCopyMenu");
+          if (copyMenu) copyMenu.hidden = true;
+        }
+      }
+
       function syncModalInertState() {
         if (typeof document === "undefined") return;
         const appRoot = document.querySelector(".app");
-        if (!appRoot) return;
         const topEntry = modalOverlayStack.length ? modalOverlayStack[modalOverlayStack.length - 1] : null;
-        for (const child of Array.from(appRoot.children)) {
-          child.inert = !!(topEntry && child !== topEntry.overlay);
+        if (appRoot) {
+          for (const child of Array.from(appRoot.children)) {
+            child.inert = !!(topEntry && child !== topEntry.overlay);
+          }
         }
+        // Keep body-level popovers inert while a modal is open, never touching #statusText, <dialog>, or live regions.
+        for (const popoverId of ["paneZoomMenu", "printSettingsPopover", "sharingCopyMenu"]) {
+          const el = document.getElementById(popoverId);
+          if (el) el.inert = !!topEntry;
+        }
+        // Ensure stacked overlays strictly layer in stack order (topmost always visually above lower overlays).
+        modalOverlayStack.forEach((item, idx) => {
+          if (item && item.overlay && item.overlay.style) {
+            item.overlay.style.zIndex = String(1300 + idx * 10);
+          }
+        });
       }
 
       function resolveWorkspaceFallbackFocus() {
@@ -14493,16 +14554,19 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (typeof document === "undefined") return { returnFocus: null, returnFileListRow: null };
         const activeEl = document.activeElement;
         const inAppMenu = activeEl && typeof appMenuPanel !== "undefined" && appMenuPanel && appMenuPanel.contains(activeEl);
-        const fromClosedAppMenu = (!activeEl || activeEl === document.body) && !!appMenuOpenerFocusEl;
-        const returnFocus = (inAppMenu || fromClosedAppMenu)
+        const fromClosedAppMenu = (!activeEl || activeEl === document.body) && !!recentlyClosedAppMenuOpenerEl;
+        const returnFocus = inAppMenu
           ? (appMenuOpenerFocusEl || resolveWorkspaceFallbackFocus())
-          : (activeEl && activeEl !== document.body ? activeEl : resolveWorkspaceFallbackFocus());
+          : (fromClosedAppMenu
+            ? recentlyClosedAppMenuOpenerEl
+            : (activeEl && activeEl !== document.body ? activeEl : resolveWorkspaceFallbackFocus()));
         const returnFileListRow = typeof getFocusedFileListRow === "function" ? getFocusedFileListRow() : null;
         return { returnFocus, returnFileListRow };
       }
 
       function openModalOverlay(overlay, options = {}) {
         if (!overlay) return;
+        closeTransientPopoversForModal();
         const existingIdx = modalOverlayStack.findIndex((item) => item.overlay === overlay);
         if (existingIdx !== -1) {
           const [existing] = modalOverlayStack.splice(existingIdx, 1);
@@ -14536,12 +14600,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (idx === -1) {
           if (!overlay.hidden) {
             overlay.hidden = true;
+            if (overlay.style) overlay.style.zIndex = "";
             syncModalInertState();
           }
           return false;
         }
         const [entry] = modalOverlayStack.splice(idx, 1);
         overlay.hidden = true;
+        if (overlay.style) overlay.style.zIndex = "";
         syncModalInertState();
         if (options.restoreFocus !== false) {
           const nextTop = modalOverlayStack.length ? modalOverlayStack[modalOverlayStack.length - 1] : null;
@@ -15496,7 +15562,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           load: () => readTauriMarkdownFile(path),
         });
         if (!state) return null;
-        if (knownEntry) {
+        if (knownEntry && activeDocumentId === state.id) {
           dirState.entryPath = knownEntry.path;
           dirState.entryTauriPath = knownEntry.tauriPath || path;
           expandAncestorsForPath(knownEntry.path);
@@ -19188,7 +19254,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function focusFileListRow({ path, kind }) {
         const rowClass = kind === "dir" ? "file-list-dir" : "file-list-item";
-        fileList.querySelector(`.${rowClass}[data-path="${CSS.escape(path)}"]`)?.focus({ preventScroll: true });
+        const row = fileList.querySelector(`.${rowClass}[data-path="${CSS.escape(path)}"]`);
+        if (row && typeof row.focus === "function") {
+          row.focus({ preventScroll: true });
+          return row;
+        }
+        return null;
       }
 
       // キーで名前を変える・コピーする・貼る対象。開いている文書の行とは限らない。
@@ -19605,10 +19676,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       async function loadDirectoryEntry(entry) {
+        const activeAtStart = activeDocumentId;
+        const intentEpochAtStart = typeof userTabIntentEpoch === "number" ? userTabIntentEpoch : 0;
         if (entry.tauriPath) {
           const entryName = entry.name || getPathFileName(entry.tauriPath);
           const rootPath = typeof dirState.handle === "string" ? dirState.handle : "";
           const state = await openDocumentTab({
+            activeAtStart,
+            intentEpochAtStart,
             fileName: entryName,
             tauriPath: entry.tauriPath,
             fileHandle: getTauriFileHandle(entry.tauriPath),
@@ -19623,16 +19698,20 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             load: () => readTauriMarkdownFile(entry.tauriPath),
           });
           if (!state) return;
-          dirState.entryPath = entry.path;
-          dirState.entryTauriPath = entry.tauriPath || "";
-          dirState.selectedPaths.clear();
-          updateActiveSelection(entry.path, dirState.selectedPaths);
+          if (activeDocumentId === state.id) {
+            dirState.entryPath = entry.path;
+            dirState.entryTauriPath = entry.tauriPath || "";
+            dirState.selectedPaths.clear();
+            updateActiveSelection(entry.path, dirState.selectedPaths);
+          }
           return state;
         }
         // BUG-LOAD-BINARY-WEB-001: binary 拒否時は entryPath / selection を更新しない（Tauri 分岐と揃える）。
         const file = entry.fileHandle ? await entry.fileHandle.getFile() : entry.file;
         if (!file) return;
         const state = await openDocumentTab({
+          activeAtStart,
+          intentEpochAtStart,
           fileName: file.name,
           fileHandle: entry.fileHandle || null,
           viewModeKey: file,
@@ -19647,10 +19726,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
         if (!state) return;
         if (!entry.fileHandle) state.readingDirectoryFile = file;
-        dirState.entryPath = entry.path;
-        dirState.entryTauriPath = "";
-        dirState.selectedPaths.clear();
-        updateActiveSelection(entry.path, dirState.selectedPaths);
+        if (activeDocumentId === state.id) {
+          dirState.entryPath = entry.path;
+          dirState.entryTauriPath = "";
+          dirState.selectedPaths.clear();
+          updateActiveSelection(entry.path, dirState.selectedPaths);
+        }
         return state;
       }
 
@@ -20952,12 +21033,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             setAppDocumentTitle(trimmedName);
           }
         }
+        const prevRows = typeof captureFileListVisibleRows === "function" ? captureFileListVisibleRows() : [];
+        const prevIdx = prevRows.findIndex((row) => row.path === oldDisplayPath && row.kind === entry.kind);
         if (typeof scheduleSessionSave === "function") scheduleSessionSave();
         dirState.selectedPaths.clear();
         dirState.lastSelectedPath = "";
         renderFileList();
-        if (typeof focusFileListRow === "function") {
-          focusFileListRow({ path: entry.path, kind: entry.kind });
+        const focusedRow = typeof focusFileListRow === "function"
+          ? focusFileListRow({ path: entry.path, kind: entry.kind })
+          : null;
+        if (!focusedRow && typeof focusNeighborFileListRow === "function") {
+          focusNeighborFileListRow(prevRows, prevIdx);
         }
         setStatus(t("status", "renameDone"), false);
       }
@@ -22793,11 +22879,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function openAppMenu() {
         const activeEl = document.activeElement;
-        if (activeEl && activeEl !== document.body && !appMenuPanel.contains(activeEl)) {
-          if (activeEl !== appMenuBtn || !appMenuOpenerFocusEl) {
-            appMenuOpenerFocusEl = activeEl;
-          }
+        if (appMenuPendingOpenerEl) {
+          appMenuOpenerFocusEl = appMenuPendingOpenerEl;
+          appMenuPendingOpenerEl = null;
+        } else if (activeEl && activeEl !== document.body && !appMenuPanel.contains(activeEl)) {
+          appMenuOpenerFocusEl = activeEl;
+        } else {
+          appMenuOpenerFocusEl = resolveWorkspaceFallbackFocus();
         }
+        recentlyClosedAppMenuOpenerEl = null;
         appMenuPanel.classList.remove("hidden");
         positionAppMenu();
         appMenuBtn.setAttribute("aria-expanded", "true");
@@ -22807,21 +22897,22 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const wasOpen = !appMenuPanel.classList.contains("hidden");
         appMenuPanel.classList.add("hidden");
         appMenuBtn.setAttribute("aria-expanded", "false");
+        appMenuPendingOpenerEl = null;
+        const saved = appMenuOpenerFocusEl;
+        appMenuOpenerFocusEl = null;
         if (restoreFocus && wasOpen) {
-          const target = isElementFocusableAndVisible(appMenuOpenerFocusEl) ? appMenuOpenerFocusEl : appMenuBtn;
+          recentlyClosedAppMenuOpenerEl = null;
+          const target = isElementFocusableAndVisible(saved) ? saved : appMenuBtn;
           if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
-          appMenuOpenerFocusEl = null;
           return;
         }
-        if (wasOpen && !restoreFocus) {
-          const saved = appMenuOpenerFocusEl;
+        if (wasOpen && !restoreFocus && saved) {
+          recentlyClosedAppMenuOpenerEl = saved;
           window.setTimeout(() => {
-            if (appMenuOpenerFocusEl === saved && appMenuPanel.classList.contains("hidden")) {
-              appMenuOpenerFocusEl = null;
-            }
+            if (recentlyClosedAppMenuOpenerEl === saved) recentlyClosedAppMenuOpenerEl = null;
           }, 0);
         } else {
-          appMenuOpenerFocusEl = null;
+          recentlyClosedAppMenuOpenerEl = null;
         }
       }
 
@@ -22837,10 +22928,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (appMenuPanel.classList.contains("hidden")) {
           const activeEl = document.activeElement;
           if (activeEl && activeEl !== document.body && activeEl !== appMenuBtn && !appMenuPanel.contains(activeEl)) {
-            appMenuOpenerFocusEl = activeEl;
+            appMenuPendingOpenerEl = activeEl;
+          } else {
+            appMenuPendingOpenerEl = null;
           }
         }
       });
+      const clearPendingAppMenuOpener = () => {
+        if (!appMenuPendingOpenerEl) return;
+        const pending = appMenuPendingOpenerEl;
+        window.setTimeout(() => {
+          if (appMenuPendingOpenerEl === pending && appMenuPanel.classList.contains("hidden")) {
+            appMenuPendingOpenerEl = null;
+          }
+        }, 0);
+      };
+      appMenuBtn.addEventListener("pointercancel", clearPendingAppMenuOpener);
+      window.addEventListener("pointerup", clearPendingAppMenuOpener);
 
       appMenuBtn.addEventListener("click", (e) => {
         e.stopPropagation();

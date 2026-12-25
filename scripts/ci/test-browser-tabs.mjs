@@ -685,7 +685,7 @@ try {
 
   assert.equal(ellipsisResults.inactiveTabDirty, true, "inactive tab has unsaved marker");
   assert.equal(ellipsisResults.inactiveTabLast6.ok, true, `XL inactive unsaved tab keeps last 6 chars visible: ${JSON.stringify(ellipsisResults.inactiveTabLast6)}`);
-  assert.equal(ellipsisResults.activeTabMaxWidth, "380px", "active tab max-width widened to 380px");
+  assert.equal(ellipsisResults.activeTabMaxWidth, "min(380px, 100%)", "active tab max-width widened to min(380px, 100%)");
   assert.equal(ellipsisResults.headerFullText, ellipsisResults.long2, "#currentFileName textContent stays exact full filename");
   assert.equal(ellipsisResults.tab1Title, ellipsisResults.long1, "tab tooltip keeps full filename");
   assert.ok(ellipsisResults.option1Text.includes("…") && ellipsisResults.option1Text.includes("第01回_最終版.md"), `tab dropdown option uses middle ellipsis: ${ellipsisResults.option1Text}`);
@@ -693,6 +693,46 @@ try {
   assert.equal(ellipsisResults.deepRowTitle, ellipsisResults.deepPath, "file-list row tooltip keeps full path");
   assert.equal(ellipsisResults.deepRowFullText, ellipsisResults.deepName, "file-list row textContent stays exact full filename");
   console.log("OK middle-ellipsis visibility in XL inactive unsaved tab and 180px depth-3 file list");
+
+  // Scenario D: Narrow 500px viewport active tab clamps width to strip and does not oscillate on re-selection
+  const narrowTabResults = runChromiumScenario(
+    "narrow-active-tab-clamp",
+    async () => {
+      const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+      const openBtn = document.getElementById("openBtn");
+      const tabsEl = document.getElementById("documentTabs");
+      const longName = "2026年度_町内会_議事録_総会資料_非常に長いファイル名テスト_最終版.md";
+      window.__NEXT_FILES__.push([window.__MAKE_HANDLE__(longName, "# Narrow\n")]);
+      openBtn.click();
+      for (let i = 0; i < 40; i++) {
+        const cur = document.querySelector("#documentTabs .document-tab.is-active .document-tab-name")?.textContent || "";
+        if (cur === longName) break;
+        await wait(20);
+      }
+      await wait(40);
+      const activeTab = document.querySelector("#documentTabs .document-tab.is-active");
+      const stripRect = tabsEl.getBoundingClientRect();
+      const tabRect = activeTab.getBoundingClientRect();
+      const scroll1 = tabsEl.scrollLeft;
+      activeTab.querySelector(".document-tab-select").click();
+      await wait(25);
+      const scroll2 = tabsEl.scrollLeft;
+      activeTab.querySelector(".document-tab-select").click();
+      await wait(25);
+      const scroll3 = tabsEl.scrollLeft;
+      return {
+        tabFitsStrip: tabRect.width <= stripRect.width + 1.5,
+        scrollStable: scroll1 === scroll2 && scroll2 === scroll3,
+        tabWidth: Math.round(tabRect.width),
+        stripWidth: Math.round(stripRect.width),
+      };
+    },
+    { windowSize: "500,700", headScript: mockFileOpenerHeadScript }
+  );
+
+  assert.equal(narrowTabResults.tabFitsStrip, true, `narrow active tab fits strip (${narrowTabResults.tabWidth} <= ${narrowTabResults.stripWidth})`);
+  assert.equal(narrowTabResults.scrollStable, true, "re-selecting active tab in narrow strip does not oscillate scrollLeft");
+  console.log("OK narrow viewport active tab width clamp and stable scroll");
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

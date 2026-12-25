@@ -606,6 +606,9 @@ assert.match(html, /if \(!licenseTextsOverlay\.hidden\) \{ closeLicenseTextsDial
 assert.match(html, /if \(!aboutOverlay\.hidden\) \{ closeAboutDialog\(\); return; \}/);
 assert.match(html, /status\.noFilesMatchFilter/);
 assert.match(html, /const documentStates = new Map\(\)/, "document states are stored independently");
-assert.match(html, /const documentId = activeDocumentId;[\s\S]*const snapshot = \{[\s\S]*text: source\.value/, "save captures its target document before awaiting");
+assert.match(html, /async function saveFile\((?:(?!await )[\s\S])*const documentId = activeDocumentId;(?:(?!await )[\s\S])*const snapshot = getSaveSnapshot\(state\);/,
+  "save captures its target document before awaiting");
+assert.match(html, /function getSaveSnapshot\(state\) \{\s*const front = state\.id === activeDocumentId;[\s\S]*?text: front \? source\.value : state\.text,/,
+  "the document in front is read from the screen, any other from its own state");
 
 console.log("OK browser editor state contracts");

@@ -6465,6 +6465,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           savedAt: null,                  // when this text was last saved (Date.now()), shown in the status bar
           lastSave: null,                 // what undoLastSave puts back: the file as it was before the last save
           download: null,                 // the last download: its name, time, text and format
+          fileWork: null,                 // promise of the last save or undo of the file, while one is running or waiting
+          pickPending: false,             // true from Save As until a file has been chosen or declined
           viewMode: "markdown",           // 旧: currentFileViewMode（"markdown" | "plain"）
           previewAutoCollapsed: false,    // 旧: previewAutoCollapsed（true while a non-Markdown file is loaded）
           baselineText: "",               // last loaded/saved text for unsaved diff
@@ -12279,24 +12281,27 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return t("ui", state.buffer ? "downloadedCopyAt" : "downloadedAt").replace("{time}", formatClockTime(state.download.at));
       }
 
+      // 下の帯と、下の帯が見えないときの知らせ（showSavedNotice）で、同じ文を出す。
+      function getSaveStateLabel(state) {
+        if (isDownloadCurrent(state)) return getDownloadedAtLabel(state);
+        if (state.unsaved) return `● ${t("ui", "unsavedDocument")}`;
+        return state.savedAt ? getSavedAtLabel(state.savedAt) : "";
+      }
+
       // 下の帯の左端。保存した時刻は、次に直すまで出す。「保存前に戻す」は、続きを打っても残す。
       function renderSaveState() {
-        const { unsaved, savedAt } = fileState;
-        const downloaded = isDownloadCurrent(getDocumentState());
-        let text = "";
-        if (downloaded) {
-          text = getDownloadedAtLabel(getDocumentState());
-        } else if (unsaved) {
-          text = `● ${t("ui", "unsavedDocument")}`;
-        } else if (savedAt) {
-          text = getSavedAtLabel(savedAt);
-        }
-        const canUndo = canUndoLastSave();
+        const state = getDocumentState();
+        const text = getSaveStateLabel(state);
+        const canUndo = canUndoLastSave(state);
         undoSaveBtn.hidden = !canUndo;
-        if (!canUndo) removeNotice("saved", activeDocumentId);
+        if (!canUndo || !text) {
+          removeNotice("saved", state.id);
+        } else if (saveStateText.textContent !== text) {
+          state.notices.find((notice) => notice.kind === "saved")?.applyTexts();
+        }
         saveStateText.textContent = text;
-        saveStateGroup.classList.toggle("is-unsaved", !!unsaved && !downloaded);
-        saveStateGroup.hidden = !text;
+        saveStateGroup.classList.toggle("is-unsaved", state.unsaved && !isDownloadCurrent(state));
+        saveStateGroup.hidden = !text && !canUndo;
       }
 
       function setDirtyState(isDirty) {
@@ -12433,7 +12438,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const choice = await openDocumentCloseDialog(state);
           if (choice === "cancel") return false;
           if (choice === "save") {
-            const result = await runSave({ documentId, showDocumentOnFailure: true });
+            // 聞いている間に、先に始めた保存が終わっていれば、もう保存する物は無い。
+            const result = !state.unsaved || await runSave({ documentId, showDocumentOnFailure: true });
             const savedState = getDocumentState(documentId);
             if (!savedState) return false;
             if (result === "downloaded") {
@@ -12444,7 +12450,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               if (!getDocumentState(documentId)) return false;
               // 聞いている間に続きを打っていたら、その分はまだ受け取っていない。初めから聞き直す。
               if (!isDownloadCurrent(savedState)) return requestCloseDocument(documentId);
-            } else if (savedState.unsaved) return false;
+            } else if (savedState.unsaved) {
+              // 書いている間に続きを打っていたら、聞き直す。保存をやめたか失敗したときは、閉じない。
+              return result ? requestCloseDocument(documentId) : false;
+            }
           }
         }
         const wasActive = activeDocumentId === documentId;
@@ -13421,20 +13430,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return new Uint8Array(arr);
       }
 
+      // 保存する中身を、このファイルを開くときと同じ読み方で読み直して比べる。Encoding.js どうしで
+      // 比べると、書けてもブラウザでは読めない文字（EUC-JP の「〜」など）を見逃す。
       function detectEncodingLoss(content, encoding, lineEnding) {
-        const encMap = { shift_jis: "SJIS", "euc-jp": "EUCJP", "iso-2022-jp": "JIS" };
-        const to = encMap[encoding];
-        if (!to) return false;
-        const normalized = applyLineEnding(content, lineEnding);
-        const encoded = Encoding.convert(new TextEncoder().encode(normalized), { to, from: "UTF8" });
-        const roundtrip = Encoding.codeToString(Encoding.convert(encoded, { to: "UNICODE", from: to }));
-        return roundtrip !== normalized;
+        if (!["shift_jis", "euc-jp", "iso-2022-jp"].includes(encoding)) return false;
+        const bytes = encodeFileContent(content, encoding, false, lineEnding);
+        try {
+          return decodeBuffer(bytes, encoding, { fatal: true }) !== applyLineEnding(content, lineEnding);
+        } catch (_err) {
+          return true;
+        }
       }
 
       // 開いたファイルに、その文字コードでは読めないバイトがあるか。画面では「�」になっていて、
       // 保存すると元のバイトは失われる。保存した後の buffer には残らないので、毎回ここで見る。
+      // 失われると分かって保存した文字は、ここでは数えない（画面には、元の文字のまま残っている）。
       function hasUnreadableBytes(state) {
-        if (!state.buffer) return false;
+        if (!state.buffer || !state.baselineText.includes("\uFFFD")) return false;
         try {
           decodeBuffer(state.buffer, state.encoding === "auto" ? "utf-8" : state.encoding, { fatal: true });
           return false;
@@ -13682,8 +13694,6 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function reportSaveFailure(err, documentId) {
-        // 保存中にもう一度保存を押しただけ。先の保存が続いている。
-        if (getSaveErrorCode(err) === "SAVE_IN_PROGRESS") return;
         const state = getDocumentState(documentId);
         const title = () => t("status", "saveNotDone").replace("{name}", () => getDocumentTabLabel(state));
         const text = () => describeSaveError(err);
@@ -13699,6 +13709,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               { label: () => t("ui", "saveAs"), run: save(true) },
             ],
           });
+          // 「保存できていません」と「✓ 保存しました」を並べない。
+          state.savedAt = null;
+          if (documentId === activeDocumentId) renderSaveState();
         }
         // 帯は、その文書が前にあるときしか見えない。後ろにあるか、もう閉じたときは、お知らせでも出す。
         if (documentId !== activeDocumentId) {
@@ -13712,26 +13725,56 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (activeDocumentId !== documentId) return;
         const focused = document.activeElement;
         // 閉じたばかりの確認の窓のボタンは、見えなくなっても、次に描くまで枠を持っている。
-        const lost = !focused || focused === document.body || focused === saveBtn || !focused.getClientRects().length;
+        const lost = !focused || focused === document.body || focused === saveBtn || focused.hidden ||
+          !focused.getClientRects().length;
         if (lost) source.focus({ preventScroll: true });
       }
 
       // 保存を始める所（ボタン・キー・閉じるとき・知らせの帯）は、どれもここを通す。
       // 失敗は、その文書の帯に残す。保存できたときは true、直接保存できないブラウザでダウンロードを
       // 始めたときは "downloaded" を返す（文書は未保存のまま）。
+      // 同じ文書をまだ書いている途中なら、終わるのを待ってから、残った続きを保存する。
       async function runSave(options = {}) {
         const documentId = options.documentId || activeDocumentId;
-        try {
-          const result = await saveFile({ documentId, forcePick: !!options.forcePick });
-          if (!result) return false;
-          removeNotice("saveFailed", documentId);
-          removeNotice("undoFailed", documentId);
-          return result;
-        } catch (err) {
-          if (options.showDocumentOnFailure) selectDocumentTab(documentId);
-          reportSaveFailure(err, documentId);
-          return false;
-        }
+        const forcePick = !!options.forcePick;
+        const state = getDocumentState(documentId);
+        const save = async () => {
+          try {
+            const result = await saveFile({ documentId, forcePick });
+            if (!result) return false;
+            removeNotice("saveFailed", documentId);
+            removeNotice("undoFailed", documentId);
+            return result;
+          } catch (err) {
+            if (options.showDocumentOnFailure) selectDocumentTab(documentId);
+            reportSaveFailure(err, documentId);
+            return false;
+          } finally {
+            if (state && forcePick) state.pickPending = false;
+          }
+        };
+        if (!state) return save();
+        // 保存先を選び終わる前に、もう一度「別名で保存」を押しただけ。窓を 2 回は出さない。
+        if (forcePick && state.pickPending) return false;
+        if (forcePick) state.pickPending = true;
+        if (!state.fileWork) return queueFileWork(state, save);
+        return queueFileWork(state, (earlier) => {
+          if (state.closed) return false;
+          if (!forcePick && !state.unsaved) return true;
+          // 先の保存を使う人がやめたか、失敗して帯が出ている。同じことを続けて聞かない。
+          if (!earlier && !forcePick && !options.showDocumentOnFailure) return false;
+          return save();
+        });
+      }
+
+      // 同じ文書のファイルを書き換える仕事（保存と「保存前に戻す」）は、頼まれた順に 1 つずつ行う。
+      // 先の仕事が無ければ、待たずに始める（保存先の窓は、押した直後でないと開けない）。
+      function queueFileWork(state, work) {
+        const done = state.fileWork ? state.fileWork.catch(() => false).then(work) : work();
+        state.fileWork = done;
+        const finish = () => { if (state.fileWork === done) state.fileWork = null; };
+        done.then(finish, finish);
+        return done;
       }
 
       async function writeFileHandleBytes(targetHandle, data, expected) {
@@ -13780,6 +13823,24 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
       }
 
+      // 保存する物: 今の文章と、文字コード・BOM・改行。前に出ている文書は、画面から読む。
+      // 文字コードを替えるかを聞いている間は、欄の値はまだ決まっていないので、今の文字コードを使う。
+      function getSaveSnapshot(state) {
+        const front = state.id === activeDocumentId;
+        const encoding = front && !state.encodingChangeInProgress ? encodingSelect.value : state.encoding;
+        return {
+          text: front ? source.value : state.text,
+          encoding: encoding === "auto" ? "utf-8" : encoding,
+          bom: front ? bomCheckbox.checked : state.bom,
+          lineEnding: front ? lineEndingSelect.value : state.lineEnding,
+        };
+      }
+
+      function isSaveSnapshotCurrent(state, snapshot) {
+        const now = getSaveSnapshot(state);
+        return Object.keys(now).every((key) => now[key] === snapshot[key]);
+      }
+
       async function saveFile(options = {}) {
         const documentId = activeDocumentId;
         const saveDocumentId = options.documentId || documentId;
@@ -13789,18 +13850,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           return;
         }
         const forcePick = !!options.forcePick;
-        const snapshot = {
-          text: source.value,
-          encoding: encodingSelect.value === "auto" ? "utf-8" : encodingSelect.value,
-          bom: bomCheckbox.checked,
-          lineEnding: lineEndingSelect.value,
-        };
-        if (saveDocumentId !== activeDocumentId) {
-          snapshot.text = state.text;
-          snapshot.encoding = state.encoding === "auto" ? "utf-8" : state.encoding;
-          snapshot.bom = state.bom;
-          snapshot.lineEnding = state.lineEnding;
-        }
+        const snapshot = getSaveSnapshot(state);
         // Reject a simultaneous save for this document before displaying another picker.
         if (state.saveInProgress) throw createSaveError("SAVE_IN_PROGRESS", editingText("stale"));
         state.saveInProgress = true;
@@ -13824,6 +13874,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           if (!supportsFsAccess) return await downloadDocument(state, snapshot, forcePick);
           const handleState = await ensureWritableHandle({ forcePick, documentId: saveDocumentId });
+          if (forcePick) state.pickPending = false;
           if (!handleState) {
             return;
           }
@@ -13874,28 +13925,24 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               directoryRootHandle: dir || null, directoryRootPath: dir, directoryRootName: dir,
               directoryEntryPath: "", directoryEntryTauriPath: destination.tauriPath || "" });
           }
-          const current = saveDocumentId === activeDocumentId ? source.value : target.text;
-          const encoding = saveDocumentId === activeDocumentId ? encodingSelect.value : target.encoding;
-          const bom = saveDocumentId === activeDocumentId ? bomCheckbox.checked : target.bom;
-          const ending = saveDocumentId === activeDocumentId ? lineEndingSelect.value : target.lineEnding;
           target.buffer = bytes.buffer;
           target.emptiedByPicker = false;
           target.savedAt = Date.now();
-          target.text = current;
+          target.text = getSaveSnapshot(target).text;
           target.baselineText = snapshot.text;
-          target.unsaved = current !== snapshot.text || (encoding === "auto" ? "utf-8" : encoding) !== snapshot.encoding ||
-            bom !== snapshot.bom || ending !== snapshot.lineEnding;
+          target.unsaved = !isSaveSnapshotCurrent(target, snapshot);
           if (!target.unsaved) Object.assign(target, { encoding: snapshot.encoding, bom: snapshot.bom, lineEnding: snapshot.lineEnding });
           if (activeDocumentId === saveDocumentId) {
             setAppDocumentTitle(target.name);
-            if (!target.unsaved) setEncodingSelectValue(target.encoding);
+            if (!target.unsaved && !target.encodingChangeInProgress) setEncodingSelectValue(target.encoding);
             setDirtyState(target.unsaved);
             // 下の帯に時刻が出る。前のお知らせが残っていれば、ここで消す。
             const visible = isSaveStateVisible();
             const undoable = !visible && canUndoLastSave(target);
             if (undoable) showSavedNotice(target);
             else removeNotice("saved", saveDocumentId);
-            setStatus(visible || undoable ? "" : t("status", forcePick ? "saveAsDone" : "saveDone"), false);
+            const message = target.unsaved ? getSaveStateLabel(target) : t("status", forcePick ? "saveAsDone" : "saveDone");
+            setStatus(visible || undoable ? "" : message, false);
           } else renderDocumentTabs();
           return true;
         } finally { state.saveInProgress = false; }
@@ -13936,13 +13983,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function isDownloadCurrent(state) {
         const download = state?.download;
         if (!download) return false;
-        const front = state.id === activeDocumentId;
-        const encoding = front ? encodingSelect.value : state.encoding;
-        return (front ? source.textLength : state.text.length) === download.text.length &&
-          (encoding === "auto" ? "utf-8" : encoding) === download.encoding &&
-          (front ? bomCheckbox.checked : state.bom) === download.bom &&
-          (front ? lineEndingSelect.value : state.lineEnding) === download.lineEnding &&
-          (front ? source.value : state.text) === download.text;
+        const length = state.id === activeDocumentId ? source.textLength : state.text.length;
+        return length === download.text.length && isSaveSnapshotCurrent(state, download);
       }
 
       // 「保存前に戻す」が戻す物。直前の保存 1 回分だけ持つ。保存前が無いか空のときは、戻す物が無い。
@@ -13965,9 +14007,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       // 下の帯が見えない表示で保存したときの知らせ。戻すボタンを、押せる所に出す。
       function showSavedNotice(state) {
-        const { id: documentId, savedAt } = state;
+        const documentId = state.id;
         showNotice({
-          kind: "saved", documentId, title: () => getSavedAtLabel(savedAt),
+          kind: "saved", documentId, title: () => getSaveStateLabel(state),
           actions: [{ label: () => t("ui", "undoSave"), run: () => undoLastSave(documentId) }],
         });
       }
@@ -13976,8 +14018,22 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       // 保存した後にファイルがほかで変わっていたら、書かない。
       async function undoLastSave(documentId = activeDocumentId) {
         const state = getDocumentState(documentId);
-        if (!canUndoLastSave(state) || state.saveInProgress) return;
+        if (!canUndoLastSave(state)) return;
+        await queueFileWork(state, async () => {
+          await putBackLastSave(state);
+          return true;
+        });
+      }
+
+      async function putBackLastSave(state) {
+        if (!canUndoLastSave(state)) return;
+        const documentId = state.id;
         const { lastSave, handle, buffer: written } = state;
+        const setUnsaved = (unsaved) => {
+          if (documentId === activeDocumentId) return setDirtyState(unsaved);
+          state.unsaved = unsaved;
+          renderDocumentTabs();
+        };
         state.saveInProgress = true;
         try {
           if (!isTauri && await handle.requestPermission({ mode: "readwrite" }) !== "granted") {
@@ -13988,7 +14044,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (!equalFileBytes(current, written)) throw createSaveError("FILE_CHANGED", t("status", "undoSaveChanged"));
           // 待つ間に、閉じた・読み直した・読み取りに替えた。
           if (state.closed || state.lastSave !== lastSave || !canUndoLastSave(state)) return;
-          await writeSaveTarget(handle, new Uint8Array(lastSave.bytes), written);
+          // 書いた後のファイルには、今の文章が無い。書き終わる前に閉じても聞けるように、先に未保存にする。
+          const saved = state.unsaved ? null : getSaveSnapshot(state);
+          setUnsaved(true);
+          try {
+            await writeSaveTarget(handle, new Uint8Array(lastSave.bytes), written);
+          } catch (err) {
+            if (!state.closed && saved && isSaveSnapshotCurrent(state, saved)) setUnsaved(false);
+            throw err;
+          }
           if (state.closed) return;
           // buffer も戻す。ファイルと違うままだと、次の保存が「ほかで変わった」と断られる。
           Object.assign(state, lastSave.link, { buffer: lastSave.buffer, baselineText: lastSave.baselineText,

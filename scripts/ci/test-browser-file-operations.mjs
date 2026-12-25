@@ -458,6 +458,7 @@ const saveContext = {
   detectEncodingLoss: () => false,
   hasUnreadableBytes: () => false,
   isSaveStateVisible: () => false,
+  getSaveStateLabel: state => state.unsaved ? "still unsaved" : "saved",
   equalFileBytes: (a, b) => Buffer.from(a).equals(Buffer.from(b)),
   showSavedNotice: () => {},
   removeNotice: () => {},
@@ -471,7 +472,7 @@ saveContext.documentStates = new Map([
 ]);
 saveContext.getDocumentState = (id = saveContext.activeDocumentId) => saveContext.documentStates.get(id) || null;
 vm.runInNewContext(`${extractFunction("createSaveError")}\nthis.createSaveError = createSaveError;`, saveContext);
-for (const name of ["writeSaveTarget", "createLastSave", "canUndoLastSave", "saveFile"]) {
+for (const name of ["getSaveSnapshot", "isSaveSnapshotCurrent", "writeSaveTarget", "createLastSave", "canUndoLastSave", "saveFile"]) {
   vm.runInNewContext(`${extractFunction(name)}\nthis.${name} = ${name};`, saveContext);
 }
 const saveA = saveContext.saveFile();
@@ -515,6 +516,8 @@ let releaseWrite;
 const waiting = new Promise(resolve => {
   saveContext.writeFileHandleBytes = () => new Promise(finish => { releaseWrite = finish; resolve(); });
 });
+const messages = [];
+saveContext.setStatus = text => { messages.push(text); };
 const pendingSave = saveContext.saveFile();
 await waiting;
 await assert.rejects(saveContext.saveFile(), { message: "stale", code: "SAVE_IN_PROGRESS" });
@@ -524,6 +527,7 @@ await pendingSave;
 assert.equal(b.text, "B newer");
 assert.equal(b.baselineText, "B before");
 assert.equal(b.unsaved, true);
+assert.equal(messages.at(-1), "still unsaved", "the message does not claim that the newer text was saved");
 
 // A failed recovery write must permit cancel without changing the file or baseline.
 const disk = new TextEncoder().encode("B before").buffer;
@@ -625,7 +629,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
       setEncodingSelectValue: () => {}, setAppDocumentTitle: () => {}, renderDocumentTabs: () => {},
       setDirtyState: dirty => { state.unsaved = dirty; },
       detectEncodingLoss: () => { log.push("check characters"); return false; },
-      isSaveStateVisible: () => context.barVisible, barVisible: true,
+      isSaveStateVisible: () => context.barVisible, barVisible: true, getSaveStateLabel: () => "label",
       showSavedNotice: state => { context.savedNotice = state; }, removeNotice: kind => { log.push("remove " + kind); },
       showNotice: notice => { context.notice = { kind: notice.kind, title: notice.title(), text: notice.text() }; },
       decodeMarkdownBuffer: buffer => ({ text: new TextDecoder().decode(buffer) }),
@@ -644,7 +648,8 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
     });
     for (const name of ["applyLineEnding", "encodeFileContent", "equalFileBytes", "createSaveError", "readSaveTarget",
       "decodeBuffer", "hasUnreadableBytes", "writeFileHandleBytes", "writeSaveTarget", "getSuggestedSaveName", "refillPickedFile",
-      "ensureWritableHandle", "createLastSave", "canUndoLastSave", "undoLastSave", "saveFile"]) {
+      "ensureWritableHandle", "createLastSave", "canUndoLastSave", "queueFileWork", "undoLastSave", "putBackLastSave",
+      "getSaveSnapshot", "isSaveSnapshotCurrent", "saveFile"]) {
       vm.runInContext(extractFunction(name), context);
     }
     return { context, state, file, other, picked, log, questions, statuses,
@@ -843,6 +848,38 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   assert.equal(overtaken.onDisk(), "other app");
   assert.equal(overtaken.context.notice.text, "undoSaveChanged");
 
+  assert.equal(overtaken.state.unsaved, false, "the file still has the text on screen, so nothing is unsaved");
+
+  // While the file is being put back, the text on screen is in no file: closing must ask from the start.
+  for (const typed of ["", "typed meanwhile"]) {
+    const closing = makePicker({ onDisk: "opened text" });
+    await closing.context.saveFile();
+    const write = closing.context.writeSaveTarget;
+    const during = [];
+    closing.context.writeSaveTarget = async (...args) => {
+      during.push(closing.state.unsaved);
+      if (typed) closing.context.source.value = typed;
+      if (during.length === 1) throw Object.assign(new Error("locked"), { code: "FILE_LOCKED" });
+      return write(...args);
+    };
+    await closing.context.undoLastSave();
+    assert.deepEqual(during, [true], "unsaved before the first byte is written");
+    assert.equal(closing.state.unsaved, !!typed, "a failed write leaves the mark as it was, unless something was typed");
+    assert.equal(closing.onDisk(), "my text");
+    await closing.context.undoLastSave();
+    assert.deepEqual([during, closing.state.unsaved, closing.onDisk()], [[true, true], true, "opened text"]);
+  }
+
+  // The encoding box is still a question while the app asks whether to read the file again:
+  // saving keeps the encoding the document has.
+  const asking = makePicker({ onDisk: "opened text" });
+  asking.state.encodingChangeInProgress = true;
+  Object.assign(asking.context, { source: { value: "日本" }, encodingSelect: { value: "shift_jis" },
+    setEncodingSelectValue: () => assert.fail("the open question decides what the box shows") });
+  assert.equal(await asking.context.saveFile(), true);
+  assert.equal(asking.onDisk(), "日本", "written as UTF-8, not as the Shift_JIS that is only being considered");
+  assert.deepEqual([asking.state.encoding, asking.state.unsaved], ["utf-8", false]);
+
   // Save As over the open file, which another app had changed: the other app's content comes back.
   const replaced = makePicker({ onDisk: "other app", opened: "opened text" });
   await replaced.context.saveFile({ forcePick: true });
@@ -948,7 +985,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   const failure = vm.createContext({
     t: (_group, key) => key, editingText: key => key,
     activeDocumentId: "doc", getDocumentState: id => ({ id }), getDocumentTabLabel: state => state.id,
-    setStatus: text => assert.fail("a document in front uses the notice, not the toast: " + text),
+    setStatus: text => assert.fail("a document in front uses the notice, not the toast: " + text), renderSaveState: () => {},
     showNotice: ({ kind, documentId, title, text, details }) => {
       shown.push({ kind, documentId, title: title(), text: text(), details });
     },
@@ -980,7 +1017,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
       assert.deepEqual(shown.pop(), notice(text, details), `text for ${error}`);
     }
   }
-  // An unknown failure keeps its own text, and a second save while one is running says nothing.
+  // An unknown failure keeps its own text.
   for (const error of [new Error("Symbolic links are not supported."), "Symbolic links are not supported."]) {
     assert.equal(failure.getSaveErrorCode(error), "");
     failure.reportSaveFailure(error, "doc");
@@ -990,8 +1027,6 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   const emptied = Object.assign(failure.createSaveError("ORIGINAL_EMPTIED", "text"), { cause: named("NoModificationAllowedError") });
   failure.reportSaveFailure(emptied, "doc");
   assert.deepEqual(shown.pop(), notice("originalEmptied", "NoModificationAllowedError: English text from the browser"));
-  failure.reportSaveFailure(failure.createSaveError("SAVE_IN_PROGRESS", "stale"), "doc");
-  assert.deepEqual(shown, [], "pressing Ctrl+S twice is not a failure");
 
   // The save buttons, the shortcut, the closing tab and the notice all save through runSave,
   // so none of them can fail without the notice.
@@ -1002,6 +1037,8 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   assert.match(html, /saveAsBtn\.addEventListener\("click", \(\) => \{\s*runSave\(\{ forcePick: true \}\);/);
   assert.match(html, /runSave\(\{ forcePick: e\.shiftKey \}\);/);
   assert.match(extractFunction("requestCloseDocument"), /await runSave\(\{ documentId, showDocumentOnFailure: true \}\);/);
+  assert.match(extractFunction("runSave"), /return queueFileWork\(state, save\);/);
+  assert.match(extractFunction("undoLastSave"), /await queueFileWork\(state, /, "undo and save of one document take turns");
 }
 
 // A failed save stays above the text of its document until it is dismissed or a save succeeds.
@@ -1047,14 +1084,18 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
     saveFile: async options => { saves.push({ ...options }); if (failWith) throw failWith; return true; },
     captureActiveDocumentState: () => {}, openDocumentCloseDialog: async () => "save",
     selectDocumentTab: id => { page.activeDocumentId = id; page.renderNotices(); },
+    undoSaveBtn: { hidden: true }, saveStateText: { textContent: "" },
+    saveStateGroup: { hidden: true, classList: { toggle: () => {} } },
+    setDirtyState: dirty => { page.getDocumentState().unsaved = dirty; page.renderSaveState(); },
   });
   const tables = html.indexOf("const SAVE_ERROR_NAMES = {");
   vm.runInContext(html.slice(tables, html.indexOf("function createSaveError(", tables)), page);
   vm.runInContext(/const NOTICE_KINDS = \[.*\];/.exec(html)[0], page);
   for (const name of ["showNotice", "removeNotice", "getNoticeList", "createNoticeElement", "renderNotices",
-    "formatClockTime", "getSavedAtLabel", "showSavedNotice", "canUndoLastSave", "undoLastSave", "readSaveTarget",
+    "formatClockTime", "getSavedAtLabel", "getSaveStateLabel", "renderSaveState", "showSavedNotice", "canUndoLastSave",
+    "undoLastSave", "putBackLastSave", "readSaveTarget",
     "parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
-    "reportSaveFailure", "focusSourceAfterSave", "runSave", "requestCloseDocument"]) {
+    "reportSaveFailure", "focusSourceAfterSave", "runSave", "queueFileWork", "requestCloseDocument"]) {
     vm.runInContext(extractFunction(name), page);
   }
   const area = page.noticeArea;
@@ -1173,8 +1214,10 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   failWith = null;
   Object.assign(page, { Date, currentLang: "en", isTauri: false, MAX_FILE_BYTES: 1024 });
   await page.runSave();
-  Object.assign(docs.get("b"), { savedAt: new Date(2026, 0, 2, 14, 5).getTime(), lastSave: {}, handle: {
+  page.downloadCurrent = false;
+  Object.assign(docs.get("b"), { unsaved: false, savedAt: new Date(2026, 0, 2, 14, 5).getTime(), lastSave: {}, handle: {
     requestPermission: async () => "granted", getFile: async () => { throw Object.assign(new Error("gone"), { name: "NotFoundError" }); } } });
+  page.renderSaveState();
   page.showSavedNotice(docs.get("b"));
   page.showSavedNotice(docs.get("b"));
   assert.equal(area.children.length, 1);
@@ -1188,8 +1231,35 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   await page.runSave();
   assert.deepEqual(area.children.map(element => element.children[0].textContent), ["✓ savedAt "],
     "a save that works takes the failure away");
-  page.removeNotice("saved", "b");
+
+  // Typing after the save: the notice no longer says "saved". Its button stays, and so does its element.
+  const savedNotice = area.children[0];
+  const noticeTitles = () => area.children.map(element => element.children[0].children[0].textContent);
+  page.setDirtyState(true);
+  assert.deepEqual(noticeTitles(), ["● unsavedDocument"]);
+  assert.equal(area.children[0], savedNotice);
+  assert.equal(button("undoSave").hidden, false);
+  page.setDirtyState(false);
+  assert.deepEqual(noticeTitles(), ["✓ savedAt"]);
+
+  // "Not saved" and "Saved 14:05" are never on screen together.
+  page.setDirtyState(true);
   failWith = page.createSaveError("PERMISSION_DENIED", "text");
+  await page.runSave();
+  assert.deepEqual(noticeTitles(), ["saveNotDone", "● unsavedDocument"]);
+  assert.equal(page.saveStateText.textContent, "● unsavedDocument");
+  docs.get("b").unsaved = false;
+  docs.get("b").savedAt = Date.now();
+  await page.runSave({ forcePick: true });
+  assert.deepEqual([noticeTitles(), page.saveStateText.textContent], [["saveNotDone"], ""]);
+  assert.equal(page.undoSaveBtn.hidden, false);
+
+  // The button that was pressed is only invisible afterwards: the focus goes back to the text.
+  const goneButton = new FakeElement("button");
+  Object.assign(goneButton, { hidden: true, getClientRects: () => [{}] });
+  goneButton.focus();
+  page.focusSourceAfterSave("b");
+  assert.equal(page.document.activeElement, page.source);
 
   // Notices for the whole app come last and stay in every document.
   const plain = kind => ({ kind, title: () => kind });
@@ -1199,6 +1269,106 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   assert.deepEqual(area.children.map(element => element.children[0].children[0].textContent),
     ["saveNotDone", "fileChanged", "lastSession"]);
   assert.deepEqual(area.children.map(element => element.attributes.role), ["alert", "status", "status"]);
+
+  // Saves of one document take turns. What was typed while the first one was writing is saved by the second.
+  const doc = { id: "slow", notices: [], closed: false, unsaved: true };
+  docs.set("slow", doc);
+  page.activeDocumentId = "slow";
+  const running = [];
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  page.saveFile = options => new Promise((resolve, reject) => {
+    running.push({ forcePick: options.forcePick, finish: (unsaved, result = true) => { doc.unsaved = unsaved; resolve(result); }, fail: reject });
+  });
+  toasts.length = 0;
+  let first = page.runSave();
+  let second = page.runSave();
+  await settle();
+  assert.equal(running.length, 1, "the second save waits for the first");
+  running.shift().finish(true);
+  assert.equal(await first, true);
+  await settle();
+  assert.equal(running.length, 1, "and then saves what was typed since");
+  running.shift().finish(false);
+  assert.equal(await second, true);
+  assert.equal(doc.fileWork, null);
+  // Nothing was typed: the file is not written twice.
+  doc.unsaved = true;
+  [first, second] = [page.runSave(), page.runSave()];
+  running.shift().finish(false);
+  assert.deepEqual([await first, await second, running.length], [true, true, 0]);
+  // Stopped or failed: the same question or message does not come twice in a row.
+  for (const end of [work => work.finish(true, false), work => work.fail("FILE_LOCKED: in use")]) {
+    doc.unsaved = true;
+    [first, second] = [page.runSave(), page.runSave()];
+    end(running.shift());
+    assert.deepEqual([await first, await second, running.length], [false, false, 0]);
+  }
+  assert.deepEqual(area.children.map(element => element.children[0].children[0].textContent), ["saveNotDone", "lastSession"]);
+  assert.deepEqual(toasts, []);
+  // Save As during a save opens its dialog afterwards, even if nothing is unsaved; pressing it twice opens one.
+  [first, second] = [page.runSave(), page.runSave({ forcePick: true })];
+  assert.equal(await page.runSave({ forcePick: true }), false);
+  running.shift().finish(false);
+  await first;
+  await settle();
+  assert.deepEqual(running.map(work => work.forcePick), [true]);
+  running.shift().finish(false);
+  assert.equal(await second, true);
+  assert.equal(doc.pickPending, false);
+  assert.equal(area.children.length, 1, "a save that works takes the failure away");
+
+  // "Save and close" during a save waits for it, saves the rest and closes.
+  doc.unsaved = true;
+  closed.length = 0;
+  page.setStatus = () => {};
+  const asked = [];
+  page.openDocumentCloseDialog = async state => { asked.push(state.id); return "save"; };
+  page.documentStates = docs;
+  first = page.runSave();
+  let closingDone = page.requestCloseDocument("slow");
+  await settle();
+  running.shift().finish(true);
+  await settle();
+  assert.deepEqual([running.length, closed.length], [1, 0]);
+  running.shift().finish(false);
+  assert.equal(await closingDone, true);
+  assert.deepEqual([asked.splice(0), closed.splice(0)], [["slow"], ["slow"]]);
+  // The save ended while the question was open: nothing is left to save.
+  docs.set("slow", doc);
+  page.activeDocumentId = "slow";
+  doc.unsaved = true;
+  page.openDocumentCloseDialog = async () => { doc.unsaved = false; return "save"; };
+  assert.equal(await page.requestCloseDocument("slow"), true);
+  assert.equal(running.length, 0);
+  // Something was typed while that save was writing: ask again instead of staying open without a word.
+  docs.set("slow", doc);
+  doc.unsaved = true;
+  closed.length = 0;
+  page.openDocumentCloseDialog = async state => { asked.push(state.id); return asked.length === 1 ? "save" : "cancel"; };
+  closingDone = page.requestCloseDocument("slow");
+  await settle();
+  running.shift().finish(true);
+  assert.equal(await closingDone, false);
+  assert.deepEqual([asked.length, closed.length], [2, 0]);
+  // A save that fails before "Save and close" gets its turn is tried once more, and the document comes to the front.
+  page.openDocumentCloseDialog = async () => "save";
+  docs.set("other", { id: "other", notices: [], closed: false, unsaved: false });
+  page.activeDocumentId = "other";
+  first = page.runSave({ documentId: "slow" });
+  closingDone = page.requestCloseDocument("slow");
+  await settle();
+  running.shift().fail("FILE_LOCKED: in use");
+  await settle();
+  running.shift().fail("FILE_LOCKED: in use");
+  assert.deepEqual([await closingDone, page.activeDocumentId], [false, "slow"]);
+  // Undo save counts as a turn, too: closing asks because the document is unsaved by then, and saving puts the text back.
+  const undo = page.queueFileWork(doc, async () => { await settle(); doc.unsaved = true; return true; });
+  second = page.runSave();
+  await undo;
+  await settle();
+  assert.equal(running.length, 1, "a save after an undo writes the text again");
+  running.shift().finish(false);
+  assert.equal(await second, true);
 }
 
 // Exercise a full successful legacy-encoding save with the bundled codec and
@@ -1220,7 +1390,7 @@ const legacySave = vm.createContext({
 vm.runInContext(fs.readFileSync(new URL("../../apps/browser/lib/encoding.min.js", import.meta.url), "utf8"), legacySave);
 legacySave.Encoding = legacySave.window.Encoding;
 for (const name of ["applyLineEnding", "detectEncodingLoss", "encodeFileContent", "decodeBuffer", "hasUnreadableBytes",
-  "writeSaveTarget", "createLastSave", "canUndoLastSave", "saveFile"]) {
+  "getSaveSnapshot", "isSaveSnapshotCurrent", "writeSaveTarget", "createLastSave", "canUndoLastSave", "saveFile"]) {
   vm.runInContext(extractFunction(name), legacySave);
 }
 await legacySave.saveFile();
@@ -1257,7 +1427,7 @@ for (const [encoding, bytes, unreadable] of [
     const buffer = Uint8Array.from(bytes).buffer;
     const text = new TextDecoder(encoding === "auto" ? "utf-8" : encoding).decode(buffer);
     const questions = [];
-    const doc = { ...sjisDoc, text, encoding, lineEnding: "lf", buffer, unsaved: true };
+    const doc = { ...sjisDoc, text, baselineText: text, encoding, lineEnding: "lf", buffer, unsaved: true };
     visible.bytes = null;
     Object.assign(legacySave, {
       getDocumentState: () => doc, source: { value: text }, encodingSelect: { value: encoding },
@@ -1283,12 +1453,32 @@ for (const [encoding, bytes, unreadable] of [
   const questions = [];
   const text = new TextDecoder("shift_jis").decode(buffer) + "😀";
   Object.assign(legacySave, {
-    getDocumentState: () => ({ ...sjisDoc, text, buffer }), source: { value: text }, encodingSelect: { value: "shift_jis" },
+    getDocumentState: () => ({ ...sjisDoc, text, baselineText: text, buffer }), source: { value: text }, encodingSelect: { value: "shift_jis" },
     readSaveTarget: async () => buffer,
     openConfirmDialog: async (_title, question) => { questions.push(question); return question === "unreadableBytesWarning"; },
   });
   await legacySave.saveFile();
   assert.deepEqual(questions, ["unreadableBytesWarning", "encodingLossWarning"]);
+}
+// Characters the codec can write but a browser cannot read back are lost, too: ask before the first save.
+for (const [encoding, text, lost] of [
+  ["euc-jp", "10時〜12時", true], ["euc-jp", "10時～12時 ｶﾀｶﾅ", false],
+  ["iso-2022-jp", "café ©", true], ["iso-2022-jp", "昨日 ABC ｶﾀｶﾅ", false],
+  ["shift_jis", "10時〜12時", true], ["shift_jis", "①～ｶﾀｶﾅ\\~", false],
+]) {
+  assert.equal(legacySave.detectEncodingLoss(text + "\n次", encoding, "crlf"), lost, `${encoding} ${text}`);
+}
+{
+  // After "continue", later saves ask about the lost character only: the file had no unreadable part of its own.
+  const doc = { ...sjisDoc, text: "10時〜", baselineText: "10時", encoding: "euc-jp", lineEnding: "lf",
+    buffer: Uint8Array.of(0x31, 0x30, 0xbb, 0xfe).buffer, unsaved: true };
+  const questions = [];
+  Object.assign(legacySave, { getDocumentState: () => doc, source: { value: doc.text }, encodingSelect: { value: "euc-jp" },
+    readSaveTarget: async () => doc.buffer, openConfirmDialog: async (_title, question) => { questions.push(question); return true; } });
+  await legacySave.saveFile();
+  legacySave.source.value += "!";
+  await legacySave.saveFile();
+  assert.deepEqual(questions, ["encodingLossWarning", "encodingLossWarning"]);
 }
 
 // Where the browser cannot write to the file, saving downloads the same bytes and the document stays unsaved.
@@ -1372,13 +1562,14 @@ for (const [encoding, bytes, unreadable] of [
     Date, currentLang: "en", saveStateGroup: group, saveStateText: { textContent: "" },
     undoSaveBtn: { hidden: false }, activeDocumentId: "doc", removed: [],
     removeNotice: (kind, id) => { bar.removed.push(kind + " " + id); },
-    fileState: { id: "doc", unsaved: false, savedAt: null },
+    fileState: { id: "doc", unsaved: false, savedAt: null, notices: [] },
     getDocumentState: () => bar.fileState,
     t: (_group, key) => ({ savedAt: "Saved {time}", downloadedAt: "Downloaded {time}", downloadedCopyAt: "Copy {time}" })[key] || key,
     source: { value: "text", get textLength() { return this.value.length; } },
     encodingSelect: { value: "auto" }, bomCheckbox: { checked: false }, lineEndingSelect: { value: "lf" },
   });
-  for (const name of ["formatClockTime", "getSavedAtLabel", "getDownloadedAtLabel", "isDownloadCurrent", "canUndoLastSave", "renderSaveState"]) {
+  for (const name of ["formatClockTime", "getSavedAtLabel", "getDownloadedAtLabel", "getSaveSnapshot", "isSaveSnapshotCurrent",
+    "isDownloadCurrent", "canUndoLastSave", "getSaveStateLabel", "renderSaveState"]) {
     vm.runInContext(extractFunction(name), bar);
   }
   const shown = () => { bar.renderSaveState(); return [group.hidden, bar.saveStateText.textContent, group.classes.has("is-unsaved")]; };

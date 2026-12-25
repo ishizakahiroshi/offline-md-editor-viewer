@@ -17,8 +17,12 @@ assert.match(html, /function resolveModalReturnFocusTarget\(/, "resolveModalRetu
 assert.match(html, /for \(const child of Array\.from\(appRoot\.children\)\)/, "inert state iterates direct children of .app dynamically");
 assert.doesNotMatch(html, /aboutBtn\.focus\(\)/, "closeAboutDialog no longer focuses hidden aboutBtn");
 assert.doesNotMatch(html, /readmeBtn\.focus\(\)/, "closeReadmeDialog no longer focuses hidden readmeBtn");
+assert.match(html, /\.context-menu button\[hidden\]\s*\{\s*display:\s*none;/, "all context menus hide [hidden] buttons");
+assert.doesNotMatch(html, /setUiTooltip\(outlineCloseBtn,\s*t\("ui",\s*"closeSource"\)\)/, "outline close button must not say closeSource");
+assert.doesNotMatch(html, /setUiTooltip\(diffCloseBtn,\s*t\("ui",\s*"findClose"\)\)/, "diff close button must not say findClose");
+assert.doesNotMatch(html, /setUiTooltip\(recentCloseBtn,\s*t\("ui",\s*"findClose"\)\)/, "recent close button must not say findClose");
 
-console.log("OK static modal overlay & focus contracts");
+console.log("OK static modal overlay, context menu & close label contracts");
 
 // --- 2. Optional headless Chromium behavioral tests ---
 function parseChromiumArg() {
@@ -124,6 +128,33 @@ const mockDirPickerHeadScript = `
       },
     };
   }
+  const subDirHandle = {
+    kind: "directory",
+    name: "sub",
+    async requestPermission() { return "granted"; },
+    async queryPermission() { return "granted"; },
+    async *values() {
+      yield makeFileHandle("child.md");
+    },
+    async getFileHandle(name, opts = {}) {
+      if (filesMap.has(name)) return makeFileHandle(name);
+      if (opts && opts.create) {
+        filesMap.set(name, "");
+        return makeFileHandle(name);
+      }
+      const err = new Error("NotFoundError");
+      err.name = "NotFoundError";
+      throw err;
+    },
+    async getDirectoryHandle() {
+      const err = new Error("NotFoundError");
+      err.name = "NotFoundError";
+      throw err;
+    },
+    async removeEntry(name) {
+      filesMap.delete(name);
+    },
+  };
   const rootDirHandle = {
     kind: "directory",
     name: "demo",
@@ -131,6 +162,7 @@ const mockDirPickerHeadScript = `
     async requestPermission() { return "granted"; },
     async queryPermission() { return "granted"; },
     async *values() {
+      yield subDirHandle;
       for (const name of Array.from(filesMap.keys())) {
         yield makeFileHandle(name);
       }
@@ -572,6 +604,219 @@ try {
   assert.equal(fileListResult.activeAfterRename, "alpha-renamed.md", "focus moves to renamed file-list row");
   assert.equal(fileListResult.secondPromptOpen, true, "second F2 immediately reopens rename prompt on renamed row");
   console.log("OK file-list F2 rename focus continuation");
+
+  // Scenario D: Context menu visual visibility (5 cases) + localized descriptive close labels (ja / en / de)
+  const menuAndCloseResults = runChromiumScenario(
+    "context-menu-and-close-labels",
+    async () => {
+      const wait = (ms = 35) => new Promise((r) => setTimeout(r, ms));
+      const menu = document.getElementById("fileContextMenu");
+      const visibleMenuIds = () => {
+        if (menu.classList.contains("hidden")) return [];
+        return Array.from(menu.querySelectorAll("button"))
+          .filter((btn) => {
+            const st = getComputedStyle(btn);
+            const rect = btn.getBoundingClientRect();
+            return st.display !== "none" && st.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
+          })
+          .map((btn) => btn.id);
+      };
+      const rightClick = (el) => {
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 80, clientY: 120 }));
+      };
+
+      // Open handle-backed folder
+      document.getElementById("folderBtn").click();
+      await wait(40);
+      const ackBtn = document.getElementById("statusAckBtn");
+      if (ackBtn && !ackBtn.closest("[hidden]")) ackBtn.click();
+      for (let i = 0; i < 40; i++) {
+        if (document.querySelector('.file-list-item[data-path="alpha.md"]')) break;
+        await wait(25);
+      }
+
+      // 1. Single file right-click
+      const alphaRow = document.querySelector('.file-list-item[data-path="alpha.md"]');
+      rightClick(alphaRow);
+      await wait(20);
+      const fileMenuIds = visibleMenuIds();
+
+      // Copy entry then right-click file again -> paste should also appear
+      document.getElementById("copyEntryMenuBtn").click();
+      await wait(20);
+      rightClick(alphaRow);
+      await wait(20);
+      const fileMenuWithClipboardIds = visibleMenuIds();
+
+      // 2. Single folder right-click (Browser edition hides rename for dirs)
+      const subRow = document.querySelector('.file-list-dir[data-path="sub"]');
+      rightClick(subRow);
+      await wait(20);
+      const dirMenuIds = visibleMenuIds();
+
+      // 3. Empty space right-click inside fileList
+      const fileListEl = document.getElementById("fileList");
+      rightClick(fileListEl);
+      await wait(20);
+      const emptyMenuIds = visibleMenuIds();
+
+      // 4. Multi-select right-click
+      document.querySelector('.file-list-item[data-path="alpha.md"]').dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+      await wait(15);
+      document.querySelector('.file-list-item[data-path="beta.md"]').dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+      await wait(20);
+      rightClick(document.querySelector('.file-list-item[data-path="alpha.md"]'));
+      await wait(20);
+      const multiMenuIds = visibleMenuIds();
+
+      // 5. Handle-less dropped folder (via webkitGetAsEntry without getAsFileSystemHandle)
+      const makeFileEntry = (name, text) => ({
+        isFile: true,
+        isDirectory: false,
+        name,
+        file: (cb) => cb(new File([text], name, { type: "text/markdown", lastModified: Date.now() })),
+      });
+      const makeDirEntry = (name, children) => ({
+        isFile: false,
+        isDirectory: true,
+        name,
+        createReader: () => {
+          let read = false;
+          return {
+            readEntries: (cb) => {
+              if (!read) { read = true; cb(children); }
+              else cb([]);
+            },
+          };
+        },
+      });
+      const rootEntry = makeDirEntry("dropped-folder", [
+        makeDirEntry("docs", [makeFileEntry("nested.md", "# Nested\n")]),
+        makeFileEntry("readme.md", "# Dropped\n"),
+        makeFileEntry("notes.md", "# Notes\n"),
+      ]);
+      const dropEvent = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(dropEvent, "dataTransfer", {
+        value: {
+          items: [{ webkitGetAsEntry: () => rootEntry }],
+          files: [],
+        },
+      });
+      document.getElementById("dropZone").dispatchEvent(dropEvent);
+      for (let i = 0; i < 40; i++) {
+        if (document.querySelector('.file-list-item[data-path="dropped-folder/readme.md"]')) break;
+        await wait(25);
+      }
+
+      const droppedFileRow = document.querySelector('.file-list-item[data-path="dropped-folder/readme.md"]');
+      const droppedDirRow = document.querySelector('.file-list-dir[data-path="dropped-folder/docs"]');
+      rightClick(droppedFileRow);
+      await wait(20);
+      const droppedFileMenuIds = visibleMenuIds();
+
+      rightClick(droppedDirRow);
+      await wait(20);
+      const droppedDirMenuIds = visibleMenuIds();
+
+      // Multi-select in handle-less folder -> zero actions -> menu stays hidden
+      document.querySelector('.file-list-item[data-path="dropped-folder/readme.md"]').dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+      await wait(15);
+      document.querySelector('.file-list-item[data-path="dropped-folder/notes.md"]').dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+      await wait(20);
+      rightClick(document.querySelector('.file-list-item[data-path="dropped-folder/readme.md"]'));
+      await wait(20);
+      const droppedMultiMenuHidden = menu.classList.contains("hidden");
+      const droppedMultiMenuIds = visibleMenuIds();
+
+      // 6. Descriptive close button labels across ja / en / de
+      const langSelect = document.getElementById("langSelect");
+      const closeLabelsByLang = {};
+      for (const lang of ["ja", "en", "de"]) {
+        langSelect.value = lang;
+        langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(25);
+        const outlineTitle = document.getElementById("outlineHeaderLabel").textContent.trim();
+        const diffTitle = document.getElementById("diffBtn").getAttribute("aria-label") || "";
+        const recentTitle = document.getElementById("recentFilesBtn").getAttribute("aria-label") || "";
+        const aboutClose = document.getElementById("aboutCloseBtn").getAttribute("aria-label") || "";
+        closeLabelsByLang[lang] = {
+          outlineTitle,
+          outlineClose: document.getElementById("outlineCloseBtn").getAttribute("aria-label") || "",
+          diffTitle,
+          diffClose: document.getElementById("diffCloseBtn").getAttribute("aria-label") || "",
+          recentTitle,
+          recentClose: document.getElementById("recentCloseBtn").getAttribute("aria-label") || "",
+          aboutClose,
+          readmeClose: document.getElementById("readmeCloseBtn").getAttribute("aria-label") || "",
+          statusClose: document.getElementById("statusCloseBtn").getAttribute("aria-label") || "",
+        };
+      }
+
+      return {
+        fileMenuIds,
+        fileMenuWithClipboardIds,
+        dirMenuIds,
+        emptyMenuIds,
+        multiMenuIds,
+        droppedFileMenuIds,
+        droppedDirMenuIds,
+        droppedMultiMenuHidden,
+        droppedMultiMenuIds,
+        closeLabelsByLang,
+      };
+    },
+    { headScript: mockDirPickerHeadScript }
+  );
+
+  assert.deepEqual(
+    menuAndCloseResults.fileMenuIds,
+    ["renameFileMenuBtn", "copyFileNameMenuBtn", "copyEntryMenuBtn", "deleteFileMenuBtn"],
+    "file context menu shows only file actions"
+  );
+  assert.deepEqual(
+    menuAndCloseResults.fileMenuWithClipboardIds,
+    ["renameFileMenuBtn", "copyFileNameMenuBtn", "copyEntryMenuBtn", "pasteEntryMenuBtn", "deleteFileMenuBtn"],
+    "file context menu adds paste when clipboard has an entry"
+  );
+  assert.deepEqual(
+    menuAndCloseResults.dirMenuIds,
+    ["newMarkdownFileMenuBtn", "newFolderMenuBtn", "copyFileNameMenuBtn", "copyEntryMenuBtn", "pasteEntryMenuBtn", "toggleFavoriteMenuBtn", "deleteFileMenuBtn"],
+    "directory context menu shows only valid browser directory actions"
+  );
+  assert.deepEqual(
+    menuAndCloseResults.emptyMenuIds,
+    ["newMarkdownFileMenuBtn", "newFolderMenuBtn", "pasteEntryMenuBtn"],
+    "empty space context menu shows only creation/paste actions"
+  );
+  assert.deepEqual(
+    menuAndCloseResults.multiMenuIds,
+    ["deleteFileMenuBtn"],
+    "multi-select context menu shows only delete"
+  );
+  assert.deepEqual(
+    menuAndCloseResults.droppedFileMenuIds,
+    ["copyFileNameMenuBtn"],
+    "handle-less dropped folder hides unavailable mutating actions on files"
+  );
+  assert.deepEqual(
+    menuAndCloseResults.droppedDirMenuIds,
+    ["copyFileNameMenuBtn", "toggleFavoriteMenuBtn"],
+    "handle-less dropped folder hides unavailable mutating actions on folders"
+  );
+  assert.equal(menuAndCloseResults.droppedMultiMenuHidden, true, "menu does not open when zero actions are available");
+  assert.deepEqual(menuAndCloseResults.droppedMultiMenuIds, [], "zero visible items when menu stays hidden");
+
+  for (const lang of ["ja", "en", "de"]) {
+    const row = menuAndCloseResults.closeLabelsByLang[lang];
+    assert.ok(row.outlineClose.includes(row.outlineTitle), `[${lang}] outlineClose includes outline title: ${row.outlineClose}`);
+    assert.ok(row.diffClose.includes(row.diffTitle), `[${lang}] diffClose includes diff title: ${row.diffClose}`);
+    assert.ok(row.recentClose.includes(row.recentTitle), `[${lang}] recentClose includes recent title: ${row.recentClose}`);
+    assert.equal(row.readmeClose, row.aboutClose, `[${lang}] readmeClose localized to about.close`);
+    assert.equal(row.statusClose, row.aboutClose, `[${lang}] statusClose localized to about.close`);
+  }
+  assert.notEqual(menuAndCloseResults.closeLabelsByLang.ja.readmeClose, "Close", "ja readmeClose is localized");
+  assert.notEqual(menuAndCloseResults.closeLabelsByLang.ja.statusClose, "Close", "ja statusClose is localized");
+  console.log("OK context menu visual visibility (5 cases) and localized descriptive close labels (ja/en/de)");
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

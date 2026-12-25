@@ -2775,8 +2775,8 @@
       padding: 5px 8px;
     }
 
-    /* .context-menu button の display:block が UA の [hidden]{display:none} に勝つため、per-item hidden 切替を使う documentTabContextMenu だけ明示的に打ち消す */
-    #documentTabContextMenu button[hidden] {
+    /* .context-menu button の display:block が UA の [hidden]{display:none} に勝つため、すべての .context-menu で明示的に打ち消す */
+    .context-menu button[hidden] {
       display: none;
     }
 
@@ -8544,6 +8544,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setUiTooltip(aboutBtn, t("ui", "aboutButtonTitle"));
         aboutButtonText.textContent = t("ui", "aboutButtonTitle");
         setUiTooltip(aboutCloseBtn, t("about", "close"));
+        if (readmeCloseBtn) setUiTooltip(readmeCloseBtn, t("about", "close"));
+        if (statusCloseBtn) setUiTooltip(statusCloseBtn, t("about", "close"));
         aboutAppName.textContent = APP_NAME;
         aboutVersion.textContent = t("about", "version").replace("{version}", APP_VERSION_LABEL);
         aboutDescription.textContent = t("about", "description");
@@ -19051,6 +19053,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         dirState.contextMenuEntry = entry;
         const isDir = entry && entry.kind === "dir";
         const isEmpty = !entry;
+        const hasDirHandle = !!dirState.handle;
+        const canMutateEntry = !!(entry && (entry.tauriPath || entry.parentDirectoryHandle));
         const multiSelected = dirState.selectedPaths.size >= 2;
         if (multiSelected) {
           newMarkdownFileMenuBtn.hidden = true;
@@ -19060,16 +19064,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           copyEntryMenuBtn.hidden = true;
           pasteEntryMenuBtn.hidden = true;
           toggleFavoriteMenuBtn.hidden = true;
-          deleteFileMenuBtn.hidden = false;
+          deleteFileMenuBtn.hidden = !hasDirHandle;
         } else {
-          newMarkdownFileMenuBtn.hidden = !(isDir || isEmpty);
-          newFolderMenuBtn.hidden = !(isDir || isEmpty);
+          newMarkdownFileMenuBtn.hidden = !(isDir || isEmpty) || !hasDirHandle;
+          newFolderMenuBtn.hidden = !(isDir || isEmpty) || !hasDirHandle;
           // Browser rename currently copies/removes files only. The Desktop raw
           // command and state-update path support directories, so expose it there.
           renameFileMenuBtn.hidden = isEmpty || (isDir && !isTauri);
+          if (!canMutateEntry) renameFileMenuBtn.hidden = true;
           copyFileNameMenuBtn.hidden = isEmpty;
-          copyEntryMenuBtn.hidden = isEmpty || !dirState.handle;
-          pasteEntryMenuBtn.hidden = !dirState.clipboardEntry || !dirState.handle;
+          copyEntryMenuBtn.hidden = isEmpty || !hasDirHandle;
+          pasteEntryMenuBtn.hidden = !dirState.clipboardEntry || !hasDirHandle;
           toggleFavoriteMenuBtn.hidden = !isDir || isEmpty;
           if (isDir && entry) {
             const isFav = dirState.favoriteDirs.has(entry.path);
@@ -19077,7 +19082,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               ? t("ui", "removeFromFavorites")
               : t("ui", "addToFavorites");
           }
-          deleteFileMenuBtn.hidden = isEmpty;
+          deleteFileMenuBtn.hidden = isEmpty || !canMutateEntry;
+        }
+        const hasVisibleAction = Array.from(fileContextMenu.querySelectorAll("button")).some((btn) => !btn.hidden);
+        if (!hasVisibleAction) {
+          hideFileContextMenu();
+          return;
         }
         positionContextMenu(fileContextMenu, x, y);
       }
@@ -24153,6 +24163,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         closeRecentFiles();
         const resolveLabel = (value, fallbackKey) => typeof value === "function" ? value() : (value ?? t("ui", fallbackKey));
         diffTitle.textContent = resolveLabel(custom?.title, "diffTitle");
+        if (typeof setUiTooltip === "function" && typeof diffCloseBtn !== "undefined" && diffCloseBtn) {
+          setUiTooltip(diffCloseBtn, t("ui", "closeDocumentTab").replace("{name}", () => diffTitle.textContent));
+        }
         diffDiskLabel.textContent = resolveLabel(custom?.leftLabel, "diffDisk");
         diffEditedLabel.textContent = resolveLabel(custom?.rightLabel, "diffEdited");
         const normalize = (value) => String(value ?? "").replace(/\r\n?/g, "\n");
@@ -24478,9 +24491,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         updateSourceHeaderMoreMenuState();
         refreshReadingLabels();
         outlineHeaderLabel.textContent = t("ui", "outlineTitle");
-        setUiTooltip(outlineCloseBtn, t("ui", "closeSource"));
-        setUiTooltip(diffCloseBtn, t("ui", "findClose"));
-        setUiTooltip(recentCloseBtn, t("ui", "findClose"));
+        setUiTooltip(outlineCloseBtn, t("ui", "closeDocumentTab").replace("{name}", () => t("ui", "outlineTitle")));
+        setUiTooltip(diffCloseBtn, t("ui", "closeDocumentTab").replace("{name}", () => t("ui", "diffTitle")));
+        setUiTooltip(recentCloseBtn, t("ui", "closeDocumentTab").replace("{name}", () => t("ui", "recentFiles")));
         recentClearBtn.textContent = t("ui", "recentFilesClear");
         if (!commandPaletteOverlay.hidden) {
           commandPaletteTitle.textContent = t("ui", "commandPalette");

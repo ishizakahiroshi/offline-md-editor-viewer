@@ -15052,6 +15052,75 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return entry.kind === "dir" && isPathInsideDirectory(targetEntry.path, entry.path);
       }
 
+      async function isSameBrowserHandle(left, right) {
+        if (!left || !right || left.tauriPath || right.tauriPath) return false;
+        if (left === right) return true;
+        if (typeof left.isSameEntry !== "function") return false;
+        try {
+          return !!(await left.isSameEntry(right));
+        } catch (_err) {
+          return false;
+        }
+      }
+
+      async function collectMovedBrowserFileMatches(fileHandle) {
+        if (isTauri || !fileHandle || fileHandle.tauriPath) return null;
+        const doc = await findDocumentForIdentity({ fileHandle });
+        const docMatch = doc && !doc.closed ? {
+          state: doc,
+          handle: doc.handle,
+          sameRoot: !!(doc.directoryRootHandle && dirState.handle && await isSameBrowserHandle(doc.directoryRootHandle, dirState.handle)),
+        } : null;
+        const lastSaveLinks = [];
+        for (const state of documentStates.values()) {
+          if (state.closed) continue;
+          const link = state.lastSave?.link;
+          if (!link || !link.handle || link.handle.tauriPath) continue;
+          if (await isSameBrowserHandle(link.handle, fileHandle)) {
+            lastSaveLinks.push({
+              state,
+              link,
+              handle: link.handle,
+              sameRoot: !!(link.directoryRootHandle && dirState.handle && await isSameBrowserHandle(link.directoryRootHandle, dirState.handle)),
+            });
+          }
+        }
+        return { doc: docMatch, lastSaveLinks };
+      }
+
+      function applyMovedBrowserFileMatches(matches, newHandle, newDisplayPath, newName) {
+        if (!matches || !newHandle || isTauri) return;
+        const nextName = newName || newHandle.name || getPathFileName(newDisplayPath || "");
+        let docChanged = false;
+        if (matches.doc) {
+          const { state, handle, sameRoot } = matches.doc;
+          if (!state.closed && (state.handle === handle || state.handle === newHandle)) {
+            state.handle = newHandle;
+            if (nextName) state.name = nextName;
+            if (sameRoot && state.directoryEntryPath && newDisplayPath) {
+              state.directoryRootHandle = dirState.handle;
+              state.directoryEntryPath = newDisplayPath;
+            }
+            docChanged = true;
+            if (state.id === activeDocumentId) {
+              if (sameRoot && state.directoryEntryPath && newDisplayPath) dirState.entryPath = newDisplayPath;
+              setAppDocumentTitle(state.name || newHandle.name || null);
+            }
+          }
+        }
+        for (const { state, link, handle, sameRoot } of matches.lastSaveLinks || []) {
+          if (state.closed || state.lastSave?.link !== link) continue;
+          if (link.handle !== handle && link.handle !== newHandle) continue;
+          link.handle = newHandle;
+          if (nextName) link.name = nextName;
+          if (sameRoot && link.directoryEntryPath && newDisplayPath) {
+            link.directoryRootHandle = dirState.handle;
+            link.directoryEntryPath = newDisplayPath;
+          }
+        }
+        if (docChanged) renderDocumentTabs();
+      }
+
       function updateActiveMovedEntry(oldDisplayPath, newDisplayPath, oldTauriPath = "", newTauriPath = "", oldHandle = null, newHandle = null, movedKind = "file") {
         if (dirState.entryPath === oldDisplayPath || dirState.entryPath.startsWith(`${oldDisplayPath}/`)) {
           dirState.entryPath = `${newDisplayPath}${dirState.entryPath.slice(oldDisplayPath.length)}`;
@@ -15080,37 +15149,42 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (!oldValue || !nextValue || !isPathInsideDirectory(value, oldValue)) return path;
           return `${nextValue}${value.slice(oldValue.length)}`;
         };
-        for (const state of documentStates.values()) {
-          if (state.closed) continue;
+        const updateTarget = (target) => {
           let changed = false;
           if (oldTauriPath && newTauriPath) {
-            if (state.handle && state.handle.tauriPath && isPathInsideDirectory(state.handle.tauriPath, oldTauriPath)) {
-              state.handle = getTauriFileHandle(replacePath(state.handle.tauriPath, oldTauriPath, newTauriPath));
-              if (movedKind === "file") state.name = state.handle.name;
+            if (target.handle && target.handle.tauriPath && isPathInsideDirectory(target.handle.tauriPath, oldTauriPath)) {
+              target.handle = getTauriFileHandle(replacePath(target.handle.tauriPath, oldTauriPath, newTauriPath));
+              if (movedKind === "file") target.name = target.handle.name;
               changed = true;
             }
-            if (state.directoryEntryTauriPath && isPathInsideDirectory(state.directoryEntryTauriPath, oldTauriPath)) {
-              state.directoryEntryTauriPath = replacePath(state.directoryEntryTauriPath, oldTauriPath, newTauriPath);
+            if (target.directoryEntryTauriPath && isPathInsideDirectory(target.directoryEntryTauriPath, oldTauriPath)) {
+              target.directoryEntryTauriPath = replacePath(target.directoryEntryTauriPath, oldTauriPath, newTauriPath);
               changed = true;
             }
-            if (state.directoryRootPath && isPathInsideDirectory(state.directoryRootPath, oldTauriPath)) {
-              state.directoryRootPath = replacePath(state.directoryRootPath, oldTauriPath, newTauriPath);
-              state.directoryRootHandle = state.directoryRootPath;
+            if (target.directoryRootPath && isPathInsideDirectory(target.directoryRootPath, oldTauriPath)) {
+              target.directoryRootPath = replacePath(target.directoryRootPath, oldTauriPath, newTauriPath);
+              target.directoryRootHandle = target.directoryRootPath;
               changed = true;
             }
           }
-          if (oldHandle && state.handle === oldHandle && newHandle) {
-            state.handle = newHandle;
-            if (movedKind === "file" && newHandle.name) state.name = newHandle.name;
+          if (oldHandle && target.handle === oldHandle && newHandle) {
+            target.handle = newHandle;
+            if (movedKind === "file" && newHandle.name) target.name = newHandle.name;
             changed = true;
           }
-          const sameBrowserRoot = !isTauri && state.directoryRootHandle && state.directoryRootHandle === dirState.handle;
-          if (state.directoryEntryPath && (isTauri || sameBrowserRoot)
-            && isPathInsideDirectory(state.directoryEntryPath, oldDisplayPath)) {
-            state.directoryEntryPath = replacePath(state.directoryEntryPath, oldDisplayPath, newDisplayPath);
-            if (movedKind === "file") state.name = getPathFileName(newDisplayPath);
+          const sameBrowserRoot = !isTauri && target.directoryRootHandle && target.directoryRootHandle === dirState.handle;
+          if (oldDisplayPath && newDisplayPath && target.directoryEntryPath && (isTauri || sameBrowserRoot)
+            && isPathInsideDirectory(target.directoryEntryPath, oldDisplayPath)) {
+            target.directoryEntryPath = replacePath(target.directoryEntryPath, oldDisplayPath, newDisplayPath);
+            if (movedKind === "file") target.name = getPathFileName(newDisplayPath);
             changed = true;
           }
+          return changed;
+        };
+        for (const state of documentStates.values()) {
+          if (state.closed) continue;
+          const changed = updateTarget(state);
+          if (state.lastSave?.link) updateTarget(state.lastSave.link);
           if (changed) {
             if (state.id === activeDocumentId) setAppDocumentTitle(state.name || (state.handle && state.handle.name) || null);
             else renderDocumentTabs();
@@ -15120,18 +15194,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       async function refreshMovedBrowserDocumentHandles(newDisplayPath, newHandle) {
         if (!newHandle || !newDisplayPath || isTauri) return;
-        for (const state of documentStates.values()) {
-          if (state.closed || state.directoryRootHandle !== dirState.handle || !state.directoryEntryPath
-            || !isPathInsideDirectory(state.directoryEntryPath, newDisplayPath)) continue;
-          const relative = state.directoryEntryPath === newDisplayPath
+        const refreshTarget = async (target) => {
+          if (target.directoryRootHandle !== dirState.handle || !target.directoryEntryPath
+            || !isPathInsideDirectory(target.directoryEntryPath, newDisplayPath)) return;
+          const relative = target.directoryEntryPath === newDisplayPath
             ? ""
-            : state.directoryEntryPath.slice(newDisplayPath.length + 1);
+            : target.directoryEntryPath.slice(newDisplayPath.length + 1);
           if (!relative) {
-            if (newHandle.kind === "file") state.handle = newHandle;
-            continue;
+            if (newHandle.kind === "file") target.handle = newHandle;
+            return;
           }
           const nestedHandle = await getNestedFileHandle(newHandle, relative).catch(() => null);
-          if (nestedHandle) state.handle = nestedHandle;
+          if (nestedHandle) target.handle = nestedHandle;
+        };
+        for (const state of documentStates.values()) {
+          if (state.closed) continue;
+          await refreshTarget(state);
+          if (state.lastSave?.link) await refreshTarget(state.lastSave.link);
         }
         renderDocumentTabs();
         const activeState = getDocumentState();
@@ -15352,12 +15431,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
         const oldDisplayPath = entry.path;
         const oldHandle = entry.kind === "file" ? entry.fileHandle : null;
+        const movedMatches = oldHandle ? await collectMovedBrowserFileMatches(oldHandle) : null;
         const result = await fsMoveEntry(entry, targetEntry);
         removeFileNode(dirState.files, entry);
         updateWebMovedNode(entry, targetEntry, result.handle);
         appendMovedTreeNode(targetEntry, entry);
         updateActiveMovedEntry(oldDisplayPath, entry.path, "", "", oldHandle, result.handle, entry.kind);
         await refreshMovedBrowserDocumentHandles(entry.path, result.handle);
+        applyMovedBrowserFileMatches(movedMatches, result.handle, entry.path, entry.name);
         renderFileList();
         setStatus(t("status", "moveDone"), false);
       }
@@ -15740,6 +15821,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const oldTauriPath = entry.tauriPath;
         const oldDisplayPath = entry.path;
         const oldHandle = entry.fileHandle;
+        const movedMatches = !isTauri ? await collectMovedBrowserFileMatches(oldHandle) : null;
         let result;
         try {
           result = await fsRenameEntry(entry, trimmedName);
@@ -15784,6 +15866,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           entry.modified = newFile.lastModified || Date.now();
           sortDirectoryFiles();
           updateActiveMovedEntry(oldDisplayPath, entry.path, "", "", oldHandle, result.handle, entry.kind);
+          applyMovedBrowserFileMatches(movedMatches, result.handle, entry.path, trimmedName);
           if (fileState.handle === oldHandle || dirState.entryPath === oldDisplayPath) {
             fileState.handle = result.handle;
             dirState.entryPath = entry.path;

@@ -2139,4 +2139,367 @@ assert.match(
   assert.equal(tree.getFocusedFileListRow(), null, "a favorite has no place in the tree to come back to");
 }
 
+// Renaming or moving a file in the folder tree must keep open documents and Undo-save links
+// pointed at the new file even when the open document holds a different handle object
+// (for example after a folder rescan, or when opened via Open File).
+{
+  const enc = text => new TextEncoder().encode(text);
+  const dec = data => new TextDecoder().decode(data);
+
+  // In-memory browser directory & file handles where separate handle wrappers can refer to the
+  // same underlying entry (id) and removing an entry invalidates old handles (NotFoundError).
+  const makeBrowserFs = () => {
+    let nextId = 1;
+    const makeDir = (name) => {
+      const id = nextId++;
+      const entries = new Map();
+      const wrapDir = () => ({
+        kind: "directory",
+        name,
+        _id: id,
+        requestPermission: async () => "granted",
+        isSameEntry: async other => !!other && other._id === id,
+        getFileHandle: async (childName, { create = false } = {}) => {
+          const item = entries.get(childName);
+          if (item) {
+            if (item.kind !== "file") {
+              const err = new Error("type mismatch"); err.name = "TypeMismatchError"; throw err;
+            }
+            return item.wrap();
+          }
+          if (!create) {
+            const err = new Error("not found"); err.name = "NotFoundError"; throw err;
+          }
+          const fileObj = makeFile(childName, "");
+          entries.set(childName, fileObj);
+          return fileObj.wrap();
+        },
+        getDirectoryHandle: async (childName, { create = false } = {}) => {
+          const item = entries.get(childName);
+          if (item) {
+            if (item.kind !== "dir") {
+              const err = new Error("type mismatch"); err.name = "TypeMismatchError"; throw err;
+            }
+            return item.wrap();
+          }
+          if (!create) {
+            const err = new Error("not found"); err.name = "NotFoundError"; throw err;
+          }
+          const dirObj = makeDir(childName);
+          entries.set(childName, dirObj);
+          return dirObj.wrap();
+        },
+        removeEntry: async (childName) => {
+          const item = entries.get(childName);
+          if (!item) {
+            const err = new Error("not found"); err.name = "NotFoundError"; throw err;
+          }
+          item.deleted = true;
+          entries.delete(childName);
+        },
+      });
+      const makeFile = (fileName, initial) => {
+        const fid = nextId++;
+        const record = { kind: "file", name: fileName, _id: fid, data: enc(initial), deleted: false };
+        record.wrap = () => ({
+          kind: "file",
+          name: record.name,
+          _id: fid,
+          requestPermission: async () => "granted",
+          isSameEntry: async other => !!other && other._id === fid,
+          getFile: async () => {
+            if (record.deleted) {
+              const err = new Error("not found"); err.name = "NotFoundError"; throw err;
+            }
+            return {
+              size: record.data.byteLength,
+              lastModified: Date.now(),
+              arrayBuffer: async () => record.data.slice().buffer,
+              stream: () => ({ pipeTo: async (dest) => { await dest.write(record.data.slice()); await dest.close(); } }),
+            };
+          },
+          createWritable: async () => {
+            if (record.deleted) {
+              const err = new Error("not found"); err.name = "NotFoundError"; throw err;
+            }
+            let next = new Uint8Array(0);
+            return {
+              write: async (chunk) => {
+                if (chunk instanceof Uint8Array) next = chunk.slice();
+                else if (chunk && typeof chunk.arrayBuffer === "function") next = new Uint8Array(await chunk.arrayBuffer());
+                else if (chunk instanceof ArrayBuffer) next = new Uint8Array(chunk.slice(0));
+              },
+              close: async () => { record.data = next; },
+              abort: async () => {},
+            };
+          },
+        });
+        return record;
+      };
+      return {
+        kind: "dir", name, _id: id, entries,
+        wrap: wrapDir,
+        addFile: (fileName, text) => { const f = makeFile(fileName, text); entries.set(fileName, f); return f; },
+        addDir: (dirName) => { const d = makeDir(dirName); entries.set(dirName, d); return d; },
+      };
+    };
+    return makeDir("root");
+  };
+
+  // Browser: rename and move with distinct handles (rescan, Open File, unaffected sibling, and lastSave.link).
+  const root = makeBrowserFs();
+  const rescanFile = root.addFile("rescan.md", "rescan body");
+  const looseFile = root.addFile("loose.md", "loose body");
+  const stayFile = root.addFile("stay.md", "stay body");
+  const prevFile = root.addFile("prev.md", "prev body");
+  const otherFile = root.addFile("other.md", "other body");
+  const subDir = root.addDir("sub");
+  const rootHandle = root.wrap();
+  const subHandle = subDir.wrap();
+
+  const docs = new Map([
+    ["rescan", {
+      id: "rescan", closed: false, readOnly: false, handle: rescanFile.wrap(), name: "rescan.md",
+      text: "rescan edited", baselineText: "rescan body", buffer: rescanFile.data.slice().buffer,
+      encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: true, lastSave: null, fileWork: null,
+      directoryRootHandle: rootHandle, directoryRootPath: "", directoryRootName: "root",
+      directoryEntryPath: "rescan.md", directoryEntryTauriPath: "",
+    }],
+    ["loose", {
+      id: "loose", closed: false, readOnly: false, handle: looseFile.wrap(), name: "loose.md",
+      text: "loose edited", baselineText: "loose body", buffer: looseFile.data.slice().buffer,
+      encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: true, lastSave: null, fileWork: null,
+      directoryRootHandle: null, directoryRootPath: "", directoryRootName: "",
+      directoryEntryPath: "", directoryEntryTauriPath: "",
+    }],
+    ["stay", {
+      id: "stay", closed: false, readOnly: false, handle: stayFile.wrap(), name: "stay.md",
+      text: "stay body", baselineText: "stay body", buffer: stayFile.data.slice().buffer,
+      encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: false, lastSave: null, fileWork: null,
+      directoryRootHandle: rootHandle, directoryRootPath: "", directoryRootName: "root",
+      directoryEntryPath: "stay.md", directoryEntryTauriPath: "",
+    }],
+    ["linked", {
+      id: "linked", closed: false, readOnly: false, handle: prevFile.wrap(), name: "prev.md",
+      text: "linked edited", baselineText: "prev body", buffer: prevFile.data.slice().buffer,
+      encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: true, lastSave: null, fileWork: null,
+      directoryRootHandle: rootHandle, directoryRootPath: "", directoryRootName: "root",
+      directoryEntryPath: "prev.md", directoryEntryTauriPath: "",
+    }],
+  ]);
+  const makeEntry = (fileRecord) => ({
+    kind: "file", name: fileRecord.name, path: fileRecord.name,
+    fileHandle: fileRecord.wrap(), parentDirectoryHandle: rootHandle, modified: 0,
+  });
+  const rescanEntry = makeEntry(rescanFile);
+  const looseEntry = makeEntry(looseFile);
+  const stayEntry = makeEntry(stayFile);
+  const prevEntry = makeEntry(prevFile);
+  const subEntry = { kind: "dir", name: "sub", path: "sub", directoryHandle: subHandle, parentDirectoryHandle: rootHandle, children: [] };
+
+  const titles = [];
+  let tabRenders = 0;
+  let promptReply = null;
+  const ctx = vm.createContext({
+    isTauri: false, supportsFsAccess: true, MAX_FILE_BYTES: 64 * 1024 * 1024,
+    documentStates: docs, activeDocumentId: "rescan",
+    get fileState() { return docs.get(ctx.activeDocumentId); },
+    getDocumentState: id => docs.get(id ?? ctx.activeDocumentId) || null,
+    getDocumentTabLabel: state => state.name,
+    dirState: {
+      handle: rootHandle, files: [rescanEntry, looseEntry, stayEntry, prevEntry, subEntry],
+      entryPath: "rescan.md", entryTauriPath: "", selectedPaths: new Set(), lastSelectedPath: "",
+      expandedDirs: new Set(), favoriteDirs: new Set(),
+    },
+    source: { get value() { return docs.get(ctx.activeDocumentId).text; }, set value(v) { docs.get(ctx.activeDocumentId).text = v; } },
+    encodingSelect: { value: "utf-8" }, bomCheckbox: { checked: false }, lineEndingSelect: { value: "lf" },
+    t: (_g, k) => k, editingText: k => k,
+    setStatus: () => {}, setDirtyState: (v) => { docs.get(ctx.activeDocumentId).unsaved = v; },
+    setEncodingSelectValue: () => {}, isSaveStateVisible: () => true,
+    showSavedNotice: () => {}, removeNotice: () => {}, showNotice: () => {},
+    focusSourceAfterSave: () => {}, syncDirectorySelectionForDocument: () => {},
+    setCurrentFileName: () => {},
+    setAppDocumentTitle: name => { titles.push(name); },
+    renderDocumentTabs: () => { tabRenders += 1; },
+    renderFileList: () => {}, sortDirectoryFiles: () => {}, saveFavoriteDirs: () => {},
+    openTextPrompt: async () => promptReply,
+    openConfirmDialog: async () => true,
+    rememberVersion: async () => {},
+    hasUnreadableBytes: () => false, detectEncodingLoss: () => false,
+    encodeFileContent: text => enc(text),
+    decodeMarkdownBuffer: buf => ({ text: dec(buf) }),
+    normalizePathForCompare: p => String(p || "").replace(/\\/g, "/").toLowerCase(),
+    getPathFileName: p => String(p || "").split(/[\\/]/).pop() || "",
+    getPathDirectoryName: p => String(p || "").replace(/[\\/][^\\/]+$/, ""),
+    getMovedDisplayPath: (target, name) => target ? `${target.path}/${name}` : name,
+    getDirectoryDropTargetPath: target => target ? target.path : "",
+    findTreeNode: (files, node) => files.includes(node) ? node : null,
+    removeFileNode: (files, node) => { const idx = files.indexOf(node); if (idx !== -1) files.splice(idx, 1); },
+    appendMovedTreeNode: (target, node) => { if (target) target.children.push(node); else ctx.dirState.files.push(node); },
+    hasLoadedTargetNameCollision: () => false,
+    isValidRenameTarget: () => true,
+    webDirectoryEntryExists: async (parent, name) => {
+      try { await parent.getFileHandle(name, { create: false }); return true; } catch (_e) {}
+      try { await parent.getDirectoryHandle(name, { create: false }); return true; } catch (_e) {}
+      return false;
+    },
+    copyFileHandleToDirectory: async (srcHandle, targetDir, name) => {
+      const data = await (await srcHandle.getFile()).arrayBuffer();
+      const dest = await targetDir.getFileHandle(name, { create: true });
+      const w = await dest.createWritable();
+      await w.write(data);
+      await w.close();
+      return dest;
+    },
+    window: { showSaveFilePicker: async () => otherFile.wrap() },
+    getSuggestedSaveName: () => "other.md",
+    refillPickedFile: async () => {},
+    Uint8Array, ArrayBuffer, DataView, Map, Set, Promise, Date, Error,
+  });
+  for (const name of [
+    "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
+    "equalFileBytes", "writeFileHandleBytes", "readSaveTarget", "writeSaveTarget",
+    "getSaveSnapshot", "isSaveSnapshotCurrent", "ensureWritableHandle", "createLastSave",
+    "canUndoLastSave", "queueFileWork", "undoLastSave", "putBackLastSave", "saveFile",
+    "findDocumentForIdentity", "isSameBrowserHandle", "collectMovedBrowserFileMatches",
+    "applyMovedBrowserFileMatches", "isPathInsideDirectory", "getNodeParentPath", "getNestedFileHandle",
+    "isMoveIntoInvalidTarget", "updateWebMovedNode", "updateActiveMovedEntry",
+    "refreshMovedBrowserDocumentHandles", "fsRenameEntry", "fsMoveEntry",
+    "renameDirectoryEntry", "moveDirectoryEntry",
+  ]) {
+    vm.runInContext(extractFunction(name), ctx);
+  }
+
+  // 1. Rename a file whose tree handle differs from the open document's handle (e.g., after rescan).
+  promptReply = "rescan-renamed.md";
+  await ctx.renameDirectoryEntry(rescanEntry);
+  assert.equal(docs.get("rescan").name, "rescan-renamed.md");
+  assert.equal(docs.get("rescan").directoryEntryPath, "rescan-renamed.md");
+  assert.equal(await docs.get("rescan").handle.isSameEntry(rescanEntry.fileHandle), true, "handle switches to renamed file");
+  assert.equal(titles.at(-1), "rescan-renamed.md");
+  assert.equal(await ctx.saveFile({ documentId: "rescan" }), true, "Ctrl+S saves to the renamed file");
+  assert.equal(dec(root.entries.get("rescan-renamed.md").data), "rescan edited");
+  assert.equal(docs.get("stay").name, "stay.md");
+  assert.equal(await docs.get("stay").handle.isSameEntry(stayEntry.fileHandle), true, "other open document stays unchanged");
+
+  // 2. Rename a file that was opened via Open File (no directory metadata), while it is a background tab.
+  const tabsBefore = tabRenders;
+  promptReply = "loose-renamed.md";
+  await ctx.renameDirectoryEntry(looseEntry);
+  assert.equal(docs.get("loose").name, "loose-renamed.md");
+  assert.equal(docs.get("loose").directoryEntryPath, "", "Open File document keeps empty directory path");
+  assert.equal(await docs.get("loose").handle.isSameEntry(looseEntry.fileHandle), true, "Open File handle switches to renamed file");
+  assert.ok(tabRenders > tabsBefore, "tabs are redrawn for background rename");
+  ctx.activeDocumentId = "loose";
+  assert.equal(await ctx.saveFile({ documentId: "loose" }), true, "Open File document saves after rename");
+  assert.equal(dec(root.entries.get("loose-renamed.md").data), "loose edited");
+
+  // 3. Move that Open File document into a subfolder, then save again.
+  docs.get("loose").text = "loose moved";
+  await ctx.moveDirectoryEntry(looseEntry, subEntry);
+  assert.equal(await docs.get("loose").handle.isSameEntry(looseEntry.fileHandle), true, "moved Open File handle switches");
+  assert.equal(await ctx.saveFile({ documentId: "loose" }), true, "moved Open File document saves");
+  assert.equal(dec(subDir.entries.get("loose-renamed.md").data), "loose moved");
+
+  // 4. Browser: Save As -> rename earlier file -> Undo save -> Save.
+  ctx.activeDocumentId = "linked";
+  assert.equal(await ctx.saveFile({ documentId: "linked", forcePick: true }), true);
+  assert.ok(docs.get("linked").lastSave?.link, "Save As created lastSave.link");
+  promptReply = "prev-renamed.md";
+  await ctx.renameDirectoryEntry(prevEntry);
+  await ctx.undoLastSave("linked");
+  assert.equal(docs.get("linked").name, "prev-renamed.md", "Undo save reconnects to the renamed earlier file");
+  assert.equal(await docs.get("linked").handle.isSameEntry(prevEntry.fileHandle), true);
+  assert.equal(await ctx.saveFile({ documentId: "linked" }), true, "Save after Undo writes to the renamed earlier file");
+  assert.equal(dec(root.entries.get("prev-renamed.md").data), "linked edited");
+  assert.equal(dec(root.entries.get("other.md").data), "other body");
+
+  // 5. Desktop: Save As -> rename earlier file -> Undo save -> Save (plus parent folder rename).
+  const norm = p => String(p || "").replace(/\\/g, "/");
+  const tauriFiles = new Map([
+    ["C:/root/sub/first.md", enc("first body")],
+    ["C:/root/other.md", enc("other body")],
+  ]);
+  const digest = data => Buffer.from(data).toString("base64");
+  const tauriDocs = new Map([
+    ["doc", {
+      id: "doc", closed: false, readOnly: false,
+      handle: { name: "first.md", tauriPath: "C:/root/sub/first.md" },
+      name: "first.md", text: "desktop edited", baselineText: "first body",
+      buffer: tauriFiles.get("C:/root/sub/first.md").slice().buffer,
+      encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: true, lastSave: null, fileWork: null,
+      directoryRootHandle: "C:/root", directoryRootPath: "C:/root", directoryRootName: "root",
+      directoryEntryPath: "sub/first.md", directoryEntryTauriPath: "C:/root/sub/first.md",
+    }],
+  ]);
+  const desktopCtx = vm.createContext({
+    isTauri: true, supportsFsAccess: true, MAX_FILE_BYTES: 64 * 1024 * 1024,
+    documentStates: tauriDocs, activeDocumentId: "doc",
+    get fileState() { return tauriDocs.get("doc"); },
+    getDocumentState: id => tauriDocs.get(id ?? "doc") || null,
+    getDocumentTabLabel: s => s.name,
+    dirState: { handle: "C:/root", entryPath: "sub/first.md", entryTauriPath: "C:/root/sub/first.md" },
+    source: { get value() { return tauriDocs.get("doc").text; }, set value(v) { tauriDocs.get("doc").text = v; } },
+    encodingSelect: { value: "utf-8" }, bomCheckbox: { checked: false }, lineEndingSelect: { value: "lf" },
+    t: (_g, k) => k, editingText: k => k,
+    setStatus: () => {}, setDirtyState: v => { tauriDocs.get("doc").unsaved = v; },
+    setEncodingSelectValue: () => {}, isSaveStateVisible: () => true,
+    showSavedNotice: () => {}, removeNotice: () => {}, showNotice: () => {},
+    focusSourceAfterSave: () => {}, syncDirectorySelectionForDocument: () => {},
+    setAppDocumentTitle: () => {}, renderDocumentTabs: () => {},
+    openConfirmDialog: async () => true, rememberVersion: async () => {},
+    hasUnreadableBytes: () => false, detectEncodingLoss: () => false,
+    encodeFileContent: text => enc(text), decodeMarkdownBuffer: buf => ({ text: dec(buf) }),
+    getPathFileName: p => norm(p).split("/").pop() || "",
+    normalizePathForCompare: p => norm(p).toLowerCase(),
+    getPathDirectoryName: p => norm(p).replace(/\/[^/]+$/, ""),
+    getSuggestedSaveName: () => "other.md",
+    TAURI_RAW_PATH_HEADER: "x-path", encodeTauriPathHeader: value => value,
+    getTauriFileHandle: p => ({ name: norm(p).split("/").pop() || "", tauriPath: p }),
+    hashFileBytes: async data => digest(data),
+    invokeTauri: async (command, args) => {
+      if (command === "desktop_save_file_dialog") return "C:/root/other.md";
+      if (command === "desktop_save_target_exists") return tauriFiles.has(norm(args.path));
+      const data = tauriFiles.get(norm(args.path));
+      if (!data) throw new Error("not found");
+      return data.slice().buffer;
+    },
+    invokeTauriRaw: async (_command, data, headers) => {
+      const path = norm(headers["x-path"]);
+      assert.equal(headers["x-expected-version"], tauriFiles.has(path) ? digest(tauriFiles.get(path)) : "new");
+      tauriFiles.set(path, new Uint8Array(data).slice());
+    },
+    Uint8Array, ArrayBuffer, DataView, Map, Set, Promise, Date, Error,
+  });
+  for (const name of [
+    "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
+    "equalFileBytes", "bytesToArrayBuffer", "readSaveTarget", "writeSaveTarget",
+    "getSaveSnapshot", "isSaveSnapshotCurrent", "ensureWritableHandle", "createLastSave",
+    "canUndoLastSave", "queueFileWork", "undoLastSave", "putBackLastSave", "saveFile",
+    "isPathInsideDirectory", "updateActiveMovedEntry",
+  ]) {
+    vm.runInContext(extractFunction(name), desktopCtx);
+  }
+  assert.equal(await desktopCtx.saveFile({ forcePick: true }), true);
+  assert.ok(tauriDocs.get("doc").lastSave?.link, "Desktop Save As created lastSave.link");
+  // Rename the earlier file and its parent folder.
+  tauriFiles.set("C:/root/sub/first-renamed.md", tauriFiles.get("C:/root/sub/first.md"));
+  tauriFiles.delete("C:/root/sub/first.md");
+  desktopCtx.updateActiveMovedEntry("sub/first.md", "sub/first-renamed.md", "C:/root/sub/first.md", "C:/root/sub/first-renamed.md", null, null, "file");
+  tauriFiles.set("C:/root/sub2/first-renamed.md", tauriFiles.get("C:/root/sub/first-renamed.md"));
+  tauriFiles.delete("C:/root/sub/first-renamed.md");
+  desktopCtx.updateActiveMovedEntry("sub", "sub2", "C:/root/sub", "C:/root/sub2", null, null, "dir");
+  const linkAfter = tauriDocs.get("doc").lastSave.link;
+  assert.deepEqual(
+    [linkAfter.handle.tauriPath, linkAfter.name, linkAfter.directoryEntryPath, linkAfter.directoryEntryTauriPath],
+    ["C:/root/sub2/first-renamed.md", "first-renamed.md", "sub2/first-renamed.md", "C:/root/sub2/first-renamed.md"]
+  );
+  await desktopCtx.undoLastSave("doc");
+  assert.equal(tauriDocs.get("doc").handle.tauriPath, "C:/root/sub2/first-renamed.md");
+  assert.equal(tauriDocs.get("doc").name, "first-renamed.md");
+  assert.equal(await desktopCtx.saveFile(), true, "Desktop Save after Undo writes to the renamed/moved earlier file");
+  assert.equal(dec(tauriFiles.get("C:/root/sub2/first-renamed.md")), "desktop edited");
+  assert.equal(dec(tauriFiles.get("C:/root/other.md")), "other body");
+}
+
 console.log("OK browser file operation contracts");

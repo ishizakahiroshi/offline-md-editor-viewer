@@ -60,7 +60,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 - **Preview matches what you write.** Live preview updates as you type, with synced left/right scrolling.
 - **Math formulas render in the preview.** Write TeX as `$...$` for inline math and `$$...$$` for display math.
 - **Folder browsing.** Point it at a folder once and pick from a left-side tree — handy for note collections or docs trees.
-- **Navigate and focus quickly.** Command palette (`Ctrl/Cmd+K`), heading outline panel, distraction-free Zen mode, recent files list, and an unsaved-changes diff view.
+- **Navigate and focus quickly.** Command palette (`Ctrl/Cmd+K`), heading outline panel, distraction-free Focus mode, recent files list, and an unsaved-changes diff view.
 - **Writing stats at a glance.** The status bar shows character / word counts and estimated reading time, and the toolbar shows the current file name and full path, each with one-click copy.
 - **Readable defaults.** Dark/blue/light themes tuned for headings, tables, quotes, and syntax-highlighted code blocks. Adjustable font size.
 - **UI in 13 languages.** English, 日本語, 简体中文, 繁體中文, Español, Deutsch, 한국어, Português (Brasil), Русский, Tiếng Việt, Français, Italiano, Bahasa Indonesia.
@@ -101,7 +101,7 @@ If a document opens with garbled text, choose another encoding in the status bar
 
 MathJax renders TeX math in the Markdown preview. Write inline math as `$...$` and display math as `$$...$$`. Prices such as `$5 and $10` stay plain text, `\$` always shows a dollar sign, and code spans and code blocks stay literal. Turn off the Math typesetting setting to show the TeX source as text.
 
-Press `Ctrl/Cmd+K` (or `Ctrl/Cmd+Shift+P`) to open the command palette and run most editor actions from the keyboard. Zen mode hides the surrounding panels so you can focus on writing; press `Esc` to exit.
+Press `Ctrl/Cmd+K` (or `Ctrl/Cmd+Shift+P`) to open the command palette and run most editor actions from the keyboard. Focus mode hides the surrounding panels so you can focus on writing; click `Exit focus mode (Esc)` or press `Esc` to return.
 Click the percentage button (100%) in the source or preview header to open − / Reset to 100% / + controls. Ctrl + scroll over either pane also changes its text size in 10 percentage point steps (50–200%). Scroll up to enlarge and down to shrink. Ctrl+0 resets the last pointed-to or focused pane to 100%. The current percentage stays visible in the header. Pane zoom lasts until the app is reloaded; the App font size setting controls the whole interface and is the 100% baseline.
 
 Open documents are listed as tabs above the editor. Click a tab to switch. Each document keeps its own text, undo history, cursor position, encoding, BOM, line ending and read-only state, so switching tabs never mixes one document's settings into another. `+` opens a new untitled tab. `New` creates a file in the opened folder when a folder is open, and otherwise opens an untitled tab; either way it no longer replaces what you are currently editing. A tab with unsaved changes is marked, and closing it asks whether to save, discard, or go back. Closing the window asks the same for each unsaved document in turn, and cancelling any one of them stops the exit.

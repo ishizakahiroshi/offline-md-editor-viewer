@@ -511,6 +511,72 @@ if (process.argv[2] === "--chromium") {
       ["viewport menu 1440x650", "1440,650", html.replace("</body>", makeViewportCheck({ minLines: 0 }) + "</body>")],
       ["200% zoom 683x384 single-row bars & 5+ lines", "683,384", html.replace("</body>", makeViewportCheck({ minLines: 5, checkSingleRows: true }) + "</body>")],
       ["200% zoom 683x325 3+ lines & find bar 1+ line", "683,325", html.replace("</body>", makeViewportCheck({ minLines: 3, checkFindBar: true, checkSingleRows: true }) + "</body>")],
+      ...[720, 1101, 1152, 1280, 1440].map((w) => {
+        const headerFn = async function() {
+          const check = (condition, message) => { if (!condition) throw new Error(message); };
+          const byId = (id) => document.getElementById(id);
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          const source = byId("source");
+          source.value = "# Heading\n\nSample text for toggle layout.";
+          source.dispatchEvent(new Event("input", { bubbles: true }));
+          await wait(200);
+          for (const lang of ["ja", "de", "ru"]) {
+            byId("langSelect").value = lang;
+            byId("langSelect").dispatchEvent(new Event("change", { bubbles: true }));
+            await wait(40);
+            const wrapWrap = byId("wrapToggleWrap");
+            const statusBar = byId("fileStatusBar");
+            check(wrapWrap.parentElement === statusBar, lang + ": wrap toggle is inside #fileStatusBar");
+            const wrapRect = wrapWrap.getBoundingClientRect();
+            check(wrapRect.width > 40 && wrapRect.height > 10, lang + ": wrap toggle has clickable size");
+            check(byId("wrapOffLabel").textContent !== "W:OFF", lang + ": wrap label is not abbreviated");
+
+            const modeWrap = byId("modeToggleWrap");
+            const moreBtn = byId("sourceHeaderMoreBtn");
+            const modeVisible = !modeWrap.classList.contains("is-overflowed");
+            const moreVisible = !moreBtn.hidden;
+            check(modeVisible !== moreVisible, lang + ": exactly one of modeToggle or overflow button is visible");
+            if (modeVisible) {
+              check(byId("readModeLabel").textContent !== "R" && byId("editModeLabel").textContent !== "E", lang + ": mode labels are not abbreviated");
+              const mRect = modeWrap.getBoundingClientRect();
+              const headerRect = byId("sourceHeaderLeft").getBoundingClientRect();
+              check(mRect.width > 40 && mRect.right <= headerRect.right + 2, lang + ": inline mode toggle fits inside header");
+            } else {
+              const bRect = moreBtn.getBoundingClientRect();
+              check(bRect.width > 16 && bRect.height > 16, lang + ": overflow button is clickable");
+              moreBtn.click();
+              await wait(30);
+              const menu = byId("sourceHeaderMoreMenu");
+              check(!menu.classList.contains("hidden"), lang + ": overflow menu opens");
+              const menuRect = menu.getBoundingClientRect();
+              check(menuRect.right <= window.innerWidth - 7 && menuRect.left >= 7, lang + ": overflow menu stays inside viewport");
+              moreBtn.click();
+              await wait(20);
+            }
+          }
+          // Focus mode exit button shows non-empty text within its button frame.
+          byId("langSelect").value = "ja";
+          byId("langSelect").dispatchEvent(new Event("change", { bubbles: true }));
+          await wait(30);
+          byId("zenModeBtn").click();
+          await wait(60);
+          const exitBtn = byId("zenExitBtn");
+          const exitLabel = byId("zenExitLabel");
+          check(document.body.classList.contains("zen-mode"), "focus mode entered");
+          check(getComputedStyle(exitLabel).display !== "none" && exitLabel.textContent.trim().length > 0, "focus exit label is visible and non-empty");
+          const btnRect = exitBtn.getBoundingClientRect();
+          const lblRect = exitLabel.getBoundingClientRect();
+          check(lblRect.width > 20 && lblRect.left >= btnRect.left - 1 && lblRect.right <= btnRect.right + 1, "focus exit label fits inside button");
+          exitBtn.click();
+          await wait(40);
+          check(!document.body.classList.contains("zen-mode"), "clicking focus exit returns to normal view");
+        };
+        return [
+          `header toggles & focus exit at ${w}px (ja/de/ru)`,
+          `${w},760`,
+          html.replace("</body>", `<script>window.addEventListener("load", () => setTimeout(() => { (${headerFn.toString()})()${report} }, 100));</script></body>`),
+        ];
+      }),
     ].entries()) {
       const fixture = join(temp, "ui-layout.html");
       writeFileSync(fixture, page);

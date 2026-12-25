@@ -2159,7 +2159,7 @@
 
     #currentFileName {
       flex: 1 1 auto;
-      min-width: 120px;
+      min-width: 0;
       font-size: calc(0.8rem * var(--app-font-scale));
       font-weight: 400;
       color: var(--muted);
@@ -3704,13 +3704,21 @@
       white-space: nowrap;
     }
 
+    .mode-toggle-wrap.is-overflowed,
+    #sourceHeaderMoreBtn[hidden] {
+      display: none;
+    }
+
     .wrap-toggle-wrap {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      margin-left: 8px;
+      gap: 4px;
       flex: 0 0 auto;
       white-space: nowrap;
+    }
+
+    .file-status-bar .wrap-toggle-wrap .mode-toggle-label {
+      font-size: inherit;
     }
 
     .mode-toggle-wrap.disabled-toggle {
@@ -4268,7 +4276,7 @@
         margin: 0;
         min-height: min(370px, calc(100vh - 50px));
       }
-      #currentFileName { max-width: clamp(120px, 28vw, 220px); }
+      #currentFileName { min-width: 0; max-width: clamp(48px, 28vw, 220px); }
     }
 
     @media (max-height: 600px) {
@@ -4359,19 +4367,6 @@
       }
     }
 
-    .source-header-left.mode-label-fallback {
-      gap: 4px;
-    }
-
-    .source-header-left.mode-label-fallback .mode-toggle-wrap {
-      gap: 4px;
-    }
-
-    .source-header-left.mode-label-fallback .wrap-toggle-wrap {
-      gap: 4px;
-      margin-left: 4px;
-    }
-
     /* UX-DELIGHT-FEATURES */
     .visually-hidden {
       position: absolute !important;
@@ -4421,8 +4416,14 @@
     #zenExitBtn {
       display: none;
     }
-    body.zen-mode #zenExitBtn {
+    body.zen-mode .toolbar-main #zenExitBtn {
       display: inline-flex;
+      width: auto;
+      padding: 0 12px;
+      white-space: nowrap;
+    }
+    body.zen-mode .toolbar-main #zenExitBtn .btn-label {
+      display: inline;
     }
     body.zen-mode #zenModeBtn {
       display: none;
@@ -5116,6 +5117,11 @@
       <button id="tabOpenInExplorerMenuBtn" type="button" role="menuitem"></button>
     </div>
 
+    <div id="sourceHeaderMoreMenu" class="context-menu hidden" role="menu">
+      <button id="sourceModeReadMenuBtn" type="button" role="menuitemradio" aria-checked="true"></button>
+      <button id="sourceModeEditMenuBtn" type="button" role="menuitemradio" aria-checked="false"></button>
+    </div>
+
     <div id="appMenuPanel" class="app-menu hidden" role="dialog" aria-modal="false" aria-labelledby="appMenuTitle">
       <div class="app-menu-profile">
         <span class="app-menu-avatar" aria-hidden="true">
@@ -5605,16 +5611,9 @@
               </label>
               <span id="editModeLabel" class="mode-toggle-label"></span>
             </div>
-            <div class="wrap-toggle-wrap" id="wrapToggleWrap">
-              <span id="wrapOffLabel" class="mode-toggle-label"></span>
-              <label class="toggle-switch">
-                <input id="wrapToggle" type="checkbox" aria-label="Line wrap toggle" checked>
-                <span class="toggle-slider"></span>
-              </label>
-              <span id="wrapOnLabel" class="mode-toggle-label"></span>
-            </div>
           </div>
           <div class="panel-header-right">
+            <button id="sourceHeaderMoreBtn" class="icon-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sourceHeaderMoreMenu" aria-label="More editor options" hidden>…</button>
             <button id="openFindBtn" class="icon-btn" type="button" aria-label="Find">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="11" cy="11" r="8"/>
@@ -5717,6 +5716,14 @@
             <input type="checkbox" id="eofCheckbox">
             <span>EOF</span>
           </label>
+          <div class="wrap-toggle-wrap" id="wrapToggleWrap">
+            <span id="wrapOffLabel" class="mode-toggle-label"></span>
+            <label class="toggle-switch">
+              <input id="wrapToggle" type="checkbox" aria-label="Line wrap toggle" checked>
+              <span class="toggle-slider"></span>
+            </label>
+            <span id="wrapOnLabel" class="mode-toggle-label"></span>
+          </div>
           <span id="totalLinesStatus" class="status-metric"></span>
           <span id="byteCountStatus" class="status-metric"></span>
           <span id="charCountStatus" class="status-metric"></span>
@@ -6052,6 +6059,10 @@
       const wrapToggleWrap = document.getElementById("wrapToggleWrap");
       const wrapOffLabel = document.getElementById("wrapOffLabel");
       const wrapOnLabel = document.getElementById("wrapOnLabel");
+      const sourceHeaderMoreBtn = document.getElementById("sourceHeaderMoreBtn");
+      const sourceHeaderMoreMenu = document.getElementById("sourceHeaderMoreMenu");
+      const sourceModeReadMenuBtn = document.getElementById("sourceModeReadMenuBtn");
+      const sourceModeEditMenuBtn = document.getElementById("sourceModeEditMenuBtn");
       const previewHeader = document.getElementById("previewHeader");
       const findReplaceBar = document.getElementById("findReplaceBar");
       const findInput = document.getElementById("findInput");
@@ -6174,7 +6185,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 - **Preview matches what you write.** Live preview updates as you type, with synced left/right scrolling.
 - **Math formulas render in the preview.** Write TeX as \`$...$\` for inline math and \`$$...$$\` for display math.
 - **Folder browsing.** Point it at a folder once and pick from a left-side tree — handy for note collections or docs trees.
-- **Navigate and focus quickly.** Command palette (\`Ctrl/Cmd+K\`), heading outline panel, distraction-free Zen mode, recent files list, and an unsaved-changes diff view.
+- **Navigate and focus quickly.** Command palette (\`Ctrl/Cmd+K\`), heading outline panel, distraction-free Focus mode, recent files list, and an unsaved-changes diff view.
 - **Writing stats at a glance.** The status bar shows character / word counts and estimated reading time, and the toolbar shows the current file name and full path, each with one-click copy.
 - **Readable defaults.** Dark/blue/light themes tuned for headings, tables, quotes, and syntax-highlighted code blocks. Adjustable font size.
 - **UI in 13 languages.** English, 日本語, 简体中文, 繁體中文, Español, Deutsch, 한국어, Português (Brasil), Русский, Tiếng Việt, Français, Italiano, Bahasa Indonesia.
@@ -6207,7 +6218,7 @@ If a document opens with garbled text, choose another encoding in the status bar
 
 MathJax renders TeX math in the Markdown preview. Write inline math as \`$...$\` and display math as \`$$...$$\`. Prices such as \`$5 and $10\` stay plain text, \`\\$\` always shows a dollar sign, and code spans and code blocks stay literal. Turn off the Math typesetting setting to show the TeX source as text.
 
-Press \`Ctrl/Cmd+K\` (or \`Ctrl/Cmd+Shift+P\`) to open the command palette and run most editor actions from the keyboard. Zen mode hides the surrounding panels so you can focus on writing; press \`Esc\` to exit.
+Press \`Ctrl/Cmd+K\` (or \`Ctrl/Cmd+Shift+P\`) to open the command palette and run most editor actions from the keyboard. Focus mode hides the surrounding panels so you can focus on writing; click \`Exit focus mode (Esc)\` or press \`Esc\` to return.
 Click the percentage button (100%) in the source or preview header to open − / Reset to 100% / + controls. Ctrl + scroll over either pane also changes its text size in 10 percentage point steps (50–200%). Scroll up to enlarge and down to shrink. Ctrl+0 resets the last pointed-to or focused pane to 100%. The current percentage stays visible in the header. Pane zoom lasts until the app is reloaded; the App font size setting controls the whole interface and is the 100% baseline.
 
 Open documents are listed as tabs above the editor. Click a tab to switch. Each document keeps its own text, undo history, cursor position, encoding, BOM, line ending and read-only state, so switching tabs never mixes one document's settings into another. \`+\` opens a new untitled tab. \`New\` creates a file in the opened folder when a folder is open, and otherwise opens an untitled tab; either way it no longer replaces what you are currently editing. A tab with unsaved changes is marked, and closing it asks whether to save, discard, or go back. Closing the window asks the same for each unsaved document in turn, and cancelling any one of them stops the exit.
@@ -6427,7 +6438,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 - **書いたものは手元に残ります。** ファイル内容をどこかへ送信する処理はなく、保存は元ファイルへの上書きだけです。書きかけの控えと、開いていた文書の記録は、このパソコンの中だけに残ります（設定で切れます）。
 - **書きながら結果が見えます。** タイプに合わせてプレビューが更新され、左右パネルはスクロール同期します。
 - **フォルダ単位で扱えます。** 一度フォルダを指定すれば、左側のツリーから \`.md\` を選んで開けます。ノート集やドキュメントツリーの確認に。
-- **すばやい移動と集中モード。** コマンドパレット（\`Ctrl/Cmd+K\`）、見出しアウトライン、集中執筆用の Zen モード、最近使ったファイル一覧、未保存変更の差分表示に対応。
+- **すばやい移動と集中表示。** コマンドパレット（\`Ctrl/Cmd+K\`）、見出しアウトライン、集中表示、最近使ったファイル一覧、未保存変更の差分表示に対応。
 - **書いた量がひと目で分かります。** ステータスバーに文字数・単語数・推定読了時間を表示し、ツールバーの現在ファイル名とフルパスはそれぞれワンクリックでコピーできます。
 - **読みやすいデフォルト。** 見出し・表・引用・シンタックスハイライト付きコードブロックに調整したダーク/ブルー/ライトテーマ、文字サイズ変更にも対応。
 - **UI は 13 言語。** English / 日本語 / 简体中文 / 繁體中文 / Español / Deutsch / 한국어 / Português (Brasil) / Русский / Tiếng Việt / Français / Italiano / Bahasa Indonesia
@@ -6460,7 +6471,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 
 MathJax で Markdown プレビューに TeX 数式を表示できます。インライン数式は \`$...$\`、別行数式は \`$$...$$\` で書きます。\`$5 と $10\` のような金額は文字のまま表示され、\`\\$\` と書けば必ずドル記号になります。コードとコードブロックの中も文字のままです。設定の「数式の組版」を OFF にすると TeX のソースをそのまま表示します。
 
-\`Ctrl/Cmd+K\`（または \`Ctrl/Cmd+Shift+P\`）でコマンドパレットを開き、主要な操作をキーボードから実行できます。Zen モードは周囲のパネルを隠して執筆に集中でき、\`Esc\` で終了します。
+\`Ctrl/Cmd+K\`（または \`Ctrl/Cmd+Shift+P\`）でコマンドパレットを開き、主要な操作をキーボードから実行できます。集中表示は周囲のパネルを隠して執筆に集中でき、「集中表示を終わる（Esc）」ボタンか \`Esc\` で元に戻ります。
 開いている文書はエディタ上部にタブとして並びます。タブをクリックすると切り替わります。本文・アンドゥ履歴・カーソル位置・文字コード・BOM・改行コード・読み取り専用は文書ごとに保持されるので、タブを切り替えても別の文書の設定が混ざることはありません。\`+\` は無題のタブを新しく開きます。\`新規\` はフォルダを開いているときはそのフォルダ内にファイルを作り、開いていないときは無題のタブを開きます。どちらの場合も、いま編集中の内容を置き換えることはなくなりました。未保存のタブには印が付き、閉じるときに「保存して閉じる／破棄／戻る」を確認します。ウィンドウを閉じるときも未保存の文書を 1 件ずつ同じ形で確認し、どれか 1 つでも取り消すと終了しません。
 
 ソース・プレビューのヘッダーにある倍率ボタン（100%）をクリックすると、「−／100%に戻す／＋」で文字の大きさを変えられます。本文上の Ctrl＋ホイールでも10ポイント刻み（50〜200%）で調整できます。上に回すと拡大、下に回すと縮小し、Ctrl＋0で最後にポインターを置いた側、またはフォーカスした側を100%へ戻します。現在の倍率はヘッダーに常時表示し、再読み込みまで保持します。設定の「アプリ全体の文字サイズ」は画面全体に効き、その大きさを本文倍率の100%の基準にします。
@@ -7290,8 +7301,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.outlineTitle": ["Outline","アウトライン","大綱","大纲","Esquema","Gliederung","개요","Estrutura","Структура","Dàn ý","Plan","Struttura","Kerangka"],
         "ui.outlineEmpty": ["No headings","見出しがありません","沒有標題","没有标题","Sin títulos","Keine Überschriften","제목이 없습니다","Nenhum título","Заголовков нет","Không có tiêu đề","Aucun titre","Nessun titolo","Tidak ada judul"],
         "ui.outlineToggle": ["Toggle outline","アウトライン表示切替","顯示/隱藏大綱","显示/隐藏大纲","Mostrar/ocultar esquema","Gliederung ein-/ausblenden","개요 표시 전환","Mostrar/ocultar estrutura","Показать/скрыть структуру","Ẩn/hiện dàn ý","Afficher/masquer le plan","Mostra/nascondi struttura","Tampilkan/sembunyikan kerangka"],
-        "ui.zenMode": ["Focus mode","フォーカスモード","專注模式","专注模式","Modo de concentración","Fokusmodus","집중 모드","Modo de foco","Режим фокусировки","Chế độ tập trung","Mode concentration","Modalità concentrazione","Mode fokus"],
-        "ui.zenExit": ["Exit focus","フォーカス解除","結束專注模式","退出专注模式","Salir del modo de concentración","Fokusmodus beenden","집중 모드 종료","Sair do modo de foco","Выйти из режима фокусировки","Thoát chế độ tập trung","Quitter le mode concentration","Esci dalla modalità concentrazione","Keluar dari mode fokus"],
+        "ui.zenMode": ["Focus mode","集中表示","專注模式","专注模式","Modo de concentración","Fokusmodus","집중 모드","Modo de foco","Режим фокусировки","Chế độ tập trung","Mode concentration","Modalità concentrazione","Mode fokus"],
+        "ui.zenExit": ["Exit focus mode (Esc)","集中表示を終わる（Esc）","結束專注模式（Esc）","退出专注模式（Esc）","Salir del modo de concentración (Esc)","Fokusmodus beenden (Esc)","집중 모드 종료 (Esc)","Sair do modo de foco (Esc)","Выйти из режима фокусировки (Esc)","Thoát chế độ tập trung (Esc)","Quitter le mode concentration (Esc)","Esci dalla modalità concentrazione (Esc)","Keluar dari mode fokus (Esc)"],
+        "ui.sourceMoreMenu": ["More editor options","エディタのその他の切り替え","更多編輯器選項","更多编辑器选项","Más opciones del editor","Weitere Editor-Optionen","편집기 옵션 더 보기","Mais opções do editor","Другие параметры редактора","Thêm tùy chọn trình soạn thảo","Plus d'options de l'éditeur","Altre opzioni dell'editor","Opsi editor lainnya"],
         "ui.diffTitle": ["Unsaved changes","未保存の変更","未儲存的變更","未保存的更改","Cambios sin guardar","Ungespeicherte Änderungen","저장하지 않은 변경 사항","Alterações não salvas","Несохранённые изменения","Thay đổi chưa lưu","Modifications non enregistrées","Modifiche non salvate","Perubahan yang belum disimpan"],
         "ui.diffDisk": ["Last saved / loaded","保存時 / 読み込み時","上次儲存 / 載入時","上次保存 / 加载时","Última versión guardada / cargada","Zuletzt gespeichert / geladen","마지막 저장 / 불러온 내용","Última versão salva / carregada","Сохранено / загружено","Bản lưu / tải gần nhất","Dernière version enregistrée / chargée","Ultima versione salvata / caricata","Terakhir disimpan / dimuat"],
         "ui.diffEdited": ["Current buffer","編集中","目前內容","当前内容","Texto actual","Aktueller Text","현재 내용","Texto atual","Текущий текст","Nội dung hiện tại","Texte actuel","Testo attuale","Teks saat ini"],
@@ -7330,7 +7342,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.cmdFind": ["Find","検索","尋找","查找","Buscar","Suchen","찾기","Localizar","Найти","Tìm","Rechercher","Trova","Cari"],
         "ui.cmdReplace": ["Replace","置換","取代","替换","Reemplazar","Ersetzen","바꾸기","Substituir","Заменить","Thay thế","Remplacer","Sostituisci","Ganti"],
         "ui.cmdOutline": ["Toggle outline","アウトライン切替","顯示/隱藏大綱","显示/隐藏大纲","Mostrar/ocultar esquema","Gliederung ein-/ausblenden","개요 표시 전환","Mostrar/ocultar estrutura","Показать/скрыть структуру","Ẩn/hiện dàn ý","Afficher/masquer le plan","Mostra/nascondi struttura","Tampilkan/sembunyikan kerangka"],
-        "ui.cmdZen": ["Toggle focus mode","フォーカスモード切替","切換專注模式","切换专注模式","Alternar modo de concentración","Fokusmodus umschalten","집중 모드 전환","Alternar modo de foco","Переключить режим фокусировки","Bật/tắt chế độ tập trung","Activer/désactiver le mode concentration","Attiva/disattiva modalità concentrazione","Alihkan mode fokus"],
+        "ui.cmdZen": ["Toggle focus mode","集中表示の切り替え","切換專注模式","切换专注模式","Alternar modo de concentración","Fokusmodus umschalten","집중 모드 전환","Alternar modo de foco","Переключить режим фокусировки","Bật/tắt chế độ tập trung","Activer/désactiver le mode concentration","Attiva/disattiva modalità concentrazione","Alihkan mode fokus"],
+        "ui.cmdToggleMode": ["Switch Read / Edit mode","読み取り／編集を切り替え","切換唯讀／編輯模式","切换只读／编辑模式","Cambiar modo Lectura / Edición","Lese- / Bearbeitungsmodus umschalten","읽기 / 편집 모드 전환","Alternar modo Leitura / Edição","Переключить режим Чтение / Редактирование","Chuyển chế độ Đọc / Chỉnh sửa","Basculer entre Lecture / Édition","Cambia modalità Lettura / Modifica","Alihkan mode Baca / Edit"],
+        "ui.cmdToggleWrap": ["Toggle line wrap","折り返しを切り替え","切換自動換行","切换自动换行","Alternar ajuste de línea","Zeilenumbruch umschalten","줄 바꿈 전환","Alternar quebra de linha","Переключить перенос строк","Bật/tắt ngắt dòng","Activer/désactiver le retour à la ligne","Attiva/disattiva a capo automatico","Alihkan pembungkusan baris"],
         "ui.cmdDiff": ["Show unsaved diff","未保存 diff を表示","顯示未儲存的變更","显示未保存的更改","Mostrar cambios sin guardar","Ungespeicherte Änderungen anzeigen","저장하지 않은 변경 사항 보기","Mostrar alterações não salvas","Показать несохранённые изменения","Xem thay đổi chưa lưu","Afficher les modifications non enregistrées","Mostra modifiche non salvate","Tampilkan perubahan yang belum disimpan"],
         "ui.cmdRecent": ["Recent files","最近のファイル","最近使用的檔案","最近使用的文件","Archivos recientes","Zuletzt verwendete Dateien","최근 파일","Arquivos recentes","Недавние файлы","Tệp gần đây","Fichiers récents","File recenti","File terbaru"],
         "ui.cmdThemeDark": ["Theme: Dark","テーマ: ダーク","Theme: Dark","Theme: Dark","Theme: Dark","Theme: Dark","Theme: Dark","Theme: Dark","Theme: Dark","Theme: Dark","Theme: Dark","Theme: Dark","Theme: Dark"],
@@ -8739,6 +8753,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (showSource && typeof syncEditorGeometryOnResize === "function") {
           syncEditorGeometryOnResize();
         }
+        if (typeof updateModeLabelLayout === "function") {
+          updateModeLabelLayout();
+        }
       }
 
       function scrollStackedLayoutToDocument() {
@@ -9222,10 +9239,59 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         safeLocalStorageSet(STORAGE_LANG_KEY, currentLang);
       }
 
+      function updateSourceHeaderMoreMenuState() {
+        if (!sourceModeReadMenuBtn || !sourceModeEditMenuBtn) return;
+        const isEdit = !!modeToggle.checked;
+        const disabled = !fileState.hasContent;
+        const readLabel = t("ui", "readMode");
+        const editLabel = t("ui", "editMode");
+        sourceModeReadMenuBtn.textContent = `${!isEdit ? "✓ " : "  "}${readLabel}`;
+        sourceModeEditMenuBtn.textContent = `${isEdit ? "✓ " : "  "}${editLabel}`;
+        sourceModeReadMenuBtn.setAttribute("aria-checked", !isEdit ? "true" : "false");
+        sourceModeEditMenuBtn.setAttribute("aria-checked", isEdit ? "true" : "false");
+        sourceModeReadMenuBtn.disabled = disabled;
+        sourceModeEditMenuBtn.disabled = disabled;
+      }
+
+      function closeSourceHeaderMoreMenu() {
+        if (!sourceHeaderMoreMenu || sourceHeaderMoreMenu.classList.contains("hidden")) return;
+        sourceHeaderMoreMenu.classList.add("hidden");
+        if (sourceHeaderMoreBtn) sourceHeaderMoreBtn.setAttribute("aria-expanded", "false");
+      }
+
+      function openSourceHeaderMoreMenu() {
+        if (!sourceHeaderMoreMenu || !sourceHeaderMoreBtn || sourceHeaderMoreBtn.hidden) return;
+        updateSourceHeaderMoreMenuState();
+        sourceHeaderMoreMenu.classList.remove("hidden");
+        positionAnchoredPopover(sourceHeaderMoreMenu, sourceHeaderMoreBtn, { align: "right", gap: 6, margin: 8 });
+        sourceHeaderMoreBtn.setAttribute("aria-expanded", "true");
+      }
+
+      function toggleSourceHeaderMoreMenu() {
+        if (!sourceHeaderMoreMenu || sourceHeaderMoreMenu.classList.contains("hidden")) {
+          openSourceHeaderMoreMenu();
+        } else {
+          closeSourceHeaderMoreMenu();
+        }
+      }
+
+      function setEditModeFromControl(toEdit) {
+        if (!fileState.hasContent) return;
+        const nextEdit = !!toEdit;
+        if (modeToggle.checked === nextEdit) return;
+        modeToggle.checked = nextEdit;
+        modeToggle.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+
+      function toggleEditReadMode() {
+        setEditModeFromControl(!modeToggle.checked);
+      }
+
       function updateModeToggleLabels() {
         const isEdit = modeToggle.checked;
         readModeLabel.classList.toggle("active", !isEdit);
         editModeLabel.classList.toggle("active", isEdit);
+        updateSourceHeaderMoreMenuState();
       }
 
       function updateWrapToggleLabels() {
@@ -9233,28 +9299,26 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         wrapOnLabel.classList.toggle("active", wrapEnabled);
       }
 
-      function applyModeLabelTextFallback(enabled) {
-        if (enabled) {
-          readModeLabel.textContent = "R";
-          editModeLabel.textContent = "E";
-          wrapOffLabel.textContent = "W:OFF";
-          wrapOnLabel.textContent = "W:ON";
-          sourceHeaderLeft.classList.add("mode-label-fallback");
+      function updateModeLabelLayout() {
+        if (!sourceHeaderLeft || !modeToggleWrap) return;
+        readModeLabel.textContent = t("ui", "readMode");
+        editModeLabel.textContent = t("ui", "editMode");
+        wrapOffLabel.textContent = t("ui", "wrapOff");
+        wrapOnLabel.textContent = t("ui", "wrapOn");
+        modeToggleWrap.classList.remove("is-overflowed");
+        if (sourceHeaderMoreBtn) sourceHeaderMoreBtn.hidden = true;
+        if (!editorPanel || editorPanel.classList.contains("panel-hidden")) {
+          closeSourceHeaderMoreMenu();
           return;
         }
-        readModeLabel.textContent = readModeLabel.dataset.fullLabel || t("ui", "readMode");
-        editModeLabel.textContent = editModeLabel.dataset.fullLabel || t("ui", "editMode");
-        wrapOffLabel.textContent = wrapOffLabel.dataset.fullLabel || t("ui", "wrapOff");
-        wrapOnLabel.textContent = wrapOnLabel.dataset.fullLabel || t("ui", "wrapOn");
-        sourceHeaderLeft.classList.remove("mode-label-fallback");
-      }
-
-      function updateModeLabelLayout() {
-        if (!sourceHeaderLeft) return;
-        // Prefer file name space first: only fallback when header content overflows.
-        applyModeLabelTextFallback(false);
-        const needsFallback = sourceHeaderLeft.scrollWidth > sourceHeaderLeft.clientWidth;
-        applyModeLabelTextFallback(needsFallback);
+        const needsOverflow = sourceHeaderLeft.scrollWidth > sourceHeaderLeft.clientWidth + 1;
+        if (needsOverflow && sourceHeaderMoreBtn) {
+          modeToggleWrap.classList.add("is-overflowed");
+          sourceHeaderMoreBtn.hidden = false;
+          updateSourceHeaderMoreMenuState();
+        } else {
+          closeSourceHeaderMoreMenu();
+        }
       }
 
       function applyWrapMode() {
@@ -9578,6 +9642,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         updateEofMarker();
         updateScrollSyncAnchors();
         updateSourceScrollChrome();
+        if (typeof updateModeLabelLayout === "function") updateModeLabelLayout();
       }
 
       function escapeHtml(value) {
@@ -22370,12 +22435,34 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
       });
 
+      if (sourceHeaderMoreBtn) {
+        sourceHeaderMoreBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          toggleSourceHeaderMoreMenu();
+        });
+      }
+      if (sourceModeReadMenuBtn) {
+        sourceModeReadMenuBtn.addEventListener("click", () => {
+          closeSourceHeaderMoreMenu();
+          setEditModeFromControl(false);
+        });
+      }
+      if (sourceModeEditMenuBtn) {
+        sourceModeEditMenuBtn.addEventListener("click", () => {
+          closeSourceHeaderMoreMenu();
+          setEditModeFromControl(true);
+        });
+      }
+
       document.addEventListener("click", (e) => {
         if (!fileContextMenu.contains(e.target)) {
           hideFileContextMenu();
         }
         if (!documentTabContextMenu.contains(e.target)) {
           hideDocumentTabContextMenu();
+        }
+        if (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.contains(e.target) && (!sourceHeaderMoreBtn || !sourceHeaderMoreBtn.contains(e.target))) {
+          closeSourceHeaderMoreMenu();
         }
         if (!appMenuPanel.contains(e.target) && !appMenuBtn.contains(e.target)) {
           closeAppMenu();
@@ -22387,6 +22474,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         hideDocumentTabContextMenu();
         if (!appMenuPanel.classList.contains("hidden")) positionAppMenu();
         updateModeLabelLayout();
+        if (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden")) {
+          positionAnchoredPopover(sourceHeaderMoreMenu, sourceHeaderMoreBtn, { align: "right", gap: 6, margin: 8 });
+        }
       });
 
       newBtn.addEventListener("click", () => {
@@ -23957,6 +24047,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           { id: "bookmarks", label: t("ui", "readingBookmarks"), shortcut: "", run: displayReadingBookmarks },
           { id: "outline", label: t("ui", "cmdOutline"), shortcut: "", run: () => toggleOutline() },
           { id: "zen", label: t("ui", "cmdZen"), shortcut: "", run: () => toggleZenMode() },
+          { id: "toggleMode", label: t("ui", "cmdToggleMode"), shortcut: "", run: () => toggleEditReadMode() },
+          { id: "toggleWrap", label: t("ui", "cmdToggleWrap"), shortcut: "", run: () => { wrapEnabled = !wrapEnabled; applyWrapMode(); } },
           { id: "table", label: editingText("table"), shortcut: "", run: () => runEditingAction(openCellEditor) },
           { id: "history", label: editingText("history"), shortcut: "", run: () => runEditingAction(openVersionHistory) },
           { id: "insertPng", label: editingText("image"), shortcut: "", run: () => runEditingAction(() => openImageInsertion()) },
@@ -24048,6 +24140,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setUiTooltip(recentFilesBtn, t("ui", "recentFiles"));
         zenExitLabel.textContent = t("ui", "zenExit");
         setUiTooltip(zenExitBtn, t("ui", "zenExit"));
+        if (sourceHeaderMoreBtn) setUiTooltip(sourceHeaderMoreBtn, t("ui", "sourceMoreMenu"));
+        updateSourceHeaderMoreMenuState();
         refreshReadingLabels();
         outlineHeaderLabel.textContent = t("ui", "outlineTitle");
         setUiTooltip(outlineCloseBtn, t("ui", "closeSource"));
@@ -24163,10 +24257,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             || zenActive
             || !appMenuPanel.classList.contains("hidden")
             || !fileContextMenu.classList.contains("hidden")
-            || !documentTabContextMenu.classList.contains("hidden");
+            || !documentTabContextMenu.classList.contains("hidden")
+            || (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden"));
           if (hasEscapeTarget) sourceTabLeavesEditor = false;
           if (!printSettingsPopover.classList.contains("hidden")) { closePrintSettings(true); return; }
           if (!paneZoomMenu.hidden) { closePaneZoomMenu(true); return; }
+          if (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden")) { closeSourceHeaderMoreMenu(); return; }
           if (!documentCloseOverlay.hidden) { closeDocumentCloseDialog("cancel"); return; }
           if (!confirmOverlay.hidden) { closeConfirmDialog(false); return; }
           if (!promptOverlay.hidden) { closeTextPrompt(null); return; }

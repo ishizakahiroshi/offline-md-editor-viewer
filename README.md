@@ -117,6 +117,8 @@ The standalone HTML is completely self-contained: `marked`, `DOMPurify`, `encodi
 2. Load a `.md` file (drag & drop or file picker)
 3. Edit on the left, then click `Save (Overwrite)`
 
+To save under another name, use `Save As`. If you choose another file that already has content, the browser empties that file before the app can read it, so its earlier content is not kept.
+
 > **If you cloned the repository:** Open `apps/browser/offline-md-editor-viewer.html` and keep `apps/browser/lib/` next to it. The source HTML loads its bundled libraries from that folder; removing `lib/` will break Markdown rendering and math typesetting. Note that the "Show full license texts" link in About shows empty content in the source version — full license texts are only embedded in release builds. Use the `LICENSES/` directory directly for license files.
 
 Recommended on macOS and Linux for now — native desktop packages are currently Windows-only.

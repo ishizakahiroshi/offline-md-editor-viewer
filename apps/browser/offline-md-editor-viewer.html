@@ -5763,6 +5763,8 @@ The standalone HTML is completely self-contained: \`marked\`, \`DOMPurify\`, \`e
 2. Load a \`.md\` file (drag & drop or file picker)
 3. Edit on the left, then click \`Save (Overwrite)\`
 
+To save under another name, use \`Save As\`. If you choose another file that already has content, the browser empties that file before the app can read it, so its earlier content is not kept.
+
 > **If you cloned the repository:** Open \`apps/browser/offline-md-editor-viewer.html\` and keep \`apps/browser/lib/\` next to it. The source HTML loads its bundled libraries from that folder; removing \`lib/\` will break Markdown rendering and math typesetting. Note that the "Show full license texts" link in About shows empty content in the source version — full license texts are only embedded in release builds. Use the \`LICENSES/\` directory directly for license files.
 
 Recommended on macOS and Linux for now — native desktop packages are currently Windows-only.
@@ -6006,6 +6008,8 @@ GitHub Releases ページに2つの選択肢があります。
 1. \`offline-md-editor-viewer.html\`（またはブラウザ版 ZIP から展開）を Chrome で開く（ダブルクリックまたは Chrome へドラッグ&ドロップ）
 2. \`.md\` を読み込む（ドラッグ&ドロップ または ファイル選択）
 3. 左側で編集し、\`保存（上書き）\`
+
+別の名前で残すときは \`別名で保存\` を使います。中身のある別のファイルを選ぶと、ブラウザがそのファイルを先に空にするため、前の中身は残りません。
 
 > **リポジトリを clone した場合:** \`apps/browser/offline-md-editor-viewer.html\` を開き、\`apps/browser/lib/\` はそのままにしてください。ソース版 HTML はこのフォルダのライブラリを読み込むため、\`lib/\` を削除すると Markdown のレンダリングと数式組版が動かなくなります。なお、ソース版では About ダイアログの「ライセンス本文を表示」が空になります（ライセンス全文の埋め込みはリリース版のみ）。ライセンスファイルは \`LICENSES/\` ディレクトリを直接参照してください。
 
@@ -6284,6 +6288,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           unsaved: false,                 // 旧: hasUnsavedChanges
           readOnly: false,                // 旧: isReadOnlyMode
           hasContent: false,              // 旧: hasContent（true after new/open/file load）
+          emptiedByPicker: false,         // true while the save dialog has left the file on disk empty
           viewMode: "markdown",           // 旧: currentFileViewMode（"markdown" | "plain"）
           previewAutoCollapsed: false,    // 旧: previewAutoCollapsed（true while a non-Markdown file is loaded）
           baselineText: "",               // last loaded/saved text for unsaved diff
@@ -7130,6 +7135,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           "Scegli un file di destinazione per salvare. Seleziona il file originale se vuoi sovrascriverlo.",
           "Pilih file target untuk disimpan. Pilih file asli jika Anda ingin menimpa.",
         ],
+        "status.pickReplacesContent": ["If you choose a file that already has content, that content will not be kept.", "中身のあるファイルを選ぶと、前の中身は残りません。", "若選擇已有內容的檔案，原有內容將不會保留。", "如果选择已有内容的文件，原有内容将不会保留。", "Si eliges un archivo que ya tiene contenido, ese contenido no se conservará.", "Wenn Sie eine Datei auswählen, die schon Inhalt hat, bleibt dieser Inhalt nicht erhalten.", "이미 내용이 있는 파일을 선택하면 기존 내용은 남지 않습니다.", "Se você escolher um arquivo que já tem conteúdo, esse conteúdo não será mantido.", "Если выбрать файл, в котором уже что-то есть, его прежнее содержимое не сохранится.", "Nếu chọn tệp đã có nội dung, nội dung cũ sẽ không được giữ lại.", "Si vous choisissez un fichier qui a déjà un contenu, ce contenu ne sera pas conservé.", "Se scegli un file che ha già un contenuto, quel contenuto non verrà conservato.", "Jika Anda memilih berkas yang sudah berisi, isi sebelumnya tidak akan dipertahankan."],
+        "status.changedElsewhereConfirm": ["Another app changed {name} after you opened it. Overwrite it with the text on screen?", "「{name}」は、開いた後にほかのアプリで書き換えられています。画面の文章で上書きしますか？", "「{name}」開啟後已被其他應用程式修改。要用畫面上的文字覆寫嗎？", "“{name}”打开后已被其他应用修改。要用屏幕上的文字覆盖吗？", "Otra aplicación cambió {name} después de que lo abrieras. ¿Sobrescribirlo con el texto de la pantalla?", "Eine andere App hat {name} nach dem Öffnen geändert. Mit dem angezeigten Text überschreiben?", "{name} 파일을 연 뒤에 다른 앱이 내용을 바꿨습니다. 화면의 글로 덮어쓸까요?", "Outro aplicativo alterou {name} depois que você o abriu. Substituir pelo texto que está na tela?", "Другое приложение изменило {name} после открытия. Перезаписать текстом с экрана?", "Ứng dụng khác đã thay đổi {name} sau khi bạn mở. Ghi đè bằng văn bản trên màn hình?", "Une autre application a modifié {name} après son ouverture. L’écraser avec le texte affiché ?", "Un’altra app ha modificato {name} dopo l’apertura. Sovrascriverlo con il testo sullo schermo?", "Aplikasi lain mengubah {name} setelah Anda membukanya. Timpa dengan teks di layar?"],
+        "status.originalEmptied": ["The original file is now empty. Please save again.", "元のファイルが空になりました。もう一度保存してください。", "原始檔案已變成空白。請再儲存一次。", "原文件已变为空白。请再保存一次。", "El archivo original quedó vacío. Vuelve a guardar.", "Die Originaldatei ist jetzt leer. Bitte speichern Sie noch einmal.", "원본 파일이 비었습니다. 다시 저장하세요.", "O arquivo original ficou vazio. Salve novamente.", "Исходный файл теперь пуст. Сохраните ещё раз.", "Tệp gốc hiện đang trống. Hãy lưu lại.", "Le fichier d’origine est maintenant vide. Enregistrez à nouveau.", "Il file originale ora è vuoto. Salva di nuovo.", "Berkas asli sekarang kosong. Simpan sekali lagi."],
         "status.openFsSuccess": [
           "Opened with overwrite support. Edit and save to update the file.",
           "上書き対応で開きました。編集して保存すると元ファイルへ上書きします。",
@@ -12997,21 +13005,59 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!state || state.closed) return null;
         if (state.handle && !options.forcePick) return { handle: state.handle, existing: true };
         if (!supportsFsAccess) { setStatus(t("status", "noFsSave"), true); return null; }
-        setStatus(t("status", "askPickTarget"), false);
+        const original = state.handle;
+        const suggestedName = getSuggestedSaveName(state);
         try {
-          const suggestedName = getSuggestedSaveName(state);
-          const path = isTauri ? await invokeTauri("desktop_save_file_dialog", { suggestedName }) : "";
-          const handle = isTauri ? (path ? getTauriFileHandle(path) : null) : await window.showSaveFilePicker({ suggestedName });
-          if (!getDocumentState(documentId) || !handle) return null;
-          const original = state.handle;
-          const existing = !!original && (original === handle || (isTauri
-            ? normalizePathForCompare(original.tauriPath) === normalizePathForCompare(handle.tauriPath)
-            : await original.isSameEntry(handle)));
-          return { handle, existing };
+          if (isTauri) {
+            setStatus(t("status", "askPickTarget"), false);
+            const path = await invokeTauri("desktop_save_file_dialog", { suggestedName });
+            const handle = path ? getTauriFileHandle(path) : null;
+            if (!getDocumentState(documentId) || !handle) return null;
+            const existing = !!original && (original === handle ||
+              normalizePathForCompare(original.tauriPath) === normalizePathForCompare(handle.tauriPath));
+            return { handle, existing };
+          }
+          // BUG-SAVEAS-EMPTIES-FILE-001: showSaveFilePicker は、選ばれたファイルを空にしてから返す。
+          // 今のファイルが選ばれてもよいように、窓を開く前に中身を読んでおく。許可の窓は出さず、
+          // 読めなければ、開いたとき（または前の保存）の中身を代わりに使う。
+          const before = original ? (await readSaveTarget(original).catch(() => null)) || state.buffer : null;
+          // 読むのに時間がかかると、押した操作の期限が切れて窓を開けない。もう 1 回押してもらう。
+          if (window.navigator?.userActivation?.isActive === false &&
+              !await openConfirmDialog("", t("status", "askPickTarget"))) {
+            if (documentId === activeDocumentId) setStatus(t("status", "saveCanceled"), false);
+            return null;
+          }
+          setStatus(t("status", "pickReplacesContent"), "loading");
+          let handle;
+          try {
+            handle = await window.showSaveFilePicker({ suggestedName });
+          } finally {
+            setStatus("");
+          }
+          const existing = !!original && (original === handle || await original.isSameEntry(handle));
+          if (existing) await refillPickedFile(state, handle, before);
+          if (!getDocumentState(documentId)) return null;
+          return { handle, existing, pickedOpenFile: existing };
         } catch (err) {
           if (err.name !== "AbortError") throw err;
           if (documentId === activeDocumentId) setStatus(t("status", "saveCanceled"), false);
           return null;
+        }
+      }
+
+      // 窓が空にしたファイルへ、前の中身をすぐ書き戻す。この後に確認・失敗・強制終了があっても、
+      // ファイルが空のまま残らないようにするため、保存を続けるかどうかを決める前に行う。
+      async function refillPickedFile(state, handle, before) {
+        if (!before?.byteLength) return;
+        try {
+          const emptied = await readSaveTarget(handle);
+          if (!emptied.byteLength) await writeFileHandleBytes(handle, before, emptied);
+        } catch (err) {
+          state.emptiedByPicker = true;
+          state.unsaved = true;
+          if (state.id === activeDocumentId) setDirtyState(true);
+          else renderDocumentTabs();
+          throw new Error(t("status", "originalEmptied"), { cause: err });
         }
       }
 
@@ -13317,26 +13363,28 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (state.saveInProgress) throw new Error(editingText("stale"));
         state.saveInProgress = true;
         try {
+          // Ask before the save dialog opens: the browser empties the chosen file when it closes.
+          if (detectEncodingLoss(snapshot.text, snapshot.encoding, snapshot.lineEnding)) {
+            const encodingLabel = snapshot.encoding.toUpperCase();
+            const warningMessage = (t("status", "encodingLossWarning") || "").replace("{encoding}", encodingLabel);
+            const confirmed = await openConfirmDialog("", warningMessage);
+            if (!confirmed) {
+              if (activeDocumentId === saveDocumentId) setStatus(t("status", "saveCanceled"), false);
+              return;
+            }
+          }
           const handleState = await ensureWritableHandle({ forcePick, documentId: saveDocumentId });
           if (!handleState) {
             return;
           }
-          if (handleState.existing) {
+          // The browser's save dialog has already asked whether to replace the file.
+          if (handleState.existing && !handleState.pickedOpenFile) {
             // BUG-SAVE-SYNC-CONFIRM-001: 同期 window.confirm は Tauri webview では
             // ネイティブモーダル（「tauri.localhost の内容」）として出て webview と IPC を止める。
             // BUG-CLOSEGUARD-SYNC-CONFIRM-002 で close guard を openConfirmDialog へ統一したのと
             // 同じ理由で、保存側も同じダイアログへ揃える。await をまたぐため、確定後は
             // 下の getDocumentState(saveDocumentId) で対象文書が生きているか改めて確認する。
             const confirmed = await openConfirmDialog("", t("status", "saveHint"));
-            if (!confirmed) {
-              if (activeDocumentId === saveDocumentId) setStatus(t("status", "saveCanceled"), false);
-              return;
-            }
-          }
-          if (detectEncodingLoss(snapshot.text, snapshot.encoding, snapshot.lineEnding)) {
-            const encodingLabel = snapshot.encoding.toUpperCase();
-            const warningMessage = (t("status", "encodingLossWarning") || "").replace("{encoding}", encodingLabel);
-            const confirmed = await openConfirmDialog("", warningMessage);
             if (!confirmed) {
               if (activeDocumentId === saveDocumentId) setStatus(t("status", "saveCanceled"), false);
               return;
@@ -13350,7 +13398,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             return;
           }
           const original = await readSaveTarget(destination);
-          if (handleState.existing && target.buffer && !equalFileBytes(original, target.buffer)) throw new Error(editingText("conflict"));
+          const emptiedByPicker = target.emptiedByPicker && original?.byteLength === 0;
+          if (handleState.existing && target.buffer && !emptiedByPicker && !equalFileBytes(original, target.buffer)) {
+            if (!handleState.pickedOpenFile) throw new Error(editingText("conflict"));
+            const question = t("status", "changedElsewhereConfirm").replace("{name}", () => destination.name);
+            if (!await openConfirmDialog("", question)) {
+              if (activeDocumentId === saveDocumentId) setStatus(t("status", "saveCanceled"), false);
+              return;
+            }
+          }
           if (!handleState.existing && original?.byteLength > 0 &&
               !await openConfirmDialog(destination.name, t("status", "saveHint"))) return;
           if (original && (handleState.existing || original.byteLength > 0)) {
@@ -13380,6 +13436,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const bom = saveDocumentId === activeDocumentId ? bomCheckbox.checked : target.bom;
           const ending = saveDocumentId === activeDocumentId ? lineEndingSelect.value : target.lineEnding;
           target.buffer = bytes.buffer;
+          target.emptiedByPicker = false;
           target.text = current;
           target.baselineText = snapshot.text;
           target.unsaved = current !== snapshot.text || (encoding === "auto" ? "utf-8" : encoding) !== snapshot.encoding ||

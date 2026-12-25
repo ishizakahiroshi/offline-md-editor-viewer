@@ -531,9 +531,203 @@ b.handle.isSameEntry = async candidate => candidate === pickerClone;
 saveContext.window = { showSaveFilePicker: async () => pickerClone };
 saveContext.supportsFsAccess = true;
 saveContext.getSuggestedSaveName = () => "fixture.md";
+saveContext.refillPickedFile = async () => {};
 vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
-await assert.rejects(saveContext.saveFile({ forcePick: true }), /conflict/);
-assert.equal(b.baselineText, "B before");
+{
+  const questions = [];
+  saveContext.openConfirmDialog = async (_title, text) => { questions.push(text); return false; };
+  await saveContext.saveFile({ forcePick: true });
+  assert.deepEqual(questions, ["changedElsewhereConfirm"], "saving over a file another app changed asks first");
+  assert.equal(b.baselineText, "B before", "declining keeps the document as it was");
+  assert.equal(b.unsaved, true);
+  assert.equal(b.saveInProgress, false);
+}
+
+// The browser's save dialog empties the chosen file before it returns the handle. Choosing the
+// file that is already open must still save, and must never leave that file empty.
+{
+  const bytes = text => new TextEncoder().encode(text);
+  const makePicker = ({ onDisk, opened = onDisk, answers = {}, isTauri = false, readOpened = true } = {}) => {
+    const file = { data: bytes(onDisk), writes: [], failWrites: 0 };
+    const log = [];
+    const questions = [];
+    const statuses = [];
+    const makeHandle = (target, name, readable = true) => ({
+      name,
+      target,
+      isSameEntry: async other => other.target === target,
+      requestPermission: async () => "granted",
+      getFile: async () => {
+        if (!readable) throw Object.assign(new Error("not allowed"), { name: "NotAllowedError" });
+        log.push("read " + name);
+        const data = target.data.slice();
+        return { size: data.length, arrayBuffer: async () => data.buffer };
+      },
+      createWritable: async () => {
+        if (target.failWrites > 0) {
+          target.failWrites -= 1;
+          throw Object.assign(new Error("locked"), { name: "NoModificationAllowedError" });
+        }
+        let pending = null;
+        return {
+          write: async data => { pending = new Uint8Array(data).slice(); },
+          close: async () => { target.data = pending; target.writes.push(new TextDecoder().decode(pending)); },
+          abort: async () => {},
+        };
+      },
+    });
+    const other = { data: bytes("other file"), writes: [], failWrites: 0 };
+    const picked = { target: file };
+    const state = {
+      id: "doc", name: "note.md", text: "my text", encoding: "utf-8", bom: false, lineEnding: "lf",
+      handle: makeHandle(file, "note.md", readOpened), buffer: bytes(opened).buffer, baselineText: opened,
+      readOnly: false, closed: false, unsaved: true, hasContent: true,
+    };
+    const context = vm.createContext({
+      TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, Error, Promise, isTauri,
+      MAX_FILE_BYTES: 64 * 1024 * 1024, supportsFsAccess: true, activeDocumentId: "doc",
+      source: { value: state.text }, encodingSelect: { value: "utf-8" },
+      bomCheckbox: { checked: false }, lineEndingSelect: { value: "lf" },
+      getDocumentState: id => (id === undefined || id === "doc") && !state.closed ? state : null,
+      openConfirmDialog: async (_title, text) => {
+        questions.push({ text, onDisk: new TextDecoder().decode(file.data) });
+        return Object.entries(answers).find(([key]) => text.includes(key))?.[1] ?? true;
+      },
+      t: (_group, key) => key, editingText: key => key,
+      setStatus: (text, level) => { statuses.push({ text, level }); },
+      setEncodingSelectValue: () => {}, setAppDocumentTitle: () => {}, renderDocumentTabs: () => {},
+      setDirtyState: dirty => { state.unsaved = dirty; },
+      detectEncodingLoss: () => { log.push("check characters"); return false; },
+      rememberVersion: async (_handle, original) => { context.remembered = new TextDecoder().decode(original); },
+      window: {
+        showSaveFilePicker: async () => {
+          log.push("dialog");
+          context.statusInDialog = statuses.at(-1);
+          picked.target.data = new Uint8Array(0);
+          return makeHandle(picked.target, picked.target === file ? "note.md" : "other.md");
+        },
+      },
+    });
+    for (const name of ["applyLineEnding", "encodeFileContent", "equalFileBytes", "readSaveTarget", "writeFileHandleBytes",
+      "getSuggestedSaveName", "refillPickedFile", "ensureWritableHandle", "saveFile"]) {
+      vm.runInContext(extractFunction(name), context);
+    }
+    return { context, state, file, other, picked, log, questions, statuses,
+      onDisk: () => new TextDecoder().decode(file.data) };
+  };
+
+  // The file is what was opened: saved without another question.
+  const same = makePicker({ onDisk: "opened text" });
+  await same.context.saveFile({ forcePick: true });
+  assert.equal(same.onDisk(), "my text", "Save As over the open file saves the written text");
+  assert.equal(same.state.unsaved, false, "the document is clean after that save");
+  assert.equal(new TextDecoder().decode(same.state.buffer), "my text");
+  assert.deepEqual(same.questions, [], "the browser's dialog already asked, so the app does not ask again");
+  assert.equal(same.context.remembered, "opened text", "the save history gets the content from before the dialog");
+  assert.equal(same.log.indexOf("check characters") < same.log.indexOf("dialog"), true,
+    "the lost-characters question comes before the dialog empties the file");
+
+  // Another app changed the file: ask, and keep that app's content when the answer is no.
+  const declined = makePicker({ onDisk: "other app", opened: "opened text", answers: { changedElsewhereConfirm: false } });
+  await declined.context.saveFile({ forcePick: true });
+  assert.deepEqual(declined.questions, [{ text: "changedElsewhereConfirm", onDisk: "other app" }],
+    "the file is not empty even while the question is open");
+  assert.equal(declined.onDisk(), "other app", "declining keeps the other app's content byte for byte");
+  assert.equal(declined.state.unsaved, true, "the written text stays unsaved");
+  assert.equal(declined.state.saveInProgress, false);
+
+  const accepted = makePicker({ onDisk: "other app", opened: "opened text" });
+  await accepted.context.saveFile({ forcePick: true });
+  assert.equal(accepted.onDisk(), "my text", "accepting writes the text on screen");
+  assert.equal(accepted.context.remembered, "other app", "the save history gets the other app's content");
+
+  // The history cannot be written and the user stops there.
+  const noHistory = makePicker({ onDisk: "opened text", answers: { historyFail: false } });
+  noHistory.context.rememberVersion = async () => { throw new Error("Quota"); };
+  await noHistory.context.saveFile({ forcePick: true });
+  assert.equal(noHistory.questions.length, 1);
+  assert.equal(noHistory.onDisk(), "opened text", "stopping at the history question does not leave the file empty");
+  assert.equal(noHistory.state.unsaved, true);
+
+  // The save itself fails after the dialog.
+  const failedWrite = makePicker({ onDisk: "opened text" });
+  const writeOnce = failedWrite.context.writeFileHandleBytes;
+  failedWrite.context.writeFileHandleBytes = async (handle, data, expected) => {
+    if (new TextDecoder().decode(data) === "my text") throw new Error("disk full");
+    return writeOnce(handle, data, expected);
+  };
+  await assert.rejects(failedWrite.context.saveFile({ forcePick: true }), /disk full/);
+  assert.equal(failedWrite.onDisk(), "opened text", "a failed save does not leave the file empty");
+
+  // The content cannot be put back: say so, keep the document unsaved, and let the next save through.
+  const locked = makePicker({ onDisk: "opened text" });
+  locked.state.unsaved = false;
+  locked.file.failWrites = 1;
+  await assert.rejects(locked.context.saveFile({ forcePick: true }), /originalEmptied/);
+  assert.equal(locked.onDisk(), "");
+  assert.equal(locked.state.unsaved, true, "a document whose file was emptied counts as unsaved");
+  await locked.context.saveFile();
+  assert.equal(locked.onDisk(), "my text", "saving again after that message works");
+  assert.equal(locked.state.unsaved, false);
+
+  // The current content cannot be read (no permission yet): the content from opening stands in for it.
+  const unreadable = makePicker({ onDisk: "opened text", readOpened: false, answers: { historyFail: false } });
+  unreadable.context.rememberVersion = async () => { throw new Error("Quota"); };
+  await unreadable.context.saveFile({ forcePick: true });
+  assert.equal(unreadable.onDisk(), "opened text", "the opened content is put back when the file could not be read");
+
+  // Another file: its earlier content is gone, so the app says that while the dialog is open.
+  const different = makePicker({ onDisk: "opened text" });
+  different.picked.target = different.other;
+  await different.context.saveFile({ forcePick: true });
+  assert.deepEqual(different.context.statusInDialog, { text: "pickReplacesContent", level: "loading" },
+    "the note stays until the dialog closes");
+  assert.equal(different.onDisk(), "opened text", "the open file is not touched");
+  assert.equal(new TextDecoder().decode(different.other.data), "my text");
+  assert.equal(different.state.name, "other.md", "the document now belongs to the chosen file");
+
+  const canceled = makePicker({ onDisk: "opened text" });
+  canceled.context.window.showSaveFilePicker = async () => { throw Object.assign(new Error("closed"), { name: "AbortError" }); };
+  await canceled.context.saveFile({ forcePick: true });
+  assert.deepEqual(canceled.statuses.at(-1), { text: "saveCanceled", level: false }, "closing the dialog replaces the note");
+
+  // Reading a file on a slow drive can outlast the click that allows the dialog: ask for another one.
+  for (const [answer, dialogs, expected] of [[true, 1, "my text"], [false, 0, "opened text"]]) {
+    const slow = makePicker({ onDisk: "opened text", answers: { askPickTarget: answer } });
+    slow.context.window.navigator = { userActivation: { isActive: false } };
+    await slow.context.saveFile({ forcePick: true });
+    assert.deepEqual(slow.questions.map(question => question.text), ["askPickTarget"]);
+    assert.equal(slow.log.filter(entry => entry === "dialog").length, dialogs);
+    assert.equal(slow.onDisk(), expected);
+  }
+
+  // Desktop edition: its dialog leaves the file alone, so nothing is read before it.
+  const desktop = makePicker({ onDisk: "opened text", isTauri: true });
+  const calls = [];
+  Object.assign(desktop.state.handle, { tauriPath: "C:\\notes\\note.md" });
+  Object.assign(desktop.context, {
+    TAURI_RAW_PATH_HEADER: "x-path",
+    normalizePathForCompare: value => String(value).toLowerCase(),
+    getTauriFileHandle: path => ({ name: "note.md", tauriPath: path }),
+    getPathDirectoryName: () => "C:\\notes",
+    encodeTauriPathHeader: value => value,
+    hashFileBytes: async () => "hash",
+    bytesToArrayBuffer: value => value,
+    invokeTauri: async command => {
+      calls.push(command);
+      if (command === "desktop_save_file_dialog") return "C:\\notes\\note.md";
+      if (command === "desktop_save_target_exists") return true;
+      return bytes("opened text").buffer;
+    },
+    invokeTauriRaw: async command => { calls.push(command); },
+  });
+  await desktop.context.saveFile({ forcePick: true });
+  assert.deepEqual(calls, ["desktop_save_file_dialog", "desktop_save_target_exists", "desktop_read_file_bytes",
+    "desktop_write_file_bytes"], "the desktop dialog comes before any read");
+  assert.deepEqual(desktop.questions.map(question => question.text), ["saveHint"], "the desktop edition asks as before");
+  assert.equal(desktop.statuses.some(status => /pickReplacesContent/.test(status.text)), false,
+    "the desktop edition does not show the browser's note");
+}
 
 // Exercise a full successful legacy-encoding save with the bundled codec and
 // the real loss check, including the visible dirty indicator and final status.

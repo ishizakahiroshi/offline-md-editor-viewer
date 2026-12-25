@@ -35,6 +35,7 @@
 - The character count in the status bar now counts Unicode code points instead of UTF-16 code units, so characters outside the Basic Multilingual Plane (emoji such as `😀`, some rare kanji) count as one character instead of two.
 - The find/replace bar stays above the editor text, so its buttons can be clicked again. While a search is active the editor caret stays visible, and typing no longer selects the next match, which made the following keystroke replace it.
 - Browser edition: pasting a copied folder into itself after opening that folder is refused; before, it kept copying its own output. A folder in another opened tree that has the same path as the copied one is accepted again.
+- Browser edition: choosing the open file again in `Save As` now saves your text. Before, the save was refused and the file was left empty, because the browser empties the chosen file before the app writes to it. If another app changed the file in the meantime, the app asks before overwriting it and leaves that app's content in place when you cancel. While the dialog is open, a note says that the earlier content of any other chosen file is not kept.
 - In the eleven languages other than English and Japanese, the dialog shown when closing an unsaved tab, the command palette, recent files, unsaved changes, the outline, focus mode, the character, word and reading-time counts, and the license window are translated. They were shown in English before. The three theme commands in the palette are still in English.
 
 ## 0.5.0 - 2026-11-25

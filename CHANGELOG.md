@@ -35,6 +35,7 @@
 - The character count in the status bar now counts Unicode code points instead of UTF-16 code units, so characters outside the Basic Multilingual Plane (emoji such as `😀`, some rare kanji) count as one character instead of two.
 - The find/replace bar stays above the editor text, so its buttons can be clicked again. While a search is active the editor caret stays visible, and typing no longer selects the next match, which made the following keystroke replace it.
 - Browser edition: pasting a copied folder into itself after opening that folder is refused; before, it kept copying its own output. A folder in another opened tree that has the same path as the copied one is accepted again.
+- In the eleven languages other than English and Japanese, the dialog shown when closing an unsaved tab, the command palette, recent files, unsaved changes, the outline, focus mode, the character, word and reading-time counts, and the license window are translated. They were shown in English before. The three theme commands in the palette are still in English.
 
 ## 0.5.0 - 2026-11-25
 

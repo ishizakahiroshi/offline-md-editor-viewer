@@ -2966,10 +2966,15 @@
     }
 
     .line-number-track {
+      position: relative;
       transform: translateY(calc(var(--source-scroll-top, 0px) * -1));
     }
 
     .line-number {
+      position: absolute;
+      left: 0;
+      right: 0;
+      box-sizing: border-box;
       min-height: calc(1em * var(--source-line-height));
       padding-left: 4px;
       white-space: nowrap;
@@ -2992,7 +2997,7 @@
       padding: var(--source-pad-y) var(--source-pad-x);
       border: 0;
       box-sizing: border-box;
-      overflow: auto;
+      overflow: hidden;
       white-space: pre-wrap;
       overflow-wrap: break-word;
       word-break: normal;
@@ -3006,7 +3011,14 @@
       pointer-events: none;
       tab-size: 4;
       scrollbar-width: none;
-      scrollbar-gutter: stable;
+    }
+
+    .source-line {
+      display: block;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      min-height: calc(1em * var(--source-line-height));
     }
 
     .source-find-highlight {
@@ -3020,7 +3032,7 @@
       padding: var(--source-pad-y) var(--source-pad-x);
       border: 0;
       box-sizing: border-box;
-      overflow: auto;
+      overflow: hidden;
       white-space: pre-wrap;
       overflow-wrap: break-word;
       word-break: normal;
@@ -3034,7 +3046,6 @@
       pointer-events: none;
       tab-size: 4;
       scrollbar-width: none;
-      scrollbar-gutter: stable;
     }
 
     .source-selection-mirror {
@@ -3048,7 +3059,7 @@
       padding: var(--source-pad-y) var(--source-pad-x);
       border: 0;
       box-sizing: border-box;
-      overflow: auto;
+      overflow: hidden;
       white-space: pre-wrap;
       overflow-wrap: break-word;
       word-break: normal;
@@ -3062,7 +3073,6 @@
       pointer-events: none;
       tab-size: 4;
       scrollbar-width: none;
-      scrollbar-gutter: stable;
     }
 
     .source-selection-mirror.is-active {
@@ -3097,16 +3107,12 @@
       display: block;
     }
 
-    .source-scroll-shell.find-highlight-on .source-highlight {
-      display: block;
-    }
-
     .source-scroll-shell.find-highlight-on .source-find-highlight {
       display: block;
       z-index: 8;
     }
 
-    .source-scroll-shell.replace-preview-on .source-find-highlight {
+    .source-scroll-shell.syntax-highlight-on.replace-preview-on .source-find-highlight {
       z-index: 8;
       color: var(--text);
     }
@@ -3280,15 +3286,18 @@
     }
 
     .source-scroll-shell.find-highlight-on #source {
-      color: transparent !important;
-      -webkit-text-fill-color: transparent !important;
       caret-color: var(--text);
       background: transparent !important;
       opacity: 1 !important;
       z-index: 9;
     }
 
-    .source-scroll-shell.find-highlight-on #source::selection {
+    .source-scroll-shell.syntax-highlight-on.find-highlight-on #source {
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
+    }
+
+    .source-scroll-shell.syntax-highlight-on.find-highlight-on #source::selection {
       background: transparent;
       color: transparent;
       -webkit-text-fill-color: transparent;
@@ -3331,7 +3340,7 @@
         0 0 0 2px rgba(37, 99, 235, 0.22);
     }
 
-    .source-scroll-shell.find-highlight-on.replace-preview-on .find-match {
+    .source-scroll-shell.syntax-highlight-on.find-highlight-on.replace-preview-on .find-match {
       color: inherit;
     }
 
@@ -3385,6 +3394,14 @@
       white-space: pre;
       overflow-wrap: normal;
       word-break: normal;
+      padding-right: 0;
+    }
+
+    .editor-panel.wrap-off .source-highlight .source-line {
+      width: max-content;
+      min-width: 100%;
+      padding-right: var(--source-pad-x);
+      box-sizing: border-box;
     }
 
     .editor-panel.wrap-off .source-find-highlight {
@@ -3410,7 +3427,7 @@
     }
 
     [data-density="compact"] .line-number {
-      height: calc(1em * 1.5);
+      min-height: calc(1em * 1.5);
     }
 
     #source.is-editing {
@@ -6237,6 +6254,7 @@ These values stay on the device and browser profile where you set them. They are
 - Left/right scroll sync is ratio-based, so exact alignment is not guaranteed
 - Folder listing requires explicit browser permission. In Chrome, this uses the standard File System Access API; other browsers may not provide the same local folder access.
 - In the browser edition, folders such as Desktop, Documents, and Downloads may be blocked if the browser treats them as protected or special locations, even after the user selects them.
+- In documents over 300,000 characters total, wrapped line numbers may drift from their lines.
 
 ## License
 
@@ -6489,6 +6507,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 - 左右スクロール同期は比率ベースのため、厳密一致ではありません。
 - フォルダ一覧にはブラウザの明示的な許可が必要です。Chrome では標準の File System Access API を使いますが、他ブラウザでは同等のローカルフォルダアクセスが使えない場合があります。
 - ブラウザ版では、Desktop、Documents、Downloads など、ブラウザが保護対象または特殊フォルダと判断した場所は、ユーザーが選択しても開けないことがあります。
+- 合計 300,000 字を超える文書では、折り返した行の番号がずれることがあります。
 
 ## License
 
@@ -6727,6 +6746,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (activeDocumentId !== documentId) captureActiveDocumentState();
         if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
+        if (typeof selectedLineRange !== "undefined") selectedLineRange = null;
+        if (typeof renderedLineNumberStart !== "undefined") {
+          renderedLineNumberStart = -1;
+          renderedLineNumberEnd = -1;
+          renderedLineNumberCount = 0;
+        }
         clearTimeout(renderDebounceTimer);
         renderDebounceTimer = null;
         findGeneration += 1;
@@ -6803,7 +6828,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       let wrapEnabled = safeLocalStorageGet(STORAGE_WRAP_ENABLED_KEY) !== "false";
       let eofMarkerEnabled = safeLocalStorageGet(STORAGE_EOF_MARKER_KEY) === "true";
       let lineRanges = [{ start: 0, end: 0, text: "" }];
-      let lineHeights = [];
+      let selectedLineRange = null;
+      let renderedLineNumberStart = -1;
+      let renderedLineNumberEnd = -1;
+      let renderedLineNumberCount = 0;
+      let sourceHighlightLineMode = "off";
+      let sourceLineFenceStates = [];
       let scrollSyncAnchors = [];
       let lineDragStart = null;
       let lineDragMoved = false;
@@ -8559,6 +8589,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (visiblePanels > 1 && showSource && showPreview) {
           requestAnimationFrame(normalizeVisiblePanelWidths);
         }
+        if (showSource && typeof syncEditorGeometryOnResize === "function") {
+          syncEditorGeometryOnResize();
+        }
       }
 
       function getLayoutInnerWidth() {
@@ -9174,66 +9207,176 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
       }
 
-      function getMeasuredLineHeights(ranges) {
+      function hasMeasuredSourceLines() {
+        return !!(
+          typeof sourceScrollShell !== "undefined" && sourceScrollShell
+          && sourceScrollShell.classList.contains("syntax-highlight-on")
+          && typeof sourceHighlight !== "undefined" && sourceHighlight
+          && sourceHighlight.children.length === lineRanges.length
+          && sourceHighlight.children.length > 0
+          && sourceHighlight.clientHeight > 0
+        );
+      }
+
+      function getLineTop(index) {
+        const count = lineRanges.length;
+        if (!count) return 0;
+        const clamped = Math.max(0, Math.min(count - 1, Number(index) || 0));
+        if (hasMeasuredSourceLines()) {
+          const baseEl = sourceHighlight.children[0];
+          const lineEl = sourceHighlight.children[clamped];
+          if (baseEl && lineEl) {
+            return Math.max(0, lineEl.getBoundingClientRect().top - baseEl.getBoundingClientRect().top);
+          }
+        }
+        return clamped * getSourceLineHeightPx();
+      }
+
+      function getLineHeight(index) {
+        const count = lineRanges.length;
+        if (!count) return getSourceLineHeightPx();
+        const clamped = Math.max(0, Math.min(count - 1, Number(index) || 0));
+        if (hasMeasuredSourceLines()) {
+          const lineEl = sourceHighlight.children[clamped];
+          if (lineEl) {
+            const h = lineEl.getBoundingClientRect().height;
+            if (h > 0) return h;
+          }
+        }
+        return getSourceLineHeightPx();
+      }
+
+      function getTotalSourceContentHeight() {
+        const count = lineRanges.length;
+        if (!count) return getSourceLineHeightPx();
+        if (hasMeasuredSourceLines()) {
+          const baseEl = sourceHighlight.children[0];
+          const lastEl = sourceHighlight.children[count - 1];
+          if (baseEl && lastEl) {
+            return Math.max(getSourceLineHeightPx(), lastEl.getBoundingClientRect().bottom - baseEl.getBoundingClientRect().top);
+          }
+        }
+        return count * getSourceLineHeightPx();
+      }
+
+      function findLineIndexAtContentY(targetY) {
+        const count = lineRanges.length;
+        if (count <= 1) return 0;
+        const y = Math.max(0, Number(targetY) || 0);
+        if (!hasMeasuredSourceLines()) {
+          const baseHeight = getSourceLineHeightPx() || 1;
+          return Math.max(0, Math.min(count - 1, Math.floor(y / baseHeight)));
+        }
+        const baseTop = sourceHighlight.children[0].getBoundingClientRect().top;
+        let low = 0;
+        let high = count - 1;
+        while (low < high) {
+          const mid = (low + high) >> 1;
+          const bottom = sourceHighlight.children[mid].getBoundingClientRect().bottom - baseTop;
+          if (bottom <= y) {
+            low = mid + 1;
+          } else {
+            high = mid;
+          }
+        }
+        return low;
+      }
+
+      function applySelectedLineNumbers() {
+        if (typeof lineNumberTrack === "undefined" || !lineNumberTrack) return;
+        const sel = selectedLineRange;
+        lineNumberTrack.querySelectorAll(".line-number").forEach((el) => {
+          const line = Number(el.dataset.line);
+          el.classList.toggle("is-selected", !!(sel && line >= sel.first && line <= sel.last));
+        });
+      }
+
+      function syncVisibleLineNumbers(force = false) {
+        const count = lineRanges.length;
+        if (!count) {
+          lineNumberTrack.replaceChildren();
+          lineNumberTrack.style.height = "0px";
+          renderedLineNumberStart = -1;
+          renderedLineNumberEnd = -1;
+          renderedLineNumberCount = 0;
+          return;
+        }
+        const measured = hasMeasuredSourceLines();
         const baseHeight = getSourceLineHeightPx();
-        if (!wrapEnabled) return ranges.map(() => baseHeight);
-        const totalChars = ranges.reduce((sum, range) => sum + (range.text ? range.text.length : 0), 0);
-        const maxLineChars = ranges.reduce((max, range) => Math.max(max, range.text ? range.text.length : 0), 0);
-        // Huge wrapped lines make per-line DOM measurement very expensive and can freeze the tab.
-        if (totalChars > 300000 || maxLineChars > 12000) {
-          return ranges.map(() => baseHeight);
-        }
         const style = getComputedStyle(source);
-        const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-        const contentWidth = Math.max(1, source.clientWidth - (Number.isFinite(padX) ? padX : 0));
-        const probe = getMeasuredLineHeights.probe || (getMeasuredLineHeights.probe = document.createElement("div"));
-        applySourceFontStyle(probe, style, contentWidth, { fixedWrap: true });
-        document.body.appendChild(probe);
-        const heights = [];
-        const rows = [];
+        const padTop = parseFloat(style.paddingTop) || 0;
+        const viewportHeight = Math.max(baseHeight * 4, source.clientHeight || 600);
+        const scrollTop = Math.max(0, source.scrollTop || 0);
+        const minY = Math.max(0, scrollTop - padTop - viewportHeight);
+        const maxY = Math.max(minY + baseHeight, scrollTop - padTop + viewportHeight * 2);
+        const startIdx = findLineIndexAtContentY(minY);
+        const endIdx = Math.min(count - 1, Math.max(startIdx, findLineIndexAtContentY(maxY)));
+        if (
+          !force
+          && startIdx === renderedLineNumberStart
+          && endIdx === renderedLineNumberEnd
+          && count === renderedLineNumberCount
+        ) {
+          return;
+        }
+        renderedLineNumberStart = startIdx;
+        renderedLineNumberEnd = endIdx;
+        renderedLineNumberCount = count;
+        lineNumberTrack.style.height = `${getTotalSourceContentHeight()}px`;
+        const baseTop = measured ? sourceHighlight.children[0].getBoundingClientRect().top : 0;
+        const title = t("ui", "lineCopyTitle") || "Click to select and copy";
+        const sel = selectedLineRange;
         const fragment = document.createDocumentFragment();
-        for (const range of ranges) {
-          const row = document.createElement("div");
-          row.textContent = range.text.length ? range.text : " ";
-          row.style.minHeight = `${baseHeight}px`;
-          fragment.appendChild(row);
-          rows.push(row);
+        for (let i = startIdx; i <= endIdx; i += 1) {
+          const lineEl = document.createElement("div");
+          lineEl.className = "line-number";
+          const lineNumber = i + 1;
+          lineEl.dataset.line = String(lineNumber);
+          if (sel && lineNumber >= sel.first && lineNumber <= sel.last) {
+            lineEl.classList.add("is-selected");
+          }
+          let top;
+          let height;
+          if (measured) {
+            const rect = sourceHighlight.children[i].getBoundingClientRect();
+            top = Math.max(0, rect.top - baseTop);
+            height = Math.max(baseHeight, rect.height);
+          } else {
+            top = i * baseHeight;
+            height = baseHeight;
+          }
+          lineEl.style.top = `${top}px`;
+          lineEl.style.height = `${height}px`;
+          setUiTooltip(lineEl, title, { aria: false });
+          lineEl.textContent = String(lineNumber);
+          fragment.appendChild(lineEl);
         }
-        probe.appendChild(fragment);
-        for (let i = 0; i < rows.length; i++) {
-          const measured = rows[i].getBoundingClientRect().height;
-          heights.push(Math.max(baseHeight, measured));
-        }
-        probe.textContent = "";
-        probe.remove();
-        return heights;
+        lineNumberTrack.replaceChildren(fragment);
       }
 
       function renderLineNumbers(ranges) {
-        const heights = getMeasuredLineHeights(ranges);
-        lineHeights = heights;
-        const fragment = document.createDocumentFragment();
-        const title = t("ui", "lineCopyTitle") || "Click to select and copy";
-        ranges.forEach((range, index) => {
-          const lineEl = document.createElement("div");
-          lineEl.className = "line-number";
-          lineEl.dataset.line = String(index + 1);
-          lineEl.style.height = `${heights[index]}px`;
-          setUiTooltip(lineEl, title, { aria: false });
-          lineEl.textContent = String(index + 1);
-          fragment.appendChild(lineEl);
-        });
-        lineNumberTrack.replaceChildren(fragment);
+        if (Array.isArray(ranges) && ranges !== lineRanges) lineRanges = ranges;
+        syncVisibleLineNumbers(true);
       }
 
       function scheduleEditorMetricsUpdate() {
         updateEditorMetrics();
-        requestAnimationFrame(() => {
+        if (scheduleEditorMetricsUpdate.rafId) {
+          cancelAnimationFrame(scheduleEditorMetricsUpdate.rafId);
+        }
+        scheduleEditorMetricsUpdate.rafId = requestAnimationFrame(() => {
+          scheduleEditorMetricsUpdate.rafId = 0;
           updateEditorMetrics();
-          requestAnimationFrame(updateEditorMetrics);
-          setTimeout(updateEditorMetrics, 0);
-          setTimeout(updateEditorMetrics, 120);
         });
+      }
+
+      function syncEditorGeometryOnResize() {
+        if (typeof source === "undefined" || !source) return;
+        syncSourceOverlayMetrics();
+        renderLineNumbers(lineRanges);
+        updateEofMarker();
+        updateScrollSyncAnchors();
+        updateSourceScrollChrome();
       }
 
       function escapeHtml(value) {
@@ -10435,31 +10578,57 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return highlightMarkdownInline(line);
       }
 
+      function highlightMarkdownSourceLine(line, fenceState = null) {
+        const inCodeFence = !!(fenceState && fenceState.inCodeFence);
+        const fenceChar = (fenceState && fenceState.fenceChar) || "";
+        const text = line || "";
+        const fenceMatch = text.match(/^\s{0,3}(```+|~~~+)/);
+        if (fenceMatch) {
+          const markerChar = fenceMatch[1][0];
+          if (!inCodeFence) {
+            return {
+              html: mdSourceSpan("md-src-code", text),
+              inCodeFence: true,
+              fenceChar: markerChar,
+            };
+          }
+          if (markerChar === fenceChar) {
+            return {
+              html: mdSourceSpan("md-src-code", text),
+              inCodeFence: false,
+              fenceChar: "",
+            };
+          }
+          // Different fence char inside an open fence: treat as code content.
+          return {
+            html: mdSourceSpan("md-src-code", text),
+            inCodeFence: true,
+            fenceChar,
+          };
+        }
+        if (inCodeFence) {
+          return {
+            html: mdSourceSpan("md-src-code", text),
+            inCodeFence: true,
+            fenceChar,
+          };
+        }
+        return {
+          html: highlightMarkdownLine(text),
+          inCodeFence: false,
+          fenceChar: "",
+        };
+      }
+
       function highlightMarkdownSource(text) {
-        let inCodeFence = false;
-        let fenceChar = "";
+        let fenceState = { inCodeFence: false, fenceChar: "" };
         return (text || "")
           .split(/(\r\n|\r|\n)/)
           .map((part) => {
             if (/\r\n|\r|\n/.test(part)) return escapeHtml(part);
-            const fenceMatch = part.match(/^\s{0,3}(```+|~~~+)/);
-            if (fenceMatch) {
-              const markerChar = fenceMatch[1][0];
-              if (!inCodeFence) {
-                inCodeFence = true;
-                fenceChar = markerChar;
-                return mdSourceSpan("md-src-code", part);
-              }
-              if (markerChar === fenceChar) {
-                inCodeFence = false;
-                fenceChar = "";
-                return mdSourceSpan("md-src-code", part);
-              }
-              // Different fence char inside an open fence: treat as code content.
-              return mdSourceSpan("md-src-code", part);
-            }
-            if (inCodeFence) return mdSourceSpan("md-src-code", part);
-            return highlightMarkdownLine(part);
+            const result = highlightMarkdownSourceLine(part, fenceState);
+            fenceState = { inCodeFence: result.inCodeFence, fenceChar: result.fenceChar };
+            return result.html;
           })
           .join("");
       }
@@ -10787,32 +10956,61 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         preview.replaceChildren(p);
       }
 
+      const SOURCE_HIGHLIGHT_LAYER_LIMIT_CHARS = 300000;
+
+      function createSourceLineElement(lineText, htmlContent = null) {
+        const lineEl = document.createElement("div");
+        lineEl.className = "source-line";
+        if (!lineText) {
+          lineEl.appendChild(document.createElement("br"));
+        } else if (htmlContent !== null) {
+          lineEl.innerHTML = htmlContent;
+        } else {
+          lineEl.textContent = lineText;
+        }
+        return lineEl;
+      }
+
       function renderSourceHighlight(text) {
         const normalized = text || "";
-        if (fileState.viewMode !== "markdown") {
+        if (normalized.length > SOURCE_HIGHLIGHT_LAYER_LIMIT_CHARS) {
           sourceScrollShell.classList.remove("syntax-highlight-on");
           sourceHighlight.textContent = "";
+          sourceHighlightLineMode = "off";
+          sourceLineFenceStates = [];
           updateFindHighlight();
           return;
         }
-        if (
-          normalized.length > SOURCE_HIGHLIGHT_SOFT_LIMIT_CHARS
-          || normalized.split(/\r\n|\r|\n/).some((line) => line.length > SOURCE_HIGHLIGHT_SOFT_LIMIT_LINE_CHARS)
-        ) {
-          sourceScrollShell.classList.remove("syntax-highlight-on");
-          sourceHighlight.textContent = "";
-          updateFindHighlight();
-          return;
-        }
+        const ranges = lineRanges && lineRanges.length ? lineRanges : getLineRanges(normalized);
+        const syntaxEnabled = fileState.viewMode === "markdown"
+          && normalized.length <= SOURCE_HIGHLIGHT_SOFT_LIMIT_CHARS;
         try {
+          const fragment = document.createDocumentFragment();
+          const nextFenceStates = new Array(ranges.length);
+          let fenceState = { inCodeFence: false, fenceChar: "" };
+          for (let i = 0; i < ranges.length; i += 1) {
+            const lineText = ranges[i].text || "";
+            if (syntaxEnabled && lineText.length <= SOURCE_HIGHLIGHT_SOFT_LIMIT_LINE_CHARS) {
+              const highlighted = highlightMarkdownSourceLine(lineText, fenceState);
+              fenceState = { inCodeFence: highlighted.inCodeFence, fenceChar: highlighted.fenceChar };
+              nextFenceStates[i] = fenceState;
+              fragment.appendChild(createSourceLineElement(lineText, lineText ? highlighted.html : null));
+            } else {
+              nextFenceStates[i] = fenceState;
+              fragment.appendChild(createSourceLineElement(lineText, null));
+            }
+          }
+          sourceHighlightLineMode = syntaxEnabled ? "syntax" : "plain";
+          sourceLineFenceStates = nextFenceStates;
+          sourceHighlight.replaceChildren(fragment);
           sourceScrollShell.classList.add("syntax-highlight-on");
-          sourceHighlight.innerHTML = highlightMarkdownSource(normalized)
-            + (normalized.endsWith("\n") || normalized.endsWith("\r") ? " " : "");
           updateSourceScrollChrome();
           updateFindHighlight();
         } catch (err) {
           sourceScrollShell.classList.remove("syntax-highlight-on");
           sourceHighlight.textContent = "";
+          sourceHighlightLineMode = "off";
+          sourceLineFenceStates = [];
           updateFindHighlight();
         }
       }
@@ -10839,6 +11037,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         sourceFindHighlight.scrollLeft = source.scrollLeft;
         sourceSelectionMirror.scrollTop = source.scrollTop;
         sourceSelectionMirror.scrollLeft = source.scrollLeft;
+        syncVisibleLineNumbers(false);
       }
 
       function isFindBarOpen() {
@@ -11069,23 +11268,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return Math.max(0, Math.min(lineRanges.length - 1, low));
       }
 
-      function getLineTop(index) {
-        let top = 0;
-        for (let i = 0; i < index; i++) {
-          top += lineHeights[i] || getSourceLineHeightPx();
-        }
-        return top;
-      }
-
       function revealFindMatch(match) {
         if (!match) return;
-        if (!lineRanges.length || !lineHeights.length) updateEditorMetrics();
+        if (!lineRanges.length) updateEditorMetrics();
         const style = getComputedStyle(source);
         const padTop = parseFloat(style.paddingTop) || 0;
         const padBottom = parseFloat(style.paddingBottom) || 0;
         const lineIndex = getLineIndexForOffset(match.start);
         const lineTop = padTop + getLineTop(lineIndex);
-        const lineHeight = lineHeights[lineIndex] || getSourceLineHeightPx();
+        const lineHeight = getLineHeight(lineIndex);
         const visibleTop = source.scrollTop;
         const visibleBottom = visibleTop + source.clientHeight;
         const targetTop = lineTop;
@@ -11413,16 +11604,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const range = getLineRangeForSelection(startLine, endLine);
         source.focus({ preventScroll: true });
         source.setSelectionRange(range.start, range.end);
-        clearLineSelection();
-        lineNumberTrack.querySelectorAll(".line-number").forEach((el) => {
-          const line = Number(el.dataset.line);
-          el.classList.toggle("is-selected", line >= range.first && line <= range.last);
-        });
+        selectedLineRange = { first: range.first, last: range.last };
+        applySelectedLineNumbers();
         return range;
       }
 
       function clearLineSelection() {
-        lineNumberTrack.querySelectorAll(".line-number.is-selected").forEach((el) => el.classList.remove("is-selected"));
+        selectedLineRange = null;
+        applySelectedLineNumbers();
       }
 
       function copyLine(lineNumber) {
@@ -11442,7 +11631,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         mirroredSelectionSource = "source";
         renderSourceSelectionMirror(0, source.value.length);
         renderPreviewSelectionMirror(source.value, 0);
-        lineNumberTrack.querySelectorAll(".line-number").forEach((el) => el.classList.add("is-selected"));
+        selectedLineRange = { first: 1, last: Math.max(1, lineRanges.length) };
+        applySelectedLineNumbers();
         navigator.clipboard.writeText(source.value).then(() => {
           setStatus(t("status", "copyAllDone"), false);
         }).catch((err) => {
@@ -16620,13 +16810,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const scrollTop = source.scrollTop || 0;
         const target = Math.max(0, scrollTop - padTop);
         const count = Math.max(1, lineRanges.length || (source.value.split("\n").length));
-        let top = 0;
-        for (let i = 0; i < count; i += 1) {
-          const h = (lineHeights && lineHeights[i]) || getSourceLineHeightPx();
-          if (top + h > target) return { line: i, offsetInLine: target - top, padTop };
-          top += h;
+        if (typeof findLineIndexAtContentY === "function" && typeof getLineTop === "function" && lineRanges.length) {
+          const line = Math.max(0, Math.min(count - 1, findLineIndexAtContentY(target)));
+          const top = getLineTop(line);
+          return { line, offsetInLine: Math.max(0, target - top), padTop };
         }
-        return { line: count - 1, offsetInLine: 0, padTop };
+        const h = typeof getSourceLineHeightPx === "function" ? (getSourceLineHeightPx() || 1) : 20;
+        const line = Math.max(0, Math.min(count - 1, Math.floor(target / h)));
+        return { line, offsetInLine: Math.max(0, target - line * h), padTop };
       }
 
       function mapLineAndOffsetAcrossEdit(oldText, newText, oldLine, oldStart, oldEnd) {
@@ -20318,6 +20509,51 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         updateEofMarker();
       });
 
+      if (typeof ResizeObserver === "function") {
+        let editorResizeQueued = false;
+        let lastSourceLayerW = -1;
+        let lastSourceLayerH = -1;
+        let lastPreviewW = -1;
+        let pendingSourceResize = false;
+        let pendingPreviewResize = false;
+        const sourceEditorLayer = source.parentElement;
+        const editorResizeObserver = new ResizeObserver((entries) => {
+          for (const entry of entries) {
+            const w = Math.round(entry.contentRect.width);
+            const h = Math.round(entry.contentRect.height);
+            if (entry.target === sourceEditorLayer) {
+              if (w > 0 && h > 0 && (w !== lastSourceLayerW || h !== lastSourceLayerH)) {
+                lastSourceLayerW = w;
+                lastSourceLayerH = h;
+                pendingSourceResize = true;
+              }
+            } else if (entry.target === preview) {
+              if (w > 0 && w !== lastPreviewW) {
+                lastPreviewW = w;
+                pendingPreviewResize = true;
+              }
+            }
+          }
+          if (!pendingSourceResize && !pendingPreviewResize) return;
+          if (editorResizeQueued) return;
+          editorResizeQueued = true;
+          queueMicrotask(() => {
+            editorResizeQueued = false;
+            const doSource = pendingSourceResize;
+            const doPreview = pendingPreviewResize;
+            pendingSourceResize = false;
+            pendingPreviewResize = false;
+            if (doSource) {
+              syncEditorGeometryOnResize();
+            } else if (doPreview) {
+              updateScrollSyncAnchors();
+            }
+          });
+        });
+        if (sourceEditorLayer) editorResizeObserver.observe(sourceEditorLayer);
+        if (preview) editorResizeObserver.observe(preview);
+      }
+
       findInput.addEventListener("input", () => refreshFindMatches(source.selectionStart));
       replaceInput.addEventListener("input", updateFindHighlight);
       findCaseToggle.addEventListener("change", () => refreshFindMatches(source.selectionStart));
@@ -22474,6 +22710,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           safeLocalStorageSet(STORAGE_OUTLINE_VISIBLE_KEY, outlineVisible ? "true" : "false");
         }
         if (outlineVisible) renderOutline();
+        if (typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
       }
 
       function toggleOutline() {
@@ -24097,6 +24334,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const newLeft = Math.min(Math.max(startLeftPx + delta, available * 0.2), available * 0.8);
           layout.style.setProperty("--source-width", `${newLeft}px`);
           layout.style.setProperty("--preview-width", `${available - newLeft}px`);
+          syncEditorGeometryOnResize();
         });
 
         document.addEventListener("mouseup", () => {
@@ -24105,6 +24343,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           splitter.classList.remove("dragging");
           document.body.style.cursor = "";
           document.body.style.userSelect = "";
+          syncEditorGeometryOnResize();
           persistSourcePreviewWidths();
         });
 
@@ -24129,6 +24368,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const newWidth = Math.min(Math.max(startLeftPx + delta, MIN_FILE_LIST_W), maxFileListWidth);
           layout.style.setProperty("--file-list-width", `${newWidth}px`);
           normalizeSourcePreviewWidths();
+          syncEditorGeometryOnResize();
         });
 
         document.addEventListener("mouseup", () => {
@@ -24137,6 +24377,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           fileListSplitter.classList.remove("dragging");
           document.body.style.cursor = "";
           document.body.style.userSelect = "";
+          syncEditorGeometryOnResize();
           persistFileListWidth();
           persistSourcePreviewWidths();
         });

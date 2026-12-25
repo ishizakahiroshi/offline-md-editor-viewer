@@ -64,6 +64,7 @@ jobs:
 
       - name: Run tracked browser and boundary tests
         run: |
+          node scripts/ci/test-browser-editor-rendering.mjs
           node scripts/ci/test-browser-editor-state.mjs
           node scripts/ci/test-browser-i18n.mjs
           node scripts/ci/test-browser-ui-layout.mjs

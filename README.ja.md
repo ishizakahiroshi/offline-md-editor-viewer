@@ -274,6 +274,7 @@ Get-FileHash .\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Alg
 - 左右スクロール同期は比率ベースのため、厳密一致ではありません。
 - フォルダ一覧にはブラウザの明示的な許可が必要です。Chrome では標準の File System Access API を使いますが、他ブラウザでは同等のローカルフォルダアクセスが使えない場合があります。
 - ブラウザ版では、Desktop、Documents、Downloads など、ブラウザが保護対象または特殊フォルダと判断した場所は、ユーザーが選択しても開けないことがあります。
+- 合計 300,000 字を超える文書では、折り返した行の番号がずれることがあります。
 
 ## License
 

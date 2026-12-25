@@ -32,6 +32,7 @@
 
 ### Fixed
 
+- Source line numbers now stay aligned with wrapped lines from the first line to the last across outline toggles, splitter drags, preview toggles, and window resizes (by measuring directly from per-line source highlight elements, virtualizing visible line numbers, and observing editor/preview width changes). Plain text files, documents over 120,000 characters, and documents over 300,000 characters no longer turn source text invisible while searching, and hidden editor mirror layers no longer capture keyboard `Tab` focus.
 - Desktop edition: a junction folder chosen in the Open folder dialog now opens. When a chosen folder cannot be opened, an error is shown instead of an empty folder.
 - Desktop edition: files whose names are close to the 255-character limit can now be saved over.
 - Desktop edition: remembered folders on a drive or share that is not available at startup are kept, so they open again once it is back.

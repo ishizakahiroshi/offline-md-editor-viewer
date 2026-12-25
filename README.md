@@ -275,6 +275,7 @@ These values stay on the device and browser profile where you set them. They are
 - Left/right scroll sync is ratio-based, so exact alignment is not guaranteed
 - Folder listing requires explicit browser permission. In Chrome, this uses the standard File System Access API; other browsers may not provide the same local folder access.
 - In the browser edition, folders such as Desktop, Documents, and Downloads may be blocked if the browser treats them as protected or special locations, even after the user selects them.
+- In documents over 300,000 characters total, wrapped line numbers may drift from their lines.
 
 ## License
 

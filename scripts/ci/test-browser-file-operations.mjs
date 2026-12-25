@@ -454,6 +454,8 @@ const saveContext = {
   renderDocumentTabs: () => {},
   editingText: key => key,
   detectEncodingLoss: () => false,
+  hasUnreadableBytes: () => false,
+  isSaveStateVisible: () => false,
   encodeFileContent: (text) => new TextEncoder().encode(text),
   writeFileHandleBytes: async (handle, bytes) => { savedWrites.push({ handle, text: new TextDecoder().decode(bytes) }); },
 };
@@ -475,20 +477,25 @@ assert.equal(savedWrites[0].text, "A edited", "a pending save keeps A's captured
 assert.equal(saveContext.documentStates.get("document-a").unsaved, false, "saved A becomes clean");
 assert.equal(saveContext.documentStates.get("document-b").unsaved, true, "saving A does not mark B clean");
 
-// BUG-SAVE-SYNC-CONFIRM-001: 保存の上書き確認は同期 window.confirm へ戻さないこと。
+// BUG-SAVE-SYNC-CONFIRM-001: 保存の途中に残した確認は、同期 window.confirm へ戻さないこと。
 // Tauri webview ではネイティブモーダルとして出て webview と IPC を止めるため、
 // close guard と同じ openConfirmDialog へ統一してある（BUG-CLOSEGUARD-SYNC-CONFIRM-002 と同方針）。
 {
   const saveSource = extractFunction("saveFile");
-  assert.match(
-    saveSource,
-    /await openConfirmDialog\(/,
-    "the overwrite confirmation uses the project dialog"
-  );
+  for (const question of [
+    /await openConfirmDialog\("", t\("status", "unreadableBytesWarning"\)\)/,
+    /warningMessage = \(t\("status", "encodingLossWarning"\)[\s\S]*await openConfirmDialog\("", warningMessage\)/,
+    /await openConfirmDialog\("", question\)/,
+    /await openConfirmDialog\("", t\("status", "saveHint"\)/,
+    /await openConfirmDialog\("", editingText\("historyFail"\)/,
+  ]) {
+    assert.match(saveSource, question, "the questions that remain use the project dialog");
+  }
+  assert.equal(saveSource.match(/openConfirmDialog\(/g).length, 5, "saving asks nothing else");
   assert.doesNotMatch(
     saveSource,
-    /window\.confirm\s*\(/,
-    "the overwrite confirmation does not fall back to the synchronous native confirm"
+    /(?:window\.|[^.\w])confirm\s*\(/,
+    "the questions while saving do not fall back to the synchronous native confirm"
   );
 }
 
@@ -612,6 +619,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
       setEncodingSelectValue: () => {}, setAppDocumentTitle: () => {}, renderDocumentTabs: () => {},
       setDirtyState: dirty => { state.unsaved = dirty; },
       detectEncodingLoss: () => { log.push("check characters"); return false; },
+      isSaveStateVisible: () => false,
       rememberVersion: async (_handle, original) => { context.remembered = new TextDecoder().decode(original); },
       window: {
         showSaveFilePicker: async () => {
@@ -623,12 +631,20 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
       },
     });
     for (const name of ["applyLineEnding", "encodeFileContent", "equalFileBytes", "createSaveError", "readSaveTarget",
-      "writeFileHandleBytes", "getSuggestedSaveName", "refillPickedFile", "ensureWritableHandle", "saveFile"]) {
+      "decodeBuffer", "hasUnreadableBytes", "writeFileHandleBytes", "getSuggestedSaveName", "refillPickedFile", "ensureWritableHandle", "saveFile"]) {
       vm.runInContext(extractFunction(name), context);
     }
     return { context, state, file, other, picked, log, questions, statuses,
       onDisk: () => new TextDecoder().decode(file.data) };
   };
+
+  // Save writes to the open file without asking anything.
+  const usual = makePicker({ onDisk: "opened text" });
+  assert.equal(await usual.context.saveFile(), true);
+  assert.deepEqual(usual.questions, [], "an ordinary save asks nothing");
+  assert.equal(usual.onDisk(), "my text");
+  assert.equal(usual.state.unsaved, false);
+  assert.equal(Math.abs(Date.now() - usual.state.savedAt) < 60_000, true, "the time of the save is kept");
 
   // The file is what was opened: saved without another question.
   const same = makePicker({ onDisk: "opened text" });
@@ -746,9 +762,21 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   await desktop.context.saveFile({ forcePick: true });
   assert.deepEqual(desktop.calls, ["desktop_save_file_dialog", "desktop_save_target_exists", "desktop_read_file_bytes",
     "desktop_write_file_bytes"], "the desktop dialog comes before any read");
-  assert.deepEqual(desktop.questions.map(question => question.text), ["saveHint"], "the desktop edition asks as before");
+  assert.deepEqual(desktop.questions, [], "the Windows dialog already asked, so the app does not ask again");
   assert.equal(desktop.statuses.some(status => /pickReplacesContent/.test(status.text)), false,
     "the desktop edition does not show the browser's note");
+
+  // Desktop edition, another file that has content: that content was never opened here, so ask first.
+  for (const [answer, writes] of [[false, 0], [true, 1]]) {
+    const another = makeDesktop();
+    another.state.handle.tauriPath = "C:\\notes\\opened.md";
+    another.context.t = (_group, key) => key === "saveHint" ? "overwrite {name}" : key;
+    another.context.openConfirmDialog = async (title, text) => { another.questions.push({ title, text }); return answer; };
+    await another.context.saveFile({ forcePick: true });
+    assert.deepEqual(another.questions, [{ title: "", text: "overwrite note.md" }], "the question names the file");
+    assert.equal(another.written.length, writes);
+    assert.equal(another.state.unsaved, !answer);
+  }
 
   // Desktop edition, the open file was deleted: Save stops, Save As to the same place creates it again.
   const deleted = makeDesktop({ exists: false });
@@ -817,7 +845,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   assert.equal(html.match(/t\("status", "saveFailed"\)/g).length, 1, "save failures are shown in one place");
   assert.equal(html.match(/\bsaveFile\(/g).length, 2, "only runSave calls saveFile");
   assert.match(extractFunction("runSave"), /await saveFile\([\s\S]*catch \(err\) \{[\s\S]*reportSaveFailure\(err, documentId\);/);
-  assert.match(html, /saveBtn\.addEventListener\("click", \(\) => \{\s*runSave\(\);/);
+  assert.match(html, /saveBtn\.addEventListener\("click", async \(\) => \{\s*const documentId = activeDocumentId;\s*if \(await runSave\(\{ documentId \}\)\) focusSourceAfterSave\(documentId\);/);
   assert.match(html, /saveAsBtn\.addEventListener\("click", \(\) => \{\s*runSave\(\{ forcePick: true \}\);/);
   assert.match(html, /runSave\(\{ forcePick: e\.shiftKey \}\);/);
   assert.match(extractFunction("requestCloseDocument"), /await runSave\(\{ documentId, showDocumentOnFailure: true \}\);/);
@@ -832,7 +860,13 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
     setAttribute(name, value) { this.attributes[name] = value; }
     addEventListener(type, listener) { this.listeners[type] = listener; }
     append(...nodes) { nodes.forEach(node => { if (typeof node !== "string") node.parent = this; this.children.push(node); }); }
-    remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
+    getClientRects() { return this.hidden ? [] : [{}]; }
+    contains(node) { for (let item = node; item; item = item.parent) if (item === this) return true; return false; }
+    remove() {
+      this.parent.children.splice(this.parent.children.indexOf(this), 1);
+      this.parent = null;
+      if (this.contains(page.document.activeElement)) page.document.activeElement = page.document.body;
+    }
     insertBefore(node, before) {
       node.parent = this;
       this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, node);
@@ -850,7 +884,8 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   const docs = new Map(["a", "b"].map(id => [id, { id, notices: [], closed: false, unsaved: true }]));
   const page = vm.createContext({
     Promise, activeDocumentId: "a", appNotices: [], noticeArea: new FakeElement("div"), source: new FakeElement("textarea"),
-    document: { createElement: tag => new FakeElement(tag), activeElement: null },
+    saveBtn: new FakeElement("button"),
+    document: { createElement: tag => new FakeElement(tag), activeElement: null, body: new FakeElement("body") },
     t: (_group, key) => key, editingText: key => key,
     getDocumentState: (id = page.activeDocumentId) => docs.get(id) || null,
     getDocumentTabLabel: state => state.id + ".md",
@@ -865,7 +900,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   vm.runInContext(/const NOTICE_KINDS = \[.*\];/.exec(html)[0], page);
   for (const name of ["showNotice", "removeNotice", "getNoticeList", "createNoticeElement", "renderNotices",
     "parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
-    "reportSaveFailure", "runSave", "requestCloseDocument"]) {
+    "reportSaveFailure", "focusSourceAfterSave", "runSave", "requestCloseDocument"]) {
     vm.runInContext(extractFunction(name), page);
   }
   const area = page.noticeArea;
@@ -913,10 +948,25 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   failWith = new Error("unknown");
   await page.runSave();
   failWith = null;
+  button("saveAs").focus();
   await button("saveAs").click();
   assert.deepEqual(saves.pop(), { documentId: "a", forcePick: true }, "Save As asks for a place");
   assert.equal(area.children.length, 0);
   assert.equal(page.document.activeElement, page.source, "typing can go on after that");
+
+  // The Save button is disabled by the save it started. A part chosen in the meantime keeps the focus.
+  // A button of a question that has just closed no longer counts.
+  const search = new FakeElement("input");
+  const answered = Object.assign(new FakeElement("button"), { hidden: true });
+  for (const [focused, expected] of [[page.saveBtn, page.source], [page.document.body, page.source],
+    [answered, page.source], [search, search]]) {
+    focused.focus();
+    page.focusSourceAfterSave("a");
+    assert.equal(page.document.activeElement, expected);
+  }
+  page.saveBtn.focus();
+  page.focusSourceAfterSave("b");
+  assert.equal(page.document.activeElement, page.saveBtn, "a document that is not in front does not take the focus");
 
   // Closing a tab in the background: the document comes to the front with its notice.
   failWith = page.createSaveError("PERMISSION_DENIED", "text");
@@ -964,14 +1014,92 @@ const legacySave = vm.createContext({
 });
 vm.runInContext(fs.readFileSync(new URL("../../apps/browser/lib/encoding.min.js", import.meta.url), "utf8"), legacySave);
 legacySave.Encoding = legacySave.window.Encoding;
-for (const name of ["applyLineEnding", "detectEncodingLoss", "encodeFileContent", "saveFile"]) {
+for (const name of ["applyLineEnding", "detectEncodingLoss", "encodeFileContent", "decodeBuffer", "hasUnreadableBytes", "saveFile"]) {
   vm.runInContext(extractFunction(name), legacySave);
 }
 await legacySave.saveFile();
 assert.equal(new TextDecoder("shift_jis").decode(visible.bytes), "昨日\r\n今日");
-assert.equal(visible.status, "saveDone");
+assert.equal(visible.status, "saveDone", "without the status bar on screen, a message says that the save worked");
 assert.equal(visible.dirty, false);
 assert.equal(sjisDoc.unsaved, false);
+legacySave.isSaveStateVisible = () => true;
+legacySave.readSaveTarget = async () => sjisDoc.buffer;
+await legacySave.saveFile();
+assert.equal(visible.status, "", "with the status bar on screen, no message covers it and an older one goes away");
+
+// Bytes the file's encoding cannot read are shown as U+FFFD and are lost on saving, so saving asks
+// first, once. Every other file, and the same file after that save, is saved without a question.
+for (const [encoding, bytes, unreadable] of [
+  ["utf-8", [0x61, 0xff, 0x62], true],
+  ["utf-8", [0xe3, 0x81], true],
+  ["utf-8", [0xef, 0xbb, 0xbf, 0xe3, 0x81, 0x82], false],
+  ["utf-8", [0xef, 0xbf, 0xbd], false],
+  ["shift_jis", [0x82, 0xa0, 0x82], true],
+  ["shift_jis", [0x82, 0xa0], false],
+  ["utf-16le", [0x42, 0x30, 0x41], true],
+  ["utf-16le", [0x42, 0x30], false],
+  ["auto", [0x61], false],
+]) {
+  for (const answer of unreadable ? [false, true] : [true]) {
+    const label = `${encoding} ${bytes}`;
+    const buffer = Uint8Array.from(bytes).buffer;
+    const text = new TextDecoder(encoding === "auto" ? "utf-8" : encoding).decode(buffer);
+    const questions = [];
+    const doc = { ...sjisDoc, text, encoding, lineEnding: "lf", buffer, unsaved: true };
+    visible.bytes = null;
+    Object.assign(legacySave, {
+      getDocumentState: () => doc, source: { value: text }, encodingSelect: { value: encoding },
+      lineEndingSelect: { value: "lf" }, readSaveTarget: async () => buffer,
+      equalFileBytes: (a, b) => Buffer.from(a).equals(Buffer.from(b)),
+      openConfirmDialog: async (_title, question) => { questions.push(question); return answer; },
+    });
+    assert.equal(await legacySave.saveFile(), answer ? true : undefined, label);
+    assert.deepEqual(questions, unreadable ? ["unreadableBytesWarning"] : [], label);
+    assert.equal(visible.bytes === null, !answer, "nothing is written when the answer is no: " + label);
+    if (!answer) continue;
+    // U+FFFD itself has no place in Shift_JIS, but that was the question just answered.
+    legacySave.readSaveTarget = async () => doc.buffer;
+    questions.length = 0;
+    if (encoding !== "shift_jis") legacySave.source = { value: text + "!" };
+    await legacySave.saveFile();
+    assert.equal(questions.includes("unreadableBytesWarning"), false, "the saved file has no unreadable bytes: " + label);
+  }
+}
+// A character the encoding cannot hold is still asked about, on top of the unreadable bytes.
+{
+  const buffer = Uint8Array.of(0x82, 0xa0, 0x82).buffer;
+  const questions = [];
+  const text = new TextDecoder("shift_jis").decode(buffer) + "😀";
+  Object.assign(legacySave, {
+    getDocumentState: () => ({ ...sjisDoc, text, buffer }), source: { value: text }, encodingSelect: { value: "shift_jis" },
+    readSaveTarget: async () => buffer,
+    openConfirmDialog: async (_title, question) => { questions.push(question); return question === "unreadableBytesWarning"; },
+  });
+  await legacySave.saveFile();
+  assert.deepEqual(questions, ["unreadableBytesWarning", "encodingLossWarning"]);
+}
+
+// The left end of the status bar: unsaved, or the time of the last save.
+{
+  const group = { hidden: false, classes: new Set() };
+  group.classList = { toggle: (name, on) => { if (on) group.classes.add(name); else group.classes.delete(name); } };
+  const bar = vm.createContext({
+    Date, currentLang: "en", saveStateGroup: group, saveStateText: { textContent: "" },
+    fileState: { unsaved: false, savedAt: null },
+    t: (_group, key) => key === "savedAt" ? "Saved {time}" : key,
+  });
+  vm.runInContext(extractFunction("renderSaveState"), bar);
+  const shown = () => { bar.renderSaveState(); return [group.hidden, bar.saveStateText.textContent, group.classes.has("is-unsaved")]; };
+  assert.deepEqual(shown(), [true, "", false], "a file that was only opened shows nothing");
+  bar.fileState.unsaved = true;
+  assert.deepEqual(shown(), [false, "● unsavedDocument", true]);
+  bar.fileState.savedAt = new Date(2026, 0, 2, 14, 5).getTime();
+  assert.deepEqual(shown(), [false, "● unsavedDocument", true], "typing after a save counts as unsaved");
+  bar.fileState.unsaved = false;
+  assert.match(shown()[1], /^✓ Saved 0?2:05\sPM$/);
+  assert.match(extractFunction("setDirtyState"), /fileState\.unsaved = isDirty;\s*renderSaveState\(\);/,
+    "every change of the unsaved mark, tab and language redraws it");
+}
 
 // Table parsing uses the bundled lexer. Fenced and unsupported tables stay untouched.
 const editor = vm.createContext({ Blob, HISTORY_MAX_BYTES: 100 * 1024 * 1024 });

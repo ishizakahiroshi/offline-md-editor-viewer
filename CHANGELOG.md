@@ -17,6 +17,7 @@
 
 ### Changed
 
+- Saving no longer asks whether to overwrite the original file: `Ctrl/Cmd+S` saves and you can keep typing. The left end of the status bar shows `● Unsaved` or `✓ Saved` with the time; a message is shown only when the status bar is not on screen. The app still asks when the encoding cannot hold a character, when saving over another file that already has content, and when the save history cannot be written, and it now also asks before saving a file with characters it could not read. A file changed by another app is still not overwritten.
 - npm launcher: the minimum supported Node.js version is now 22 (`engines.node` raised from `>=18` to `>=22`). CI runs the launcher tests on Node.js 22 and 24.
 - Document tabs line up with the bottom border of the document bar, the tab strip no longer shows a vertical scrollbar, and the new-tab button is square. The app menu selects and toggles no longer sit in pill-shaped frames, and Save history uses the same icon and text layout as the other menu actions.
 

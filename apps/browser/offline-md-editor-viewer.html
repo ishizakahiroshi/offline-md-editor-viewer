@@ -1106,6 +1106,24 @@
       line-height: 1.35;
     }
 
+    .app-menu-inline-btn {
+      margin-top: 2px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text);
+      padding: 4px 10px;
+      font: inherit;
+      font-size: calc(0.74rem * var(--app-font-scale));
+      cursor: pointer;
+    }
+
+    .app-menu-inline-btn:hover,
+    .app-menu-inline-btn:focus-visible {
+      border-color: var(--accent);
+      outline: none;
+    }
+
     .app-menu-action {
       appearance: none;
       display: grid;
@@ -5001,6 +5019,17 @@
             <span id="mathTypesettingHelp" class="app-menu-help"></span>
           </div>
         </div>
+        <div class="app-menu-row">
+          <span id="keepWorkLabel" class="app-menu-label"></span>
+          <div class="app-menu-control-stack">
+            <label class="toggle-switch">
+              <input id="keepWorkToggle" type="checkbox" aria-label="Remember drafts and open documents">
+              <span class="toggle-slider"></span>
+            </label>
+            <span id="keepWorkHelp" class="app-menu-help"></span>
+            <button id="clearSavedWorkBtn" class="app-menu-inline-btn" type="button"></button>
+          </div>
+        </div>
       </div>
       <div class="app-menu-section">
         <a id="githubLink" class="app-menu-action" href="https://github.com/ishizakahiroshi/offline-md-editor-viewer/releases/latest" target="_blank" rel="noopener noreferrer">
@@ -5718,6 +5747,10 @@
       const mathTypesettingLabel = document.getElementById("mathTypesettingLabel");
       const mathTypesettingHelp = document.getElementById("mathTypesettingHelp");
       const mathTypesettingToggle = document.getElementById("mathTypesettingToggle");
+      const keepWorkLabel = document.getElementById("keepWorkLabel");
+      const keepWorkHelp = document.getElementById("keepWorkHelp");
+      const keepWorkToggle = document.getElementById("keepWorkToggle");
+      const clearSavedWorkBtn = document.getElementById("clearSavedWorkBtn");
       const fontSizeLabel = document.getElementById("fontSizeLabel");
       const fontSizeSelect = document.getElementById("fontSizeSelect");
       const densityLabel = document.getElementById("densityLabel");
@@ -5958,7 +5991,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 ## Why you might like it
 
 - **No build, no install.** The browser edition is a single HTML file you open directly. The Windows desktop edition installs from the Microsoft Store, or runs as a portable \`.exe\` you can drop on a USB stick.
-- **Your files stay yours.** File content is never uploaded anywhere. Save writes back to the original file on your disk.
+- **Your files stay yours.** File content is never uploaded anywhere. Save writes back to the original file on your disk. Backup copies of unsaved text and the list of documents you had open stay on this computer only; you can turn this off in Settings.
 - **Preview matches what you write.** Live preview updates as you type, with synced left/right scrolling.
 - **Math formulas render in the preview.** Write TeX as \`$...$\` for inline math and \`$$...$$\` for display math.
 - **Folder browsing.** Point it at a folder once and pick from a left-side tree — handy for note collections or docs trees.
@@ -6146,7 +6179,7 @@ The app remembers some preferences in your browser's local storage so you don't 
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
 - Outline panel visibility
-- Recent files list (stored in IndexedDB with file handles so items reopen directly)
+- Recent files list, backup copies of unsaved text, and last open tabs (stored in IndexedDB). Backup copies hold the document text itself and are removed when you save, choose "Discard and close", turn off "Remember drafts and open documents" in Settings, use "Clear now", or after 30 days. When served from a web server, other pages on the same origin can read this storage; in Chrome, even when opened as a local HTML file (\`file://\`), other local HTML files opened in the same browser profile can read it. In the Windows desktop edition, this data stays inside \`offline-md-editor-viewer-userdata\`.
 - Print settings (color, dark page, text size) and the preview reading layout
 - Heading bookmarks (stored in IndexedDB)
 - Earlier versions of the documents whose save history you turned on. This is the document text itself, stored in IndexedDB and removed after 7 days, when the app next starts; to delete it sooner, use "Delete this file’s history" in the save history window. Reset settings does not remove it.
@@ -6211,7 +6244,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 ## こんな人に向いています
 
 - **ビルドもインストールも不要。** ブラウザ版は単一 HTML ファイルを開くだけで動作し、Windows デスクトップ版は Microsoft Store からインストールするか、USB に置けるポータブル \`.exe\` として使えます。
-- **書いたものは手元に残ります。** ファイル内容をどこかへ送信する処理はなく、保存は元ファイルへの上書きだけです。
+- **書いたものは手元に残ります。** ファイル内容をどこかへ送信する処理はなく、保存は元ファイルへの上書きだけです。書きかけの控えと、開いていた文書の記録は、このパソコンの中だけに残ります（設定で切れます）。
 - **書きながら結果が見えます。** タイプに合わせてプレビューが更新され、左右パネルはスクロール同期します。
 - **フォルダ単位で扱えます。** 一度フォルダを指定すれば、左側のツリーから \`.md\` を選んで開けます。ノート集やドキュメントツリーの確認に。
 - **すばやい移動と集中モード。** コマンドパレット（\`Ctrl/Cmd+K\`）、見出しアウトライン、集中執筆用の Zen モード、最近使ったファイル一覧、未保存変更の差分表示に対応。
@@ -6392,7 +6425,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 - ファイル一覧の並び順、ツール行の表示/非表示
 - カード（ファイル一覧 / ソース / プレビュー）の表示/非表示と幅
 - アウトラインパネルの表示/非表示
-- 最近使ったファイルの一覧（ファイルへの参照を含めて IndexedDB に保存し、クリックでそのまま開き直せます）
+- 最近使ったファイルの一覧・書きかけの控え・前回の続き（IndexedDB に保存）。書きかけの控えは文書の本文そのものを保存し、保存したとき、「破棄して閉じる」を選んだとき、設定の「書きかけと開いていた文書を覚えておく」を切ったとき、「今すぐ消す」を押したとき、または 30 日を過ぎたときに消えます。Web サーバーに置いたときは同じ配信元のほかのページからも読めます。Chrome では、手元の HTML ファイル（\`file://\`）として開いた場合も、同じブラウザプロファイルで開いた別の手元の HTML ファイルから読めます。Windows デスクトップ版では \`offline-md-editor-viewer-userdata\` の中に残ります。
 - 印刷の設定（カラー・ダーク背景・文字サイズ）とプレビューの読みやすさの設定
 - 見出しのしおり（IndexedDB に保存）
 - 保存履歴を有効にした文書の、以前の版。文書の本文そのものを IndexedDB に保存し、7 日を過ぎると、次にアプリを開いたときに消えます。先に消すときは、保存履歴の画面の「この文書の履歴を消去」を使います。「設定をリセット」では消えません。
@@ -6461,6 +6494,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const STORAGE_FAVORITES_KEY = STORAGE_KEY_PREFIX + "favorites";
       const STORAGE_EXTERNAL_LINKS_ENABLED_KEY = STORAGE_KEY_PREFIX + "external_links_enabled";
       const STORAGE_MATH_TYPESETTING_ENABLED_KEY = STORAGE_KEY_PREFIX + "math_typesetting_enabled";
+      const STORAGE_KEEP_WORK_KEY = STORAGE_KEY_PREFIX + "keep_work";
       const STORAGE_EXTERNAL_LINKS_BLOCKED_NOTICE_SEEN_KEY = STORAGE_KEY_PREFIX + "external_links_blocked_notice_seen";
       const STORAGE_DISMISSED_HINTS_KEY = STORAGE_KEY_PREFIX + "dismissed_hints";
       const DIRECTORY_DB_NAME = "offline_md_editor_viewer_directory";
@@ -6775,6 +6809,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       let fileTreeShowAll = safeLocalStorageGet(STORAGE_FILE_TREE_SHOW_ALL_KEY) !== "false";
       let externalLinksEnabled = safeLocalStorageGet(STORAGE_EXTERNAL_LINKS_ENABLED_KEY) === "true";
       let mathTypesettingEnabled = safeLocalStorageGet(STORAGE_MATH_TYPESETTING_ENABLED_KEY) !== "false";
+      let keepWorkEnabled = safeLocalStorageGet(STORAGE_KEEP_WORK_KEY) !== "false";
+      function isKeepWorkEnabled() { return keepWorkEnabled; }
       let previewTypesetGeneration = 0;
       let previewTypesetQueue = Promise.resolve();
       const tauriCore = window.__TAURI__ && window.__TAURI__.core;
@@ -6948,7 +6984,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.cancel": ["Cancel", "キャンセル", "取消", "取消", "Cancelar", "Abbrechen", "취소", "Cancelar", "Отмена", "Hủy", "Annuler", "Annulla", "Batal"],
         "ui.ok": ["OK", "OK", "確定", "确定", "Aceptar", "OK", "확인", "OK", "ОК", "OK", "OK", "OK", "OK"],
         "ui.resetSettingsTitle": ["Reset settings", "設定をリセット", "重設設定", "重置设置", "Restablecer ajustes", "Einstellungen zuruecksetzen", "설정 초기화", "Redefinir configuracoes", "Сбросить настройки", "Đặt lại cài đặt", "Reinitialiser les parametres", "Reimposta impostazioni", "Reset pengaturan"],
-        "ui.resetSettingsConfirm": ["Reset all local settings and reload now? Unsaved text will be lost.", "ローカル設定をすべてリセットして今すぐ再読み込みしますか？未保存の内容は失われます。", "要重設所有本機設定並立即重新載入嗎？未儲存的內容將會遺失。", "要重置所有本地设置并立即重新加载吗？未保存的内容将丢失。", "¿Restablecer todos los ajustes locales y recargar ahora? El texto no guardado se perdera.", "Alle lokalen Einstellungen jetzt zuruecksetzen und neu laden? Ungespeicherter Text geht verloren.", "모든 로컬 설정을 초기화하고 지금 다시 불러올까요? 저장되지 않은 텍스트는 사라집니다.", "Redefinir todas as configuracoes locais e recarregar agora? O texto nao salvo sera perdido.", "Сбросить все локальные настройки и перезагрузить сейчас? Несохраненный текст будет потерян.", "Đặt lại mọi cài đặt cục bộ và tải lại ngay? Nội dung chưa lưu sẽ mất.", "Reinitialiser tous les parametres locaux et recharger maintenant ? Le texte non enregistre sera perdu.", "Reimpostare tutte le impostazioni locali e ricaricare ora? Il testo non salvato verra perso.", "Reset semua pengaturan lokal dan muat ulang sekarang? Teks yang belum disimpan akan hilang."],
+        "ui.resetSettingsConfirm": ["Reset all local settings and reload now? If you have unsaved text, save it first.", "ローカル設定をすべてリセットして今すぐ再読み込みしますか？未保存の文章があるときは、先に保存してください。", "要重設所有本機設定並立即重新載入嗎？若有未儲存的內容，請先儲存。", "要重置所有本地设置并立即重新加载吗？如有未保存的内容，请先保存。", "¿Restablecer todos los ajustes locales y recargar ahora? Si tienes texto sin guardar, guárdalo primero.", "Alle lokalen Einstellungen jetzt zurücksetzen und neu laden? Speichern Sie ungespeicherten Text zuerst.", "모든 로컬 설정을 초기화하고 지금 다시 불러올까요? 저장하지 않은 글이 있으면 먼저 저장하세요.", "Redefinir todas as configurações locais e recarregar agora? Se houver texto não salvo, salve-o primeiro.", "Сбросить все локальные настройки и перезагрузить сейчас? Если есть несохранённый текст, сначала сохраните его.", "Đặt lại mọi cài đặt cục bộ và tải lại ngay? Nếu có nội dung chưa lưu, hãy lưu trước.", "Réinitialiser tous les paramètres locaux et recharger maintenant ? Si vous avez du texte non enregistré, enregistrez-le d’abord.", "Reimpostare tutte le impostazioni locali e ricaricare ora? Se hai testo non salvato, salvalo prima.", "Reset semua pengaturan lokal dan muat ulang sekarang? Jika ada teks yang belum disimpan, simpan terlebih dahulu."],
         "ui.resetSettingsFailed": ["Failed to reset settings: ", "設定のリセットに失敗しました: ", "重設設定失敗：", "重置设置失败：", "No se pudieron restablecer los ajustes: ", "Einstellungen konnten nicht zurueckgesetzt werden: ", "설정을 초기화하지 못했습니다: ", "Falha ao redefinir configuracoes: ", "Не удалось сбросить настройки: ", "Không thể đặt lại cài đặt: ", "Echec de la reinitialisation des parametres : ", "Impossibile reimpostare le impostazioni: ", "Gagal mereset pengaturan: "],
         "ui.saveOverwrite": ["Save (Overwrite)", "保存（上書き）", "儲存（覆寫）", "保存（覆盖）", "Guardar (Sobrescribir)", "Speichern (ueberschreiben)", "저장(덮어쓰기)", "Salvar (sobrescrever)", "Сохранить (перезаписать)", "Lưu (ghi đè)", "Enregistrer (Écraser)", "Salva (Sovrascrivi)", "Simpan (Timpa)"],
         "ui.saveAs": ["Save As", "別名で保存", "另存新檔", "另存为", "Guardar como", "Speichern unter", "다른 이름으로 저장", "Salvar como", "Сохранить как", "Lưu thành", "Enregistrer sous", "Salva con nome", "Simpan sebagai"],
@@ -7133,6 +7169,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.mathTypesettingLabel": ["Math typesetting", "数式の組版", "數學公式排版", "数学公式排版", "Composición matemática", "Mathematischer Formelsatz", "수식 조판", "Composição matemática", "Набор формул", "Trình bày công thức", "Composition mathématique", "Composizione matematica", "Penyusunan rumus"],
         "ui.mathTypesettingTitle": ["Render TeX formulas in Markdown previews", "Markdown プレビューで TeX 数式を描画", "在 Markdown 預覽中排版 TeX 公式", "在 Markdown 预览中排版 TeX 公式", "Renderizar fórmulas TeX en la vista previa de Markdown", "TeX-Formeln in Markdown-Vorschauen darstellen", "Markdown 미리보기에서 TeX 수식 렌더링", "Renderizar fórmulas TeX na pré-visualização Markdown", "Отображать формулы TeX в предварительном просмотре Markdown", "Hiển thị công thức TeX trong bản xem trước Markdown", "Afficher les formules TeX dans l’aperçu Markdown", "Visualizza formule TeX nell’anteprima Markdown", "Render rumus TeX di pratinjau Markdown"],
         "ui.mathTypesettingHelp": ["OFF: show TeX source as text.", "OFF: TeX ソースをそのまま表示します。", "OFF：以文字顯示 TeX 原始碼。", "OFF：以文本显示 TeX 源码。", "OFF: mostrar el código TeX como texto.", "AUS: TeX-Quelltext als Text anzeigen.", "OFF: TeX 소스를 텍스트로 표시합니다.", "OFF: mostrar o código TeX como texto.", "Выкл.: показывать исходный код TeX как текст.", "TẮT: hiển thị mã TeX dưới dạng văn bản.", "DÉSACTIVÉ : afficher le code TeX tel quel.", "OFF: mostra il codice TeX come testo.", "OFF: tampilkan kode TeX sebagai teks."],
+        "ui.keepWorkLabel": ["Remember drafts and open documents", "書きかけと開いていた文書を覚えておく", "記住草稿與開啟的文件", "记住草稿和打开的文档", "Recordar borradores y documentos abiertos", "Entwürfe und geöffnete Dokumente merken", "임시 글과 열어 둔 문서 기억하기", "Lembrar rascunhos e documentos abertos", "Запоминать черновики и открытые документы", "Ghi nhớ bản nháp và tài liệu đã mở", "Mémoriser les brouillons et documents ouverts", "Ricorda bozze e documenti aperti", "Ingat draf dan dokumen yang terbuka"],
+        "ui.keepWorkHelp": ["Stored on this computer only. On a shared computer, the next person can see document names.", "このパソコンの中だけに残します。共用のパソコンでは、次の人に文書の名前が見えます。", "僅保存在這台電腦上。在共用電腦上，下一位使用者可能會看到文件名稱。", "仅保存在这台电脑上。在共用电脑上，下一位使用者可能会看到文档名称。", "Se guarda solo en este equipo. En un equipo compartido, la siguiente persona podrá ver los nombres de los documentos.", "Wird nur auf diesem Computer gespeichert. Auf einem gemeinsam genutzten Computer sieht die nächste Person die Dokumentnamen.", "이 컴퓨터에만 남깁니다. 공용 컴퓨터에서는 다음 사람에게 문서 이름이 보일 수 있습니다.", "Fica somente neste computador. Em um computador compartilhado, a próxima pessoa pode ver os nomes dos documentos.", "Хранится только на этом компьютере. На общем компьютере следующий пользователь сможет увидеть имена документов.", "Chỉ lưu trên máy tính này. Trên máy tính dùng chung, người dùng tiếp theo có thể thấy tên tài liệu.", "Enregistré uniquement sur cet ordinateur. Sur un ordinateur partagé, la personne suivante peut voir les noms des documents.", "Salvato solo su questo computer. Su un computer condiviso, la persona successiva può vedere i nomi dei documenti.", "Hanya disimpan di komputer ini. Di komputer bersama, orang berikutnya dapat melihat nama dokumen."],
+        "ui.clearSavedWorkBtn": ["Clear now", "今すぐ消す", "立即清除", "立即清除", "Borrar ahora", "Jetzt löschen", "지금 지우기", "Limpar agora", "Очистить сейчас", "Xóa ngay", "Effacer maintenant", "Cancella ora", "Hapus sekarang"],
+        "ui.keepWorkTurnOffConfirm": ["Turn off remembering work? Saved drafts, recent files, and last session records on this computer will be removed now.", "覚えておく設定を切りますか？このパソコンに残っている書きかけの控え・最近のファイル・前回の続きは、今すぐ消えます。", "要關閉記憶功能嗎？這台電腦上保存的草稿、最近檔案與上次工作階段記錄將立即清除。", "要关闭记忆功能吗？这台电脑上保存的草稿、最近文件和上次会话记录将立即清除。", "¿Desactivar esta opción? Se borrarán ahora los borradores, archivos recientes y la última sesión guardados en este equipo.", "Merken ausschalten? Gespeicherte Entwürfe, zuletzt verwendete Dateien und die letzte Sitzung auf diesem Computer werden jetzt gelöscht.", "기억하기를 끌까요? 이 컴퓨터에 남아 있는 임시 글, 최근 파일, 이전 작업 기록이 지금 삭제됩니다.", "Desativar a memorização? Os rascunhos, arquivos recentes e a última sessão salvos neste computador serão apagados agora.", "Отключить запоминание? Сохранённые черновики, недавние файлы и последняя сессия на этом компьютере будут удалены сейчас.", "Tắt ghi nhớ? Bản nháp, tệp gần đây và phiên làm việc trước trên máy tính này sẽ bị xóa ngay.", "Désactiver la mémorisation ? Les brouillons, fichiers récents et la dernière session enregistrés sur cet ordinateur seront supprimés maintenant.", "Disattivare la memorizzazione? Bozze salvate, file recenti e ultima sessione su questo computer verranno eliminati ora.", "Matikan penyimpanan? Draf tersimpan, berkas terbaru, dan sesi terakhir di komputer ini akan dihapus sekarang."],
+        "ui.clearSavedWorkConfirm": ["Clear saved drafts, recent files, last session, and last opened folder now? Save history, heading bookmarks, settings, and original files on disk will not be deleted.", "書きかけの控え・最近のファイル・前回の続き・前回のフォルダの記憶を、今すぐ消しますか？保存履歴・見出しのしおり・設定・元のファイルは消えません。", "要立即清除草稿、最近檔案、上次工作階段與上次開啟的資料夾記錄嗎？儲存紀錄、標題書籤、設定與磁碟上的原始檔案不會被刪除。", "要立即清除草稿、最近文件、上次会话和上次打开的文件夹记录吗？保存历史、标题书签、设置和磁盘上的原文件不会被删除。", "¿Borrar ahora los borradores, archivos recientes, la última sesión y la última carpeta abierta? El historial de guardado, los marcadores de títulos, los ajustes y los archivos originales no se borrarán.", "Gespeicherte Entwürfe, zuletzt verwendete Dateien, letzte Sitzung und zuletzt geöffneten Ordner jetzt löschen? Speicherverlauf, Überschriften-Lesezeichen, Einstellungen und Originaldateien bleiben erhalten.", "임시 글, 최근 파일, 이전 작업, 마지막으로 연 폴더 기록을 지금 지울까요? 저장 기록, 제목 북마크, 설정, 원본 파일은 지워지지 않습니다.", "Limpar agora os rascunhos, arquivos recentes, a última sessão e a última pasta aberta? O histórico de salvamento, os marcadores de títulos, as configurações e os arquivos originais não serão apagados.", "Очистить сейчас черновики, недавние файлы, последнюю сессию и последнюю папку? История сохранений, закладки заголовков, настройки и исходные файлы не будут удалены.", "Xóa ngay bản nháp, tệp gần đây, phiên làm việc trước và thư mục mở lần cuối? Lịch sử lưu, dấu trang tiêu đề, cài đặt và tệp gốc sẽ không bị xóa.", "Effacer maintenant les brouillons, fichiers récents, dernière session et dernier dossier ouvert ? L’historique des enregistrements, les signets de titres, les paramètres et les fichiers d’origine ne seront pas supprimés.", "Cancellare ora bozze, file recenti, ultima sessione e ultima cartella aperta? Cronologia di salvataggio, segnalibri dei titoli, impostazioni e file originali non verranno eliminati.", "Hapus sekarang draf tersimpan, berkas terbaru, sesi terakhir, dan folder terakhir dibuka? Riwayat simpan, penanda judul, pengaturan, dan berkas asli tidak akan dihapus."],
         "ui.fontSizeSmall": ["Small", "小", "小", "小", "Pequeña", "Klein", "작게", "Pequena", "Мелкий", "Nhỏ", "Petit", "Piccolo", "Kecil"],
         "ui.fontSizeMedium": ["Medium", "中", "中", "中", "Mediana", "Mittel", "보통", "Media", "Средний", "Vừa", "Moyen", "Medio", "Sedang"],
         "ui.fontSizeLarge": ["Large", "大", "大", "大", "Grande", "Gross", "크게", "Grande", "Крупный", "Lớn", "Grand", "Grande", "Besar"],
@@ -7518,6 +7559,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.saveStoppedChangedElsewhere": ["Not saved. Another app changed this document.", "保存していません。ほかのアプリが、この文書を書き換えました。", "尚未儲存。其他應用程式已修改這份文件。", "未保存。其他应用已修改此文档。", "No se guardó. Otra aplicación modificó este documento.", "Nicht gespeichert. Eine andere App hat dieses Dokument geändert.", "저장하지 않았습니다. 다른 앱이 이 문서를 수정했습니다.", "Não salvo. Outro aplicativo alterou este documento.", "Не сохранено. Другое приложение изменило этот документ.", "Chưa lưu. Ứng dụng khác đã thay đổi tài liệu này.", "Non enregistré. Une autre application a modifié ce document.", "Non salvato. Un’altra app ha modificato questo documento.", "Belum disimpan. Aplikasi lain mengubah dokumen ini."],
         "status.overwriteExternalConfirm": ["Overwrite {name} with your text? Changes made by the other app will be replaced.", "「{name}」を自分の文章で上書きしますか？ほかのアプリが書き換えた内容は消えます。", "要以自己的文字覆寫「{name}」嗎？其他應用程式所做的變更將會消失。", "要用自己的文字覆盖“{name}”吗？其他应用所做的更改将会丢失。", "¿Sobrescribir {name} con tu texto? Se perderán los cambios hechos por la otra aplicación.", "{name} mit Ihrem Text überschreiben? Die Änderungen der anderen App gehen verloren.", "{name} 문서를 내 글로 덮어쓸까요? 다른 앱이 수정한 내용은 사라집니다.", "Substituir {name} pelo seu texto? As alterações feitas pelo outro aplicativo serão perdidas.", "Перезаписать {name} вашим текстом? Изменения другого приложения будут потеряны.", "Ghi đè {name} bằng văn bản của bạn? Các thay đổi từ ứng dụng khác sẽ bị mất.", "Écraser {name} avec votre texte ? Les modifications faites par l’autre application seront perdues.", "Sovrascrivere {name} con il tuo testo? Le modifiche fatte dall’altra app andranno perse.", "Timpa {name} dengan teks Anda? Perubahan dari aplikasi lain akan hilang."],
         "status.fileMissingElsewhere": ["The original file cannot be found. Your text is still on screen.", "元のファイルが見つかりません。画面の文章は残っています。", "找不到原始檔案。畫面上的內容仍保留著。", "找不到原文件。屏幕上的内容仍保留着。", "No se encuentra el archivo original. Tu texto sigue en pantalla.", "Die Originaldatei wurde nicht gefunden. Ihr Text ist noch auf dem Bildschirm.", "원본 파일을 찾을 수 없습니다. 화면의 글은 남아 있습니다.", "O arquivo original não foi encontrado. Seu texto continua na tela.", "Исходный файл не найден. Ваш текст остался на экране.", "Không tìm thấy tệp gốc. Nội dung trên màn hình vẫn còn.", "Le fichier d’origine est introuvable. Votre texte est toujours à l’écran.", "Il file originale non è stato trovato. Il tuo testo è ancora sullo schermo.", "Berkas asli tidak ditemukan. Teks Anda masih ada di layar."],
+        "status.clearSavedWorkDone": ["Cleared saved drafts, recent files, last session, and last folder.", "書きかけの控え・最近のファイル・前回の続き・前回のフォルダの記憶を消しました。", "已清除草稿、最近檔案、上次工作階段與上次資料夾的記錄。", "已清除草稿、最近文件、上次会话和上次文件夹的记录。", "Se borraron los borradores, archivos recientes, la última sesión y la última carpeta.", "Entwürfe, zuletzt verwendete Dateien, letzte Sitzung und letzter Ordner wurden gelöscht.", "임시 글, 최근 파일, 이전 작업, 마지막 폴더 기록을 지웠습니다.", "Rascunhos, arquivos recentes, última sessão e última pasta foram limpos.", "Черновики, недавние файлы, последняя сессия и последняя папка очищены.", "Đã xóa bản nháp, tệp gần đây, phiên trước và thư mục lần cuối.", "Brouillons, fichiers récents, dernière session et dernier dossier effacés.", "Bozze, file recenti, ultima sessione e ultima cartella cancellati.", "Draf, berkas terbaru, sesi terakhir, dan folder terakhir telah dihapus."],
         "status.undoSaveDone": ["The file is back to how it was before the save. The text on screen was kept.", "ファイルを保存前の中身に戻しました。画面の文章はそのままです。", "已將檔案還原到儲存前的內容。畫面上的文字保持不變。", "已将文件恢复到保存前的内容。屏幕上的文字保持不变。", "El archivo volvió a estar como antes de guardar. El texto en pantalla se conserva.", "Die Datei ist wieder auf dem Stand vor dem Speichern. Der Text auf dem Bildschirm bleibt erhalten.", "파일을 저장 전 내용으로 되돌렸습니다. 화면의 글은 그대로입니다.", "O arquivo voltou a ser como era antes de salvar. O texto na tela foi mantido.", "Файл снова такой, каким был до сохранения. Текст на экране остался.", "Tệp đã trở lại như trước khi lưu. Văn bản trên màn hình vẫn giữ nguyên.", "Le fichier est redevenu tel qu’avant l’enregistrement. Le texte à l’écran est conservé.", "Il file è tornato com’era prima del salvataggio. Il testo sullo schermo è rimasto.", "Berkas sudah kembali seperti sebelum disimpan. Teks di layar tetap ada."],
         "status.undoSaveNotDone": ["{name} was not put back to how it was before the save.", "「{name}」を保存前に戻していません。", "「{name}」未還原到儲存前。", "“{name}”未恢复到保存前。", "No se ha deshecho el guardado de {name}.", "Das Speichern von {name} wurde nicht rückgängig gemacht.", "{name} 문서를 저장 전으로 되돌리지 않았습니다.", "O salvamento de {name} não foi desfeito.", "Документ {name} не возвращён к состоянию до сохранения.", "Chưa hoàn tác lần lưu {name}.", "{name} n’est pas revenu à son état d’avant l’enregistrement.", "{name} non è tornato com’era prima del salvataggio.", "{name} tidak dikembalikan ke keadaan sebelum disimpan."],
         "status.undoSaveChanged": ["Another app has changed the file since that save.", "保存した後に、ほかのアプリがファイルを書き換えています。", "儲存之後，其他應用程式變更了此檔案。", "保存之后，其他应用更改了此文件。", "Otra aplicación ha cambiado el archivo después de guardarlo.", "Eine andere App hat die Datei seit dem Speichern geändert.", "저장한 뒤에 다른 앱이 파일을 변경했습니다.", "Outro aplicativo alterou o arquivo depois do salvamento.", "После сохранения файл изменило другое приложение.", "Ứng dụng khác đã thay đổi tệp sau lần lưu đó.", "Une autre application a modifié le fichier depuis cet enregistrement.", "Un’altra app ha modificato il file dopo quel salvataggio.", "Aplikasi lain sudah mengubah berkas ini setelah disimpan."],
@@ -8764,6 +8806,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         mathTypesettingToggle.checked = mathTypesettingEnabled;
         mathTypesettingToggle.setAttribute("aria-label", t("ui", "mathTypesettingLabel"));
         setUiTooltip(mathTypesettingToggle.closest("label"), t("ui", "mathTypesettingTitle"));
+        keepWorkLabel.textContent = t("ui", "keepWorkLabel");
+        keepWorkHelp.textContent = t("ui", "keepWorkHelp");
+        keepWorkToggle.checked = keepWorkEnabled;
+        keepWorkToggle.setAttribute("aria-label", t("ui", "keepWorkLabel"));
+        clearSavedWorkBtn.textContent = t("ui", "clearSavedWorkBtn");
         densityLabel.textContent = t("ui", "densityLabel");
         densitySelect.setAttribute("aria-label", t("ui", "densityLabel"));
         setBtnLabel(newBtn, t("ui", "newBtn"), t("ui", "newBtn"));
@@ -17869,11 +17916,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       async function resetPersistedSettings() {
+        const keepWorkOff = typeof STORAGE_KEEP_WORK_KEY === "string"
+          && safeLocalStorageGet(STORAGE_KEEP_WORK_KEY) === "false";
         const keysToRemove = [];
         try {
           for (let i = 0; i < localStorage.length; i += 1) {
             const key = localStorage.key(i);
             if (key && key.startsWith(STORAGE_KEY_PREFIX)) {
+              if (keepWorkOff && key === STORAGE_KEEP_WORK_KEY) continue;
               keysToRemove.push(key);
             }
           }
@@ -21080,6 +21130,84 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       mathTypesettingToggle.addEventListener("change", () => {
         applyMathTypesettingEnabled(mathTypesettingToggle.checked);
+      });
+
+      async function applyKeepWorkEnabled(enabled, options = {}) {
+        const next = !!enabled;
+        if (!next && keepWorkEnabled && options.confirmDrafts !== false) {
+          const drafts = typeof recoveryStoreReadAll === "function"
+            ? await recoveryStoreReadAll("drafts").catch(() => [])
+            : [];
+          if (drafts.length > 0) {
+            if (typeof closeAppMenu === "function") closeAppMenu();
+            const confirmed = await openConfirmDialog(t("ui", "keepWorkLabel"), t("ui", "keepWorkTurnOffConfirm"));
+            if (!confirmed) {
+              if (typeof keepWorkToggle !== "undefined" && keepWorkToggle) keepWorkToggle.checked = true;
+              return false;
+            }
+          }
+        }
+        keepWorkEnabled = next;
+        if (typeof keepWorkToggle !== "undefined" && keepWorkToggle) keepWorkToggle.checked = keepWorkEnabled;
+        if (options.persist !== false) {
+          safeLocalStorageSet(STORAGE_KEEP_WORK_KEY, keepWorkEnabled ? "true" : "false");
+        }
+        if (!keepWorkEnabled) {
+          if (typeof safeLocalStorageRemove === "function" && typeof STORAGE_RECENT_FILES_KEY === "string") {
+            safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
+          }
+          if (typeof legacyRecentMigrated !== "undefined") legacyRecentMigrated = true;
+          if (typeof clearRecoveryStores === "function") {
+            await clearRecoveryStores(["recent", "drafts", "sessions"]).catch(() => {});
+          }
+          if (typeof removeNotice === "function") {
+            removeNotice("recovery");
+            removeNotice("lastSession");
+          }
+          if (typeof recentOverlay !== "undefined" && recentOverlay && !recentOverlay.hidden && typeof openRecentFiles === "function") {
+            openRecentFiles().catch(() => {});
+          }
+        }
+        return true;
+      }
+
+      async function clearSavedWorkNow() {
+        if (typeof closeAppMenu === "function") closeAppMenu();
+        const confirmed = await openConfirmDialog(t("ui", "clearSavedWorkBtn"), t("ui", "clearSavedWorkConfirm"));
+        if (!confirmed) return false;
+        if (typeof safeLocalStorageRemove === "function" && typeof STORAGE_RECENT_FILES_KEY === "string") {
+          safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
+        }
+        if (typeof legacyRecentMigrated !== "undefined") legacyRecentMigrated = true;
+        if (typeof clearRecoveryStores === "function") {
+          await clearRecoveryStores(["recent", "drafts", "sessions"]).catch(() => {});
+        }
+        if (typeof storeLastDirectoryHandle === "function") {
+          await storeLastDirectoryHandle(null).catch(() => {});
+        }
+        if (typeof removeNotice === "function") {
+          removeNotice("recovery");
+          removeNotice("lastSession");
+        }
+        if (typeof recentOverlay !== "undefined" && recentOverlay && !recentOverlay.hidden && typeof openRecentFiles === "function") {
+          openRecentFiles().catch(() => {});
+        }
+        if (typeof setStatus === "function") setStatus(t("status", "clearSavedWorkDone"), false);
+        return true;
+      }
+
+      keepWorkToggle.addEventListener("change", () => {
+        applyKeepWorkEnabled(keepWorkToggle.checked).catch(() => {});
+      });
+
+      clearSavedWorkBtn.addEventListener("click", () => {
+        clearSavedWorkNow().catch(() => {});
+      });
+
+      window.addEventListener("storage", (event) => {
+        if (event && event.key === STORAGE_KEEP_WORK_KEY) {
+          applyKeepWorkEnabled(event.newValue !== "false", { persist: false, confirmDrafts: false }).catch(() => {});
+        }
       });
 
       function applyFileTreeShowAll(enabled) {

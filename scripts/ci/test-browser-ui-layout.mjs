@@ -145,7 +145,7 @@ if (process.argv[2] === "--chromium") {
               check(control.parentElement.classList.contains("app-menu-row"),
                 id + " has no decorative wrapper");
             }
-            for (const id of ["fileTreeShowAllToggle", "externalLinksToggle", "mathTypesettingToggle"]) {
+            for (const id of ["fileTreeShowAllToggle", "externalLinksToggle", "mathTypesettingToggle", "keepWorkToggle"]) {
               const toggle = document.getElementById(id);
               check(toggle.closest(".app-menu-control-stack") && !toggle.closest(".lang-wrap"),
                 id + " has no decorative wrapper");

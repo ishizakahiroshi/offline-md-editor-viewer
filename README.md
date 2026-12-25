@@ -56,7 +56,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 ## Why you might like it
 
 - **No build, no install.** The browser edition is a single HTML file you open directly. The Windows desktop edition installs from the Microsoft Store, or runs as a portable `.exe` you can drop on a USB stick.
-- **Your files stay yours.** File content is never uploaded anywhere. Save writes back to the original file on your disk.
+- **Your files stay yours.** File content is never uploaded anywhere. Save writes back to the original file on your disk. Backup copies of unsaved text and the list of documents you had open stay on this computer only; you can turn this off in Settings.
 - **Preview matches what you write.** Live preview updates as you type, with synced left/right scrolling.
 - **Math formulas render in the preview.** Write TeX as `$...$` for inline math and `$$...$$` for display math.
 - **Folder browsing.** Point it at a folder once and pick from a left-side tree — handy for note collections or docs trees.
@@ -252,7 +252,7 @@ The app remembers some preferences in your browser's local storage so you don't 
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
 - Outline panel visibility
-- Recent files list (stored in IndexedDB with file handles so items reopen directly)
+- Recent files list, backup copies of unsaved text, and last open tabs (stored in IndexedDB). Backup copies hold the document text itself and are removed when you save, choose "Discard and close", turn off "Remember drafts and open documents" in Settings, use "Clear now", or after 30 days. When served from a web server, other pages on the same origin can read this storage; in Chrome, even when opened as a local HTML file (`file://`), other local HTML files opened in the same browser profile can read it. In the Windows desktop edition, this data stays inside `offline-md-editor-viewer-userdata`.
 - Print settings (color, dark page, text size) and the preview reading layout
 - Heading bookmarks (stored in IndexedDB)
 - Earlier versions of the documents whose save history you turned on. This is the document text itself, stored in IndexedDB and removed after 7 days, when the app next starts; to delete it sooner, use "Delete this file’s history" in the save history window. Reset settings does not remove it.

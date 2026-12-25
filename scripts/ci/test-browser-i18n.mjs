@@ -62,7 +62,7 @@ const SAME_AS_ENGLISH = {
 const MISSPELLED_LEFT = {
   "de": [
     "ui.githubTitle", "ui.openBtn", "ui.folderTitle", "ui.folderTitleDesktop", "ui.resetSettingsTitle",
-    "ui.resetSettingsConfirm", "ui.resetSettingsFailed", "ui.saveOverwrite", "ui.savePick", "ui.saveDirtyTitle",
+    "ui.resetSettingsFailed", "ui.saveOverwrite", "ui.savePick", "ui.saveDirtyTitle",
     "ui.dropZoneTitle", "ui.findPrevious", "ui.findCaseTitle", "ui.findRegexTitle", "ui.findClose",
     "ui.findRegexError", "ui.lineCopyTitle", "ui.allCopyTitle", "ui.closeFileList", "ui.closeSource",
     "ui.closePreview", "ui.sortUpdatedAsc", "ui.deleteFile", "ui.pasteEntry", "ui.fontSizeLarge",
@@ -86,7 +86,7 @@ const MISSPELLED_LEFT = {
     "preview.noPreviewForType", "preview.largeFilePaused"
   ],
   "pt-BR": [
-    "ui.githubLink", "ui.githubTitle", "ui.dontShowAgain", "ui.resetSettingsTitle", "ui.resetSettingsConfirm",
+    "ui.githubLink", "ui.githubTitle", "ui.dontShowAgain", "ui.resetSettingsTitle",
     "ui.resetSettingsFailed", "ui.saveDirtyTitle", "ui.editMode", "ui.findNext", "ui.findCaseTitle",
     "ui.findRegexTitle", "ui.findRegexError", "ui.copyCodeTitle", "ui.previewHeader", "ui.sourcePlaceholder",
     "ui.closePreview", "ui.showFileTools", "ui.hideFileTools", "ui.viewPreview", "ui.fileTreeFilterLabel",

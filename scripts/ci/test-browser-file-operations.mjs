@@ -3962,6 +3962,101 @@ assert.match(
     assert.equal(dt.recentOverlay.hidden, true, "Choose again closes overlay");
     assert.equal(dt.getPickerClicks(), 1, "Choose again opens file picker");
   }
+
+  // 6. Keep-work toggle, Clear now, Reset settings preserving OFF, and 4-way README promise/30-day sync.
+  {
+    const h = makeRecentHarness({ isTauri: false });
+    const historyRows = new Map([["h1", { id: "h1", text: "version 1" }]]);
+    const bookmarkRows = new Map([["bm1", { id: "bm1", heading: "Intro" }]]);
+    let lastDirStored = "saved-folder-handle";
+    let menuClosed = 0;
+    const confirms = [];
+    let confirmResult = true;
+    const removedNotices = [];
+    const statuses = [];
+    Object.assign(h.ctx, {
+      STORAGE_KEY_PREFIX: "offline_md_editor_viewer_",
+      STORAGE_KEEP_WORK_KEY: "offline_md_editor_viewer_keep_work",
+      LEGACY_STORAGE_LAST_DIRECTORY_TAURI_KEY: "legacy_dir",
+      localStorage: {
+        get length() { return h.ls.size; },
+        key: idx => [...h.ls.keys()][idx] ?? null,
+      },
+      safeLocalStorageSet: (k, v) => { h.ls.set(k, v); },
+      keepWorkToggle: { checked: true },
+      closeAppMenu: () => { menuClosed += 1; },
+      openConfirmDialog: async (title, msg) => { confirms.push({ title, msg }); return confirmResult; },
+      storeLastDirectoryHandle: async val => { lastDirStored = val; },
+      removeNotice: kind => { removedNotices.push(kind); },
+      setStatus: (msg, isErr) => { statuses.push({ msg, isErr: !!isErr }); },
+    });
+    vm.runInContext("let keepWorkEnabled = true; function isKeepWorkEnabled() { return keepWorkEnabled; }", h.ctx);
+    for (const name of ["resetPersistedSettings", "applyKeepWorkEnabled", "clearSavedWorkNow"]) {
+      vm.runInContext(extractFunction(name), h.ctx);
+    }
+
+    const fh1 = { kind: "file", name: "a.md", isSameEntry: async o => o === fh1 };
+    await h.ctx.rememberDocumentAsRecent({
+      id: "doc1", closed: false, handle: fh1, name: "a.md",
+      directoryRootHandle: null, directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+    });
+    await h.ctx.recoveryStorePut("drafts", { id: "draft1", fileName: "a.md", text: "unsaved" });
+    await h.ctx.recoveryStorePut("sessions", { id: "sess1", items: [] });
+
+    // Turning OFF with existing drafts asks confirmation; Cancel keeps toggle ON and drafts intact.
+    confirmResult = false;
+    assert.equal(await h.ctx.applyKeepWorkEnabled(false), false);
+    assert.equal(confirms.length, 1);
+    assert.equal(h.ctx.isKeepWorkEnabled(), true);
+    assert.equal(h.ctx.keepWorkToggle.checked, true);
+    assert.equal((await h.ctx.recoveryStoreReadAll("drafts")).length, 1);
+
+    // Turning OFF and confirming clears all 3 recovery stores and blocks subsequent recording.
+    confirmResult = true;
+    assert.equal(await h.ctx.applyKeepWorkEnabled(false), true);
+    assert.equal(h.ctx.isKeepWorkEnabled(), false);
+    assert.equal(h.ls.get("offline_md_editor_viewer_keep_work"), "false");
+    assert.equal((await h.ctx.recoveryStoreReadAll("recent")).length, 0);
+    assert.equal((await h.ctx.recoveryStoreReadAll("drafts")).length, 0);
+    assert.equal((await h.ctx.recoveryStoreReadAll("sessions")).length, 0);
+    assert.equal(await h.ctx.rememberDocumentAsRecent({
+      id: "doc2", closed: false, handle: fh1, name: "a.md",
+      directoryRootHandle: null, directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+    }), false, "does not record recent files when keepWork is OFF");
+
+    // Reset settings keeps keepWork OFF while clearing other localStorage keys.
+    h.ls.set("offline_md_editor_viewer_theme", "light");
+    await h.ctx.resetPersistedSettings();
+    assert.equal(h.ls.has("offline_md_editor_viewer_theme"), false);
+    assert.equal(h.ls.get("offline_md_editor_viewer_keep_work"), "false", "Reset settings preserves keepWork=false");
+
+    // Re-enable, populate stores, then click Clear now -> closes menu, clears 3 stores + last folder, preserves history & bookmarks.
+    assert.equal(await h.ctx.applyKeepWorkEnabled(true), true);
+    await h.ctx.recoveryStorePut("recent", { id: "r2", fileName: "b.md" });
+    await h.ctx.recoveryStorePut("drafts", { id: "d2", fileName: "b.md" });
+    await h.ctx.recoveryStorePut("sessions", { id: "s2", items: [] });
+    lastDirStored = "folder-handle";
+    menuClosed = 0;
+    assert.equal(await h.ctx.clearSavedWorkNow(), true);
+    assert.equal(menuClosed, 1, "Clear now closes app menu before confirmation");
+    assert.equal(lastDirStored, null, "Clear now clears last folder handle");
+    assert.equal((await h.ctx.recoveryStoreReadAll("recent")).length, 0);
+    assert.equal((await h.ctx.recoveryStoreReadAll("drafts")).length, 0);
+    assert.equal((await h.ctx.recoveryStoreReadAll("sessions")).length, 0);
+    assert.equal(historyRows.size, 1, "save history stays untouched");
+    assert.equal(bookmarkRows.size, 1, "bookmarks stay untouched");
+    assert.ok(removedNotices.includes("recovery") && removedNotices.includes("lastSession"));
+
+    // README EN/JA and embedded HTML README_EN/README_JA keep promise and 30-day storage notes in sync.
+    const readmeEn = fs.readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+    const readmeJa = fs.readFileSync(new URL("../../README.ja.md", import.meta.url), "utf8");
+    const enPromise = "Backup copies of unsaved text and the list of documents you had open stay on this computer only; you can turn this off in Settings.";
+    const jaPromise = "書きかけの控えと、開いていた文書の記録は、このパソコンの中だけに残ります（設定で切れます）。";
+    assert.ok(readmeEn.includes(enPromise) && html.includes(enPromise), "EN promise matches in README.md and HTML");
+    assert.ok(readmeJa.includes(jaPromise) && html.includes(jaPromise), "JA promise matches in README.ja.md and HTML");
+    assert.ok(readmeEn.includes("30 days") && html.includes("30 days"), "EN 30-day rule in README.md and HTML");
+    assert.ok(readmeJa.includes("30 日") && html.includes("30 日"), "JA 30-day rule in README.ja.md and HTML");
+  }
 }
 
 console.log("OK browser file operation contracts");

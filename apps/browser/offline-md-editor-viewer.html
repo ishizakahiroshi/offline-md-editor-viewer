@@ -4540,6 +4540,9 @@
     .editing-dialog button { white-space: normal; }
     .editing-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
     .editing-dialog ol { padding-inline-start: 1.8rem; }
+    .encoding-dialog { box-sizing: border-box; width: min(92vw, 46rem); }
+    .encoding-dialog select { padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+    .encoding-sample { box-sizing: border-box; height: clamp(6rem, 85vh - 19rem, 24rem); margin: .75rem 0; padding: .6rem .75rem; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--code-bg); font-family: var(--mono-font); font-size: .875rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
     .sharing-dialog { width:min(48rem,92vw); max-height:85vh; padding:1rem; background:var(--panel); color:var(--text); border:1px solid var(--muted); border-radius:.7rem; overflow:auto; }
     .sharing-dialog::backdrop { background:#0008; }
     .sharing-dialog header { display:flex; align-items:center; justify-content:space-between; gap:.7rem; }
@@ -5938,6 +5941,8 @@ In edit mode, use \`Ctrl/Cmd+F\` to open the floating find bar and \`Ctrl/Cmd+H\
 
 In edit mode, \`Tab\` indents and \`Shift+Tab\` takes the indent back. On a list item, or with text selected, whole lines move by one level. Elsewhere \`Tab\` inserts two spaces, or a tab character in \`.tsv\` files and in files already indented with tabs. To leave the text with the keyboard, press \`Esc\` and then \`Tab\`.
 
+If a document opens with garbled text, choose another encoding in the status bar. A window shows how the text reads in that encoding and how many characters cannot be read. The document stays as it is until you press \`Re-read with this encoding\`.
+
 MathJax renders TeX math in the Markdown preview. Write inline math as \`$...$\` and display math as \`$$...$$\`. Prices such as \`$5 and $10\` stay plain text, \`\\$\` always shows a dollar sign, and code spans and code blocks stay literal. Turn off the Math typesetting setting to show the TeX source as text.
 
 Press \`Ctrl/Cmd+K\` (or \`Ctrl/Cmd+Shift+P\`) to open the command palette and run most editor actions from the keyboard. Zen mode hides the surrounding panels so you can focus on writing; press \`Esc\` to exit.
@@ -6186,6 +6191,8 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 編集モードでは \`Ctrl/Cmd+F\` でフローティング検索バーを開き、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
 
 編集モードでは、\`Tab\` で字下げし、\`Shift+Tab\` で 1 段戻します。箇条書きの行と、文字を選んでいるときは、行ごと 1 段動きます。ほかの場所の \`Tab\` は、空白 2 つを入れます（\`.tsv\` と、行頭をタブで字下げしているファイルでは、タブの文字）。キーボードで本文の外へ出るときは、\`Esc\` の後に \`Tab\` を押します。
+
+開いた文書が文字化けしているときは、ステータスバーで別の文字コードを選びます。その文字コードで読んだ見本と、読めない文字の数が窓に出ます。\`この文字コードで読み直す\` を押すまで、文書は変わりません。
 
 MathJax で Markdown プレビューに TeX 数式を表示できます。インライン数式は \`$...$\`、別行数式は \`$$...$$\` で書きます。\`$5 と $10\` のような金額は文字のまま表示され、\`\\$\` と書けば必ずドル記号になります。コードとコードブロックの中も文字のままです。設定の「数式の組版」を OFF にすると TeX のソースをそのまま表示します。
 
@@ -6483,6 +6490,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           directoryEntryTauriPath: "",
           encoding: "utf-8",              // 旧: currentFileEncoding
           encodingChangeInProgress: false,
+          encodingChosen: false,          // true when the encoding was chosen by hand after looking at the sample
           bom: false,                     // 旧: currentFileBom
           lineEnding: "lf",               // 旧: currentFileLineEnding
           buffer: null,                   // 旧: currentFileBuffer
@@ -7026,6 +7034,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.fontSizeXLarge": ["X-Large", "特大", "特大", "特大", "Muy grande", "Sehr gross", "아주 크게", "Muito grande", "Очень крупный", "Rất lớn", "Très grand", "Molto grande", "Sangat Besar"],
         "ui.densityStandard": ["Standard", "標準", "標準", "标准", "Normal", "Standard", "표준", "Padrao", "Стандарт", "Chuẩn", "Standard", "Standard", "Standar"],
         "ui.densityCompact": ["Compact", "コンパクト", "緊湊", "紧凑", "Compacta", "Kompakt", "컴팩트", "Compacta", "Компактно", "Gọn", "Compact", "Compatto", "Ringkas"],
+        "ui.encodingLabel": ["Encoding", "文字コード", "編碼", "编码", "Codificación", "Kodierung", "인코딩", "Codificação", "Кодировка", "Mã ký tự", "Encodage", "Codifica", "Pengodean"],
+        "ui.encodingSampleTitle": ["Check the text before changing the encoding", "文字コードを見本で確かめる", "變更編碼前先確認內容", "更改编码前先确认内容", "Comprueba el texto antes de cambiar la codificación", "Text vor dem Ändern der Kodierung prüfen", "인코딩을 바꾸기 전에 내용 확인", "Confira o texto antes de mudar a codificação", "Проверьте текст перед сменой кодировки", "Kiểm tra nội dung trước khi đổi mã ký tự", "Vérifiez le texte avant de changer l’encodage", "Controlla il testo prima di cambiare la codifica", "Periksa teks sebelum mengubah pengodean"],
+        "ui.encodingDetected": ["Detected encoding: {encoding}", "判定した文字コード: {encoding}", "偵測到的編碼：{encoding}", "检测到的编码：{encoding}", "Codificación detectada: {encoding}", "Erkannte Kodierung: {encoding}", "감지한 인코딩: {encoding}", "Codificação detectada: {encoding}", "Определена кодировка: {encoding}", "Mã ký tự phát hiện được: {encoding}", "Encodage détecté : {encoding}", "Codifica rilevata: {encoding}", "Pengodean terdeteksi: {encoding}"],
+        "ui.encodingUnreadable": ["Unreadable characters (�): {count}", "読めない文字（�）: {count}", "無法讀取的字元（�）：{count}", "无法读取的字符（�）：{count}", "Caracteres ilegibles (�): {count}", "Nicht lesbare Zeichen (�): {count}", "읽을 수 없는 문자(�): {count}", "Caracteres ilegíveis (�): {count}", "Нечитаемые символы (�): {count}", "Ký tự không đọc được (�): {count}", "Caractères illisibles (�) : {count}", "Caratteri illeggibili (�): {count}", "Karakter yang tidak terbaca (�): {count}"],
+        "ui.encodingReread": ["Re-read with this encoding", "この文字コードで読み直す", "以此編碼重新讀取", "用此编码重新读取", "Volver a leer con esta codificación", "Mit dieser Kodierung neu lesen", "이 인코딩으로 다시 읽기", "Reler com esta codificação", "Прочитать заново в этой кодировке", "Đọc lại bằng mã ký tự này", "Relire avec cet encodage", "Rileggi con questa codifica", "Baca ulang dengan pengodean ini"],
         "ui.lineEndingLabel": ["Line Ending", "改行コード", "換行符號", "换行符", "Fin de línea", "Zeilenende", "줄 끝 문자", "Fim de linha", "Конец строки", "Ký tự xuống dòng", "Fin de ligne", "Fine riga", "Akhir baris"],
         "ui.lineEndingLf": ["LF", "LF", "LF", "LF", "LF", "LF", "LF", "LF", "LF", "LF", "LF", "LF", "LF"],
         "ui.lineEndingCrlf": ["CRLF", "CRLF", "CRLF", "CRLF", "CRLF", "CRLF", "CRLF", "CRLF", "CRLF", "CRLF", "CRLF", "CRLF", "CRLF"],
@@ -7749,21 +7762,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.noFilesMatchFilter": ["No files match the current tree filter.", "現在のツリー表示フィルターに一致するファイルがありません。", "沒有檔案符合目前的檔案樹篩選條件。", "没有文件符合当前文件树筛选条件。", "Ningún archivo coincide con el filtro actual del árbol.", "Keine Dateien entsprechen dem aktuellen Dateibaumfilter.", "현재 트리 필터와 일치하는 파일이 없습니다.", "Nenhum arquivo corresponde ao filtro atual da árvore.", "Нет файлов, соответствующих текущему фильтру дерева.", "Không có tệp nào khớp với bộ lọc cây hiện tại.", "Aucun fichier ne correspond au filtre actuel de l’arborescence.", "Nessun file corrisponde al filtro attuale dell’albero.", "Tidak ada file yang cocok dengan filter pohon saat ini."],
         "status.encodingChanged": ["Decoded again as {encoding}.", "{encoding} として読み直しました。", "已重新以 {encoding} 解碼。", "已使用 {encoding} 重新解码。", "Decodificado de nuevo como {encoding}.", "Erneut als {encoding} dekodiert.", "{encoding}(으)로 다시 디코딩했습니다.", "Decodificado novamente como {encoding}.", "Снова декодировано как {encoding}.", "Đã giải mã lại bằng {encoding}.", "Décodé à nouveau en {encoding}.", "Decodificato nuovamente come {encoding}.", "Didekode ulang sebagai {encoding}."],
         "status.encodingChanging": ["Changing encoding. Please wait...", "文字コードを変更しています。しばらくお待ちください...", "正在變更編碼。請稍候...", "正在更改编码。请稍候...", "Cambiando codificacion. Espere...", "Kodierung wird geaendert. Bitte warten...", "문자 인코딩을 변경하는 중입니다. 잠시 기다려 주세요...", "Alterando codificacao. Aguarde...", "Изменение кодировки. Подождите...", "Đang đổi mã ký tự. Vui lòng chờ...", "Changement d'encodage. Veuillez patienter...", "Modifica della codifica. Attendere...", "Mengubah encoding. Mohon tunggu..."],
-        "status.encodingChangeConfirm": [
-          "Reload this file with another encoding? Unsaved edits will be discarded.",
-          "別のエンコードで読み直しますか？未保存の編集は破棄されます。",
-          "要以其他編碼重新載入此檔案嗎？未儲存的編輯將會捨棄。",
-          "要使用其他编码重新加载此文件吗?未保存的编辑将被丢弃。",
-          "¿Recargar este archivo con otra codificación? Las ediciones sin guardar se descartarán.",
-          "Diese Datei mit einer anderen Kodierung neu laden? Ungespeicherte Bearbeitungen werden verworfen.",
-          "다른 인코딩으로 이 파일을 다시 불러올까요? 저장하지 않은 편집 내용은 버려집니다.",
-          "Recarregar este arquivo com outra codificacao? Edicoes nao salvas serao descartadas.",
-          "Перезагрузить этот файл в другой кодировке? Несохраненные правки будут потеряны.",
-          "Tải lại tệp này bằng mã hóa khác? Chỉnh sửa chưa lưu sẽ bị bỏ.",
-          "Recharger ce fichier avec un autre encodage ? Les modifications non enregistrées seront perdues.",
-          "Ricaricare questo file con un'altra codifica? Le modifiche non salvate andranno perse.",
-          "Muat ulang file ini dengan pengodean lain? Suntingan yang belum disimpan akan dihapus.",
-        ],
+        "status.encodingChangeConfirm": ["Your unsaved edits will be lost when the file is read again.", "読み直すと、未保存の編集は消えます。", "重新讀取後，未儲存的編輯將會遺失。", "重新读取后，未保存的编辑将会丢失。", "Al volver a leer el archivo se perderán los cambios sin guardar.", "Beim erneuten Lesen gehen nicht gespeicherte Änderungen verloren.", "다시 읽으면 저장하지 않은 편집 내용이 사라집니다.", "Ao reler o arquivo, as edições não salvas serão perdidas.", "При повторном чтении несохранённые правки будут потеряны.", "Khi đọc lại, các chỉnh sửa chưa lưu sẽ bị mất.", "La relecture du fichier fera perdre les modifications non enregistrées.", "Rileggendo il file, le modifiche non salvate andranno perse.", "Suntingan yang belum disimpan akan hilang saat berkas dibaca ulang."],
         // ===== preview group =====
         "preview.empty": ["Content is empty.", "内容が空です。", "內容為空。", "内容为空。", "El contenido está vacío.", "Inhalt ist leer.", "내용이 비어 있습니다.", "O conteudo esta vazio.", "Содержимое пустое.", "Nội dung trống.", "Le contenu est vide.", "Il contenuto è vuoto.", "Konten kosong."],
         "preview.initial": ["Load a file to show preview.", "ファイルを読み込むとプレビューを表示します。", "載入檔案以顯示預覽。", "加载文件以显示预览。", "Carga un archivo para mostrar la vista previa.", "Laden Sie eine Datei, um die Vorschau anzuzeigen.", "파일을 불러오면 미리보기가 표시됩니다.", "Carregue um arquivo para mostrar a previa.", "Загрузите файл, чтобы увидеть предпросмотр.", "Tải tệp để hiển thị xem trước.", "Chargez un fichier pour afficher l'aperçu.", "Carica un file per mostrare l'anteprima.", "Muat file untuk menampilkan pratinjau."],
@@ -11285,6 +11284,69 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return button;
       }
 
+      // 見本に出す所。漢字やかなが最初に出る行を、少し前から 20 行ぶん。長い行は途中で切る。
+      function getEncodingSample(text) {
+        const LINE_CHARS = 200;
+        let at = text.search(/[\u3040-\u30FF\u3400-\u9FFF\uF900-\uFAFF\uFF66-\uFF9F\uFFFD]/);
+        if (at < 0) at = Math.max(0, text.search(/[^\x00-\x7F]/));
+        const before = text.slice(Math.max(0, at - 5000), at).split(/\r\n?|\n/);
+        const after = text.slice(at, at + 20000).split(/\r\n?|\n/);
+        const head = before.pop();
+        const first = (head.length > LINE_CHARS / 2 ? "…" + head.slice(-LINE_CHARS / 2) : head) + after.shift();
+        const lines = [...before.slice(-5), first];
+        return lines.concat(after.slice(0, 20 - lines.length))
+          .map(line => line.length > LINE_CHARS ? line.slice(0, LINE_CHARS) + "…" : line).join("\n");
+      }
+
+      function decodeWithChosenEncoding(state, encoding) {
+        return encoding === "auto"
+          ? decodeMarkdownBuffer(state.buffer)
+          : { text: decodeBuffer(state.buffer, encoding), encoding, hasBom: state.bom };
+      }
+
+      // 文字コードを替える前に、読み直した見本を見せる。決めた文字コードを返し、やめたら空の文字を返す。
+      function openEncodingSample(state, requested) {
+        const { dialog, body, actions, message } = editingDialog(t("ui", "encodingSampleTitle"));
+        dialog.classList.add("encoding-dialog");
+        const select = document.createElement("select");
+        for (const { value, textContent } of encodingSelect.options) select.add(new Option(textContent, value));
+        select.value = requested;
+        const label = document.createElement("label");
+        label.append(t("ui", "encodingLabel") + " ", select);
+        const sample = document.createElement("pre");
+        sample.className = "encoding-sample";
+        sample.tabIndex = 0;
+        sample.setAttribute("role", "region");
+        const warning = document.createElement("p");
+        warning.textContent = t("status", "encodingChangeConfirm");
+        body.append(label, sample);
+        message.after(warning);
+        let shown = null;
+        const showSample = () => {
+          shown = { buffer: state.buffer, unsaved: state.unsaved };
+          const decoded = decodeWithChosenEncoding(state, select.value);
+          const name = Array.from(select.options).find(option => option.value === decoded.encoding).textContent;
+          sample.textContent = getEncodingSample(decoded.text);
+          sample.setAttribute("aria-label", t("ui", "encodingLabel") + ": " + name);
+          sample.scrollTop = 0;
+          const facts = [t("ui", "encodingUnreadable").replace("{count}", countMatches(decoded.text, /\uFFFD/g).toLocaleString(currentLang))];
+          if (select.value === "auto") facts.unshift(t("ui", "encodingDetected").replace("{encoding}", name));
+          message.textContent = facts.join(" · ");
+          warning.hidden = !state.unsaved;
+        };
+        let chosen = "";
+        editingButton(actions, t("ui", "cancel"), () => dialog.close(), message).focus();
+        editingButton(actions, t("ui", "encodingReread"), () => {
+          // 見ている間に保存などでファイルの中身が替わっていたら、新しい見本を見てから決めてもらう。
+          if (state.buffer !== shown.buffer || state.unsaved !== shown.unsaved) { showSample(); return; }
+          chosen = select.value;
+          dialog.close();
+        }, message);
+        select.addEventListener("change", showSample);
+        showSample();
+        return new Promise(resolve => dialog.addEventListener("close", () => resolve(chosen), { once: true }));
+      }
+
       function editingSnapshot() {
         const state = getDocumentState();
         if (!state || state.readOnly || state.viewMode !== "markdown") throw new Error(t("status", "readOnlyBlocked"));
@@ -11517,6 +11579,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         // fileState.encoding を参照するため、新ファイルの encoding を先に確定させる
         // （前ファイルの encoding で 1 フレーム分の推定バイト数が表示されるのを防ぐ）。
         fileState.encoding = encoding;
+        fileState.encodingChosen = !!options.encodingChosen;
         // BUG-MD-001: 新ファイルの lineRanges を先に確定してから renderMarkdown を呼ぶ。
         // updateScrollSyncAnchors が前ファイルの lineRanges を読まないように順序を入れ替える。
         updateEditorMetrics();
@@ -17734,35 +17797,32 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const isStillTarget = () => activeDocumentId === targetDocumentId && !!getDocumentState(targetDocumentId);
         const target = getDocumentState(targetDocumentId);
         if (!target || target.encodingChangeInProgress) return;
-        const encoding = encodingSelect.value;
+        const requested = encodingSelect.value;
         if (!fileState.buffer) {
-          fileState.encoding = encoding;
+          fileState.encoding = requested;
           updateEditorMetrics();
+          setDirtyState(fileState.unsaved);
           return;
         }
+        // 見本を見て決めるまでは、欄も本文も今のまま。その間の保存も、今の文字コードで書く。
         target.encodingChangeInProgress = true;
+        setEncodingSelectValue(fileState.encoding);
         updateEncodingControls();
         try {
-          if (fileState.unsaved) {
-            const ok = await openConfirmDialog("", t("status", "encodingChangeConfirm"));
-            if (!isStillTarget()) return;
-            if (!ok) {
-              setEncodingSelectValue(fileState.encoding);
-              updateEditorMetrics();
-              return;
-            }
-          }
+          const encoding = await openEncodingSample(target, requested);
+          if (!isStillTarget() || !encoding) return;
+          const text = source.value;
           setStatus(t("status", "encodingChanging"), "loading");
           await waitForPaint();
           if (!isStillTarget()) return;
-          const decoded = encoding === "auto"
-            ? decodeMarkdownBuffer(fileState.buffer)
-            : { text: decodeBuffer(fileState.buffer, encoding), encoding, hasBom: fileState.bom };
+          if (source.value !== text) { setStatus("", false); return; }
+          const decoded = decodeWithChosenEncoding(target, encoding);
           const statusMessage = t("status", "encodingChanged").replace("{encoding}", decoded.encoding);
           if (decoded.hasBom !== undefined) fileState.bom = decoded.hasBom;
           fileState.lineEnding = detectLineEnding(decoded.text);
           if (decoded.text === source.value) {
             fileState.encoding = decoded.encoding;
+            fileState.encodingChosen = encoding !== "auto";
             setEncodingSelectValue(decoded.encoding);
             bomCheckbox.checked = fileState.bom;
             lineEndingSelect.value = fileState.lineEnding;
@@ -17770,14 +17830,19 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             setStatus(statusMessage, false);
             return;
           }
-          setLoadedMarkdown(decoded.text, decoded.encoding, { statusMessage, viewMode: fileState.viewMode });
+          setLoadedMarkdown(decoded.text, decoded.encoding,
+            { statusMessage, viewMode: fileState.viewMode, encodingChosen: encoding !== "auto" });
         } catch (err) {
           if (!isStillTarget()) return;
           setEncodingSelectValue(fileState.encoding);
           setStatus(t("status", "loadFailed") + (err && err.message ? err.message : String(err)), true);
         } finally {
           target.encodingChangeInProgress = false;
-          if (isStillTarget()) updateEncodingControls();
+          if (isStillTarget()) {
+            updateEncodingControls();
+            // 窓を開いている間は欄を押せないので、閉じたときの枠がここへ戻らない。
+            if (document.activeElement === document.body) encodingSelect.focus();
+          }
         }
       });
 

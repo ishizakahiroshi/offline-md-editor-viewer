@@ -596,24 +596,30 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
   assert.equal(stable.docs.get("document-a").readOnly, true, "the confirmed document becomes read-only");
 }
 
-// BUG-TABS-ASYNC-ENCODING-001: encodingSelect の change ハンドラは、確認/描画待ちの間に
+// BUG-TABS-ASYNC-ENCODING-001: encodingSelect の change ハンドラは、見本の窓/描画待ちの間に
 // document tab が切り替わっても、切り替わった後の文書へ decode 結果を書き込んではならない。
 // ハンドラ本体を HTML からそのまま抽出して実行し、回帰させないことを確認する。
 {
-  function buildEncodingHarness(startUnsaved) {
+  function buildEncodingHarness(startUnsaved, requested = "shift_jis") {
     const docs = new Map([
       ["document-a", { id: "document-a", hasContent: true, unsaved: startUnsaved, buffer: new ArrayBuffer(4), bom: false, encoding: "utf-8", text: "before-a" }],
       ["document-b", { id: "document-b", hasContent: true, unsaved: false, buffer: new ArrayBuffer(4), bom: false, encoding: "utf-8", text: "before-b" }],
     ]);
+    const body = {};
     const harness = {
       activeDocumentId: "document-a",
-      encodingSelect: { value: "shift_jis" },
+      document: { body, activeElement: body },
+      encodingSelect: {
+        value: requested,
+        options: ["auto", "utf-8", "shift_jis", "utf-16le"].map((value) => ({ value })),
+        focused: 0,
+        focus() { this.focused += 1; },
+      },
       bomCheckbox: { checked: false },
       lineEndingSelect: { value: "lf" },
       source: { value: "before-a" },
       t: (_group, key) => key,
       setStatus: () => {},
-      setEncodingSelectValue: () => {},
       updateByteCountStatus: () => {},
       updateEditorMetrics: () => {},
       decodeMarkdownBuffer: () => ({ text: "auto-decoded", encoding: "utf-8", hasBom: false }),
@@ -634,21 +640,31 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
       },
     });
     harness.setLoadedMarkdownCalls = [];
-    harness.setLoadedMarkdown = (text, encoding) => {
+    harness.setLoadedMarkdown = (text, encoding, { encodingChosen }) => {
       harness.setLoadedMarkdownCalls.push({ documentId: harness.activeDocumentId, text, encoding });
       const state = docs.get(harness.activeDocumentId);
       state.text = text;
       state.encoding = encoding;
+      state.encodingChosen = encodingChosen;
       state.unsaved = false;
     };
-    const confirmDeferred = makeDeferred();
-    harness.openConfirmDialog = () => confirmDeferred.promise;
-    harness.resolveConfirm = confirmDeferred.resolve;
+    // The window with the sample. Resolved with the chosen encoding, or with "" for Cancel and Esc.
+    const samples = new Map([...docs.keys()].map((id) => [id, makeDeferred()]));
+    harness.openedSamples = [];
+    harness.openEncodingSample = (state, encoding) => {
+      harness.openedSamples.push([state.id, encoding]);
+      return samples.get(state.id).promise;
+    };
+    harness.resolveSample = (encoding, id = "document-a") => samples.get(id).resolve(encoding);
     const paintDeferred = makeDeferred();
-    harness.waitForPaint = () => paintDeferred.promise;
+    const paintReached = makeDeferred();
+    harness.paintReached = paintReached.promise;
+    harness.waitForPaint = () => { paintReached.resolve(); return paintDeferred.promise; };
     harness.resolvePaint = paintDeferred.resolve;
     vm.runInNewContext(`
       ${extractFunction("updateEncodingControls")}
+      ${extractFunction("setEncodingSelectValue")}
+      ${extractFunction("decodeWithChosenEncoding")}
       async function runEncodingChange() ${extractArrowFunctionBody('encodingSelect.addEventListener("change", async () => {')}
       this.runEncodingChange = runEncodingChange;
     `, harness);
@@ -656,23 +672,29 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
     return harness;
   }
 
-  const driftedDuringConfirm = buildEncodingHarness(true);
-  const pendingConfirmDrift = driftedDuringConfirm.runEncodingChange();
-  assertEncodingControls(driftedDuringConfirm, true, "format controls are busy while confirming");
-  driftedDuringConfirm.activeDocumentId = "document-b";
-  const pendingSecondDecode = driftedDuringConfirm.runEncodingChange();
-  driftedDuringConfirm.resolveConfirm(true);
-  await pendingConfirmDrift;
-  assert.equal(driftedDuringConfirm.setLoadedMarkdownCalls.length, 0, "leaving the tab during the encoding confirm skips applying the decode anywhere");
-  assert.equal(driftedDuringConfirm.docs.get("document-a").text, "before-a", "the original document's text is untouched after the tab was left");
-  assert.equal(driftedDuringConfirm.docs.get("document-b").text, "before-b", "the newly active document is not overwritten by another tab's encoding change");
-  assertEncodingControls(driftedDuringConfirm, true, "completion in A keeps the in-progress B controls disabled");
-  driftedDuringConfirm.resolvePaint();
+  const driftedDuringSample = buildEncodingHarness(true);
+  const pendingSampleDrift = driftedDuringSample.runEncodingChange();
+  assertEncodingControls(driftedDuringSample, true, "format controls are busy while the sample is shown");
+  driftedDuringSample.activeDocumentId = "document-b";
+  driftedDuringSample.encodingSelect.value = "utf-16le";
+  const pendingSecondDecode = driftedDuringSample.runEncodingChange();
+  driftedDuringSample.resolveSample("shift_jis");
+  await pendingSampleDrift;
+  assert.equal(driftedDuringSample.setLoadedMarkdownCalls.length, 0, "leaving the tab while the sample is shown skips applying the decode anywhere");
+  assert.equal(driftedDuringSample.docs.get("document-a").text, "before-a", "the original document's text is untouched after the tab was left");
+  assert.equal(driftedDuringSample.docs.get("document-b").text, "before-b", "the newly active document is not overwritten by another tab's encoding change");
+  assertEncodingControls(driftedDuringSample, true, "completion in A keeps the in-progress B controls disabled");
+  driftedDuringSample.resolveSample("utf-16le", "document-b");
+  driftedDuringSample.resolvePaint();
   await pendingSecondDecode;
-  assertEncodingControls(driftedDuringConfirm, false, "finishing B enables B's format controls");
+  assertEncodingControls(driftedDuringSample, false, "finishing B enables B's format controls");
+  assert.deepEqual(driftedDuringSample.setLoadedMarkdownCalls, [{ documentId: "document-b", text: "decoded-as-utf-16le", encoding: "utf-16le" }],
+    "B is read again in the encoding that was chosen for B");
 
   const driftedDuringPaint = buildEncodingHarness(false);
   const pendingPaintDrift = driftedDuringPaint.runEncodingChange();
+  driftedDuringPaint.resolveSample("shift_jis");
+  await driftedDuringPaint.paintReached;
   driftedDuringPaint.activeDocumentId = "document-b";
   driftedDuringPaint.resolvePaint();
   await pendingPaintDrift;
@@ -681,6 +703,9 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
 
   const stableEncoding = buildEncodingHarness(false);
   const pendingStableEncoding = stableEncoding.runEncodingChange();
+  assert.deepEqual(stableEncoding.openedSamples, [["document-a", "shift_jis"]], "the sample is shown even when nothing is unsaved");
+  assert.equal(stableEncoding.encodingSelect.value, "utf-8", "the field shows the encoding in use until another one is chosen");
+  stableEncoding.resolveSample("shift_jis");
   stableEncoding.resolvePaint();
   await pendingStableEncoding;
   assert.deepEqual(
@@ -689,6 +714,144 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
     "confirming without switching tabs still applies the decoded text to the confirmed document"
   );
   assert.equal(stableEncoding.docs.get("document-a").text, "decoded-as-shift_jis", "the target document receives the decoded text");
+  assert.equal(stableEncoding.docs.get("document-a").encodingChosen, true, "an encoding chosen by hand is remembered as such");
+
+  const autoEncoding = buildEncodingHarness(false, "auto");
+  autoEncoding.docs.get("document-a").encodingChosen = true;
+  const pendingAutoEncoding = autoEncoding.runEncodingChange();
+  autoEncoding.resolveSample("auto");
+  autoEncoding.resolvePaint();
+  await pendingAutoEncoding;
+  assert.equal(autoEncoding.docs.get("document-a").text, "auto-decoded", "Auto reads the file in the detected encoding");
+  assert.equal(autoEncoding.docs.get("document-a").encodingChosen, false, "Auto takes the choice by hand back");
+
+  // The same text in both encodings, such as plain ASCII: only the encoding changes.
+  for (const [requested, chosen] of [["shift_jis", true], ["auto", false]]) {
+    const sameText = buildEncodingHarness(false, requested);
+    sameText.decodeBuffer = () => "before-a";
+    sameText.decodeMarkdownBuffer = () => ({ text: "before-a", encoding: "utf-8", hasBom: false });
+    sameText.docs.get("document-a").encodingChosen = !chosen;
+    const pendingSameText = sameText.runEncodingChange();
+    sameText.resolveSample(requested);
+    sameText.resolvePaint();
+    await pendingSameText;
+    assert.equal(sameText.setLoadedMarkdownCalls.length, 0, "the same text is not loaded again");
+    assert.equal(sameText.docs.get("document-a").encodingChosen, chosen, "the choice is kept for the same text: " + requested);
+  }
+
+  for (const unsaved of [true, false]) {
+    const cancelled = buildEncodingHarness(unsaved);
+    const before = { ...cancelled.docs.get("document-a") };
+    const pendingCancel = cancelled.runEncodingChange();
+    cancelled.resolveSample("");
+    await pendingCancel;
+    assert.deepEqual({ ...cancelled.docs.get("document-a") }, { ...before, encodingChangeInProgress: false }, "Cancel changes nothing in the document");
+    assert.equal(cancelled.source.value, "before-a", "Cancel leaves the text alone");
+    assert.equal(cancelled.encodingSelect.value, "utf-8", "Cancel leaves the encoding alone");
+    assertEncodingControls(cancelled, false, "Cancel gives the format controls back");
+    assert.equal(cancelled.encodingSelect.focused, 1, "the keyboard goes back to the field");
+  }
+
+  const newDocument = buildEncodingHarness(true);
+  newDocument.docs.get("document-a").buffer = null;
+  newDocument.setDirtyState = (isDirty) => { newDocument.shownAsUnsaved = isDirty; };
+  await newDocument.runEncodingChange();
+  assert.deepEqual(newDocument.openedSamples, [], "a document without a file has nothing to read again");
+  assert.equal(newDocument.docs.get("document-a").encoding, "shift_jis", "it is saved in the encoding that was picked");
+  assert.equal(newDocument.shownAsUnsaved, true, "and the state in the status bar is brought up to date");
+
+  const typedMeanwhile = buildEncodingHarness(false);
+  const pendingTyped = typedMeanwhile.runEncodingChange();
+  typedMeanwhile.resolveSample("shift_jis");
+  await typedMeanwhile.paintReached;
+  typedMeanwhile.source.value = "before-a, typed";
+  typedMeanwhile.resolvePaint();
+  await pendingTyped;
+  assert.equal(typedMeanwhile.setLoadedMarkdownCalls.length, 0, "text typed after the choice is not thrown away");
+}
+assert.match(extractFunction("setLoadedMarkdown"), /fileState\.encodingChosen = !!options\.encodingChosen;/, "a newly loaded file starts without a choice by hand");
+
+// The window itself: what it shows for a file, and what it answers.
+{
+  class FakeElement {
+    constructor(tag) {
+      Object.assign(this, { tag, children: [], listeners: {}, attributes: {}, textContent: "", hidden: false, disabled: false });
+      this.classList = { add: (name) => { this.className = [this.className, name].filter(Boolean).join(" "); } };
+    }
+    append(...items) { this.children.push(...items); }
+    add(item) { this.children.push(item); }
+    after(item) { this.next = item; }
+    get options() { return this.children; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); }
+    async fire(type) { for (const listener of this.listeners[type] || []) await listener({ stopPropagation() {} }); }
+    focus() { sampleContext.focused = this; }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.fire("close"); }
+    remove() {}
+  }
+  const encodings = { auto: "Auto", "utf-8": "UTF-8", shift_jis: "Shift_JIS", "euc-jp": "EUC-JP", "iso-2022-jp": "ISO-2022-JP", "utf-16le": "UTF-16LE" };
+  const sampleContext = {
+    TextDecoder, Uint8Array, Promise, Math,
+    currentLang: "en",
+    document: { createElement: (tag) => new FakeElement(tag), body: new FakeElement("body") },
+    Option: function (textContent, value) { return { textContent, value }; },
+    encodingSelect: { options: Object.entries(encodings).map(([value, textContent]) => ({ value, textContent })) },
+    t: (_group, key) => key + ({ encodingUnreadable: "={count}", encodingDetected: "={encoding}" }[key] || ""),
+  };
+  vm.runInNewContext(["editingDialog", "editingButton", "getEncodingSample", "decodeWithChosenEncoding", "openEncodingSample", "decodeBuffer",
+    "countMatches", "scoreDecodedText", "decodeCandidate", "decodeBestJapaneseText", "looksLikeUtf16WithoutBom", "decodeMarkdownBuffer"]
+    .map(extractFunction).join("\n") + "\nthis.api = { getEncodingSample, openEncodingSample };", sampleContext);
+  const { getEncodingSample, openEncodingSample } = sampleContext.api;
+  const openSample = (state, requested) => {
+    const answer = openEncodingSample(state, requested);
+    const dialog = sampleContext.document.body.children.at(-1);
+    const [, body, message, actions] = dialog.children;
+    const [label, sample] = body.children;
+    return { answer, dialog, message, sample, select: label.children[1], warning: message.next, cancel: actions.children[0], reread: actions.children[1] };
+  };
+  const text = "# Notes\n" + "plain\n".repeat(30) + "日本語の行\n" + "続き\n".repeat(30);
+  const state = { buffer: new TextEncoder().encode(text).buffer, unsaved: false, bom: false };
+
+  const wrong = openSample(state, "iso-2022-jp");
+  const unreadable = new TextDecoder("iso-2022-jp").decode(state.buffer).split("\uFFFD").length - 1;
+  assert.ok(unreadable > 100);
+  assert.equal(wrong.message.textContent, "encodingUnreadable=" + unreadable, "the unreadable characters of the whole file are counted");
+  assert.match(wrong.sample.textContent, /\uFFFD/, "and the sample shows them");
+  assert.equal(sampleContext.focused, wrong.cancel, "the focus starts on Cancel");
+  assert.equal(wrong.warning.hidden, true, "no warning without unsaved edits");
+  wrong.select.value = "utf-8";
+  await wrong.select.fire("change");
+  assert.equal(wrong.message.textContent, "encodingUnreadable=0", "choosing another encoding in the window shows its sample");
+  const lines = wrong.sample.textContent.split("\n");
+  assert.equal(lines.length, 20, "the sample is short");
+  assert.equal(lines.indexOf("日本語の行"), 5, "and starts just above the first Japanese line");
+  assert.equal(wrong.sample.attributes["aria-label"], "encodingLabel: UTF-8");
+  await wrong.reread.fire("click");
+  assert.equal(await wrong.answer, "utf-8", "the answer is the encoding shown last");
+
+  const auto = openSample(state, "auto");
+  assert.equal(auto.message.textContent, "encodingDetected=UTF-8 · encodingUnreadable=0", "Auto names the detected encoding");
+  await auto.cancel.fire("click");
+  assert.equal(await auto.answer, "", "Cancel answers nothing");
+  const escaped = openSample(state, "shift_jis");
+  escaped.dialog.close();
+  assert.equal(await escaped.answer, "", "Esc closes the window and answers nothing");
+
+  const changing = openSample(state, "utf-8");
+  Object.assign(state, { buffer: new TextEncoder().encode("新しい中身").buffer, unsaved: true });
+  await changing.reread.fire("click");
+  assert.equal(changing.dialog.open, true, "a file that has changed meanwhile is shown first");
+  assert.equal(changing.sample.textContent, "新しい中身");
+  assert.equal(changing.warning.hidden, false, "with the warning about unsaved edits");
+  await changing.reread.fire("click");
+  assert.equal(await changing.answer, "utf-8");
+
+  assert.equal(getEncodingSample(""), "");
+  assert.equal(getEncodingSample("a\r\nb\rc"), "a\nb\nc", "a text without Japanese is shown from the top");
+  assert.equal(getEncodingSample("a\n".repeat(50) + "é\nb").split("\n")[5], "é", "or from its first letter outside ASCII");
+  const long = getEncodingSample("x".repeat(9000) + "日" + "y".repeat(900000));
+  assert.ok(long.length < 400 && long.includes("x日y"), "one very long line is cut around the first Japanese letter");
 }
 
 const literalCalls = new Set();

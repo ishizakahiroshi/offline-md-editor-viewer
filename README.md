@@ -97,6 +97,8 @@ In edit mode, use `Ctrl/Cmd+F` to open the floating find bar and `Ctrl/Cmd+H` or
 
 In edit mode, `Tab` indents and `Shift+Tab` takes the indent back. On a list item, or with text selected, whole lines move by one level. Elsewhere `Tab` inserts two spaces, or a tab character in `.tsv` files and in files already indented with tabs. To leave the text with the keyboard, press `Esc` and then `Tab`.
 
+If a document opens with garbled text, choose another encoding in the status bar. A window shows how the text reads in that encoding and how many characters cannot be read. The document stays as it is until you press `Re-read with this encoding`.
+
 MathJax renders TeX math in the Markdown preview. Write inline math as `$...$` and display math as `$$...$$`. Prices such as `$5 and $10` stay plain text, `\$` always shows a dollar sign, and code spans and code blocks stay literal. Turn off the Math typesetting setting to show the TeX source as text.
 
 Press `Ctrl/Cmd+K` (or `Ctrl/Cmd+Shift+P`) to open the command palette and run most editor actions from the keyboard. Zen mode hides the surrounding panels so you can focus on writing; press `Esc` to exit.

@@ -107,7 +107,7 @@ const MISSPELLED_LEFT = {
     "status.renameExists", "status.deleteUnsupported", "status.deleteConfirm", "status.deleteDone",
     "status.deleteFolderConfirm", "status.deleteFolderDone", "status.deleteSelectedConfirm",
     "status.deleteSelectedDone", "status.deleteSelectedPartial", "status.copyCodeDone", "status.noFiles",
-    "status.encodingChanging", "status.encodingChangeConfirm", "preview.empty", "preview.initial",
+    "status.encodingChanging", "preview.empty", "preview.initial",
     "preview.noPreviewForType", "preview.largeFilePaused"
   ]
 };

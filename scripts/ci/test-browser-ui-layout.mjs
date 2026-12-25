@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import vm from "node:vm";
 
 const html = readFileSync(new URL("../../apps/browser/offline-md-editor-viewer.html", import.meta.url), "utf8");
 
@@ -20,9 +21,42 @@ assert.match(html, /\.editor-body\s*\{[^}]*grid-template-rows:\s*auto minmax\(0,
 assert.match(html, /\.find-replace-bar\s*\{[^}]*grid-row:\s*1;[^}]*background:\s*var\(--bg-elev\);/s, "find/replace bar is a docked opaque row above the editor");
 assert.doesNotMatch(html, /\.find-replace-bar\s*\{[^}]*position:\s*absolute;/s, "find/replace bar does not float over editor text");
 assert.match(html, /\.editor-main-row\s*\{[^}]*grid-row:\s*2;/s, "editor main row is pinned to row 2 so hiding find bar keeps full height");
+assert.match(html, /\.app-menu\s*\{[^}]*overflow-y:\s*auto;/s, "app menu allows vertical scrolling");
+assert.doesNotMatch(html, /\.app-menu\s*\{[^}]*overflow:\s*hidden;/s, "app menu does not clip overflow items");
+assert.match(html, /@media\s*\(max-height:\s*600px\)/, "compact height media query exists");
 assert.match(html, /<button id="versionHistoryBtn"[^>]*>[\s\S]*?class="app-menu-action-icon"[\s\S]*?id="versionHistoryText"/,
   "save history action includes the standard icon and text layout");
 assert.ok(!html.includes('document.getElementById("versionHistoryBtn").textContent'), "history text targets its content span");
+
+// Verify positionAnchoredPopover clamps all 4 edges inside the viewport for every width/height combination.
+{
+  const ctx = vm.createContext({ Number, Math, window: { innerWidth: 0, innerHeight: 0 }, document: { documentElement: {} } });
+  vm.runInContext(extractFunction("positionAnchoredPopover"), ctx);
+  for (const vw of [390, 720, 1101, 1440]) {
+    for (const vh of [325, 450, 650]) {
+      ctx.window.innerWidth = vw;
+      ctx.window.innerHeight = vh;
+      const pop = {
+        style: {},
+        offsetWidth: Math.min(320, vw - 16),
+        offsetHeight: 740,
+        scrollHeight: 740,
+        getBoundingClientRect() { return { width: this.offsetWidth, height: this.offsetHeight }; },
+      };
+      const anchor = { getBoundingClientRect: () => ({ left: vw - 52, right: vw - 12, top: 8, bottom: 44 }) };
+      ctx.positionAnchoredPopover(pop, anchor, { align: "right", gap: 8, margin: 8 });
+      const left = parseFloat(pop.style.left);
+      const top = parseFloat(pop.style.top);
+      const maxH = parseFloat(pop.style.maxHeight);
+      const renderedH = Math.min(pop.scrollHeight, maxH);
+      assert.ok(left >= 8, `left >= 8 at ${vw}x${vh} (got ${left})`);
+      assert.ok(left + pop.offsetWidth <= vw - 8 + 1, `right <= vw-8 at ${vw}x${vh}`);
+      assert.ok(top >= 8, `top >= 8 at ${vw}x${vh} (got ${top})`);
+      assert.ok(top + renderedH <= vh - 8 + 1, `bottom <= vh-8 at ${vw}x${vh}`);
+      assert.equal(pop.style.overflowY, "auto", `scrollable at ${vw}x${vh}`);
+    }
+  }
+}
 console.log("OK UI layout structure");
 
 if (process.argv[2] === "--chromium") {
@@ -400,6 +434,70 @@ if (process.argv[2] === "--chromium") {
         })()${report} }, 100));
       </script>
     `;
+    const makeViewportCheck = ({ minLines, checkFindBar = false, checkSingleRows = false }) => {
+      const fn = async function(opts) {
+        const check = (condition, message) => { if (!condition) throw new Error(message); };
+        const byId = (id) => document.getElementById(id);
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+        // 1) App menu stays strictly inside viewport on all 4 edges and scrolls to bottom items.
+        byId("appMenuBtn").click();
+        await wait(60);
+        const menu = byId("appMenuPanel");
+        check(!menu.classList.contains("hidden"), "app menu opens");
+        const mRect = menu.getBoundingClientRect();
+        check(mRect.left >= 7, "app menu left inside viewport: " + mRect.left);
+        check(mRect.top >= 7, "app menu top inside viewport: " + mRect.top);
+        check(mRect.right <= window.innerWidth - 7, "app menu right inside viewport: " + mRect.right + " / " + window.innerWidth);
+        check(mRect.bottom <= window.innerHeight - 7, "app menu bottom inside viewport: " + mRect.bottom + " / " + window.innerHeight);
+        menu.scrollTop = menu.scrollHeight;
+        await wait(40);
+        const resetRect = byId("resetSettingsBtn").getBoundingClientRect();
+        check(resetRect.bottom <= mRect.bottom + 2 && resetRect.top >= mRect.top - 2, "bottom reset button reachable by scrolling");
+        byId("appMenuBtn").click();
+        await wait(40);
+
+        // 2) Load a document with multiple lines so status bar & editor metrics activate.
+        const source = byId("source");
+        source.value = Array.from({ length: 30 }, (_, i) => "Line " + (i + 1) + " sample content").join("\n");
+        source.dispatchEvent(new Event("input", { bubbles: true }));
+        await wait(250);
+
+        if (opts.checkSingleRows) {
+          const toolbar = document.querySelector(".toolbar");
+          const newBtnRect = byId("newBtn").getBoundingClientRect();
+          const gearRect = byId("appMenuBtn").getBoundingClientRect();
+          check(Math.abs(newBtnRect.top - gearRect.top) < 8, "toolbar gear stays on row 1 (" + newBtnRect.top + " vs " + gearRect.top + ")");
+          check(toolbar.getBoundingClientRect().height <= 56, "toolbar is single row (" + toolbar.getBoundingClientRect().height + "px)");
+          const statusBar = byId("fileStatusBar");
+          check(statusBar.getBoundingClientRect().height <= 38, "status bar is single row (" + statusBar.getBoundingClientRect().height + "px)");
+        }
+
+        if (opts.minLines > 0) {
+          const srcRect = source.getBoundingClientRect();
+          const srcStyle = getComputedStyle(source);
+          const padTop = parseFloat(srcStyle.paddingTop) || 0;
+          const padBottom = parseFloat(srcStyle.paddingBottom) || 0;
+          const lineH = parseFloat(srcStyle.lineHeight) || 24;
+          const visibleTop = Math.max(srcRect.top + padTop, 0);
+          const visibleBottom = Math.min(srcRect.bottom - padBottom, window.innerHeight);
+          const visibleLines = (visibleBottom - visibleTop) / lineH;
+          check(visibleLines >= opts.minLines, "visible editor lines " + visibleLines.toFixed(2) + " < " + opts.minLines);
+
+          if (opts.checkFindBar) {
+            byId("openFindBtn").click();
+            await wait(100);
+            const srcRectFind = source.getBoundingClientRect();
+            const visFindTop = Math.max(srcRectFind.top + padTop, 0);
+            const visFindBottom = Math.min(srcRectFind.bottom - padBottom, window.innerHeight);
+            const visFindLines = (visFindBottom - visFindTop) / lineH;
+            check(visFindLines >= 1, "visible editor lines with find bar " + visFindLines.toFixed(2) + " < 1");
+            byId("findCloseBtn").click();
+          }
+        }
+      };
+      return `<script>window.addEventListener("load", () => setTimeout(() => { (${fn.toString()})(${JSON.stringify({ minLines, checkFindBar, checkSingleRows })})${report} }, 100));</script>`;
+    };
     cpSync(new URL("../../apps/browser/lib/", import.meta.url), join(temp, "lib"), { recursive: true });
     for (const [index, [name, size, page]] of [
       ["tab and app-menu layout", "1280,900", html.replace("</body>", checks + "</body>")],
@@ -407,6 +505,12 @@ if (process.argv[2] === "--chromium") {
       ["save notice where the status bar is out of sight", "600,400", html.replace("<head>", "<head>" + fakeFile).replace("</body>", stackedChecks + "</body>")],
       ["table editor on desktop width", "1440,900", html.replace("</body>", tableChecks + "</body>")],
       ["table editor on narrow width", "390,844", html.replace("</body>", tableChecks + "</body>")],
+      ["viewport menu & bounds 390x325", "390,325", html.replace("</body>", makeViewportCheck({ minLines: 0 }) + "</body>")],
+      ["viewport menu & lines 720x450", "720,450", html.replace("</body>", makeViewportCheck({ minLines: 5 }) + "</body>")],
+      ["viewport menu 1101x650", "1101,650", html.replace("</body>", makeViewportCheck({ minLines: 0 }) + "</body>")],
+      ["viewport menu 1440x650", "1440,650", html.replace("</body>", makeViewportCheck({ minLines: 0 }) + "</body>")],
+      ["200% zoom 683x384 single-row bars & 5+ lines", "683,384", html.replace("</body>", makeViewportCheck({ minLines: 5, checkSingleRows: true }) + "</body>")],
+      ["200% zoom 683x325 3+ lines & find bar 1+ line", "683,325", html.replace("</body>", makeViewportCheck({ minLines: 3, checkFindBar: true, checkSingleRows: true }) + "</body>")],
     ].entries()) {
       const fixture = join(temp, "ui-layout.html");
       writeFileSync(fixture, page);

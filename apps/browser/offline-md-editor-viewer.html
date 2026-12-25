@@ -1015,13 +1015,15 @@
       top: 62px;
       right: 16px;
       z-index: 35;
-      width: min(320px, calc(100vw - 24px));
+      width: min(320px, calc(100vw - 16px));
+      max-height: calc(100vh - 16px);
       border: 1px solid var(--line);
       border-radius: 8px;
       background: var(--panel);
       color: var(--text);
       box-shadow: var(--shadow);
-      overflow: hidden;
+      overflow-x: hidden;
+      overflow-y: auto;
     }
 
     .app-menu.hidden {
@@ -2738,6 +2740,10 @@
       position: fixed;
       z-index: 30;
       min-width: 150px;
+      max-width: calc(100vw - 16px);
+      max-height: calc(100vh - 16px);
+      overflow-x: hidden;
+      overflow-y: auto;
       padding: 4px;
       border: 1px solid var(--line);
       border-radius: 8px;
@@ -4166,7 +4172,7 @@
 
       .editor-panel,
       .preview-panel {
-        min-height: min(560px, 62vh);
+        min-height: min(370px, calc(100vh - 50px));
       }
     }
 
@@ -4178,14 +4184,19 @@
 
     @media (max-width: 720px) {
       .toolbar {
-        grid-template-columns: 1fr;
-        grid-template-areas:
-          "main"
-          "right";
+        gap: 6px 8px;
+        padding: 8px 10px;
       }
 
-      .toolbar-right {
-        justify-content: flex-start;
+      .toolbar-main {
+        gap: 4px;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .toolbar-main::-webkit-scrollbar {
+        display: none;
       }
 
       .current-document-bar {
@@ -4247,13 +4258,74 @@
         display: none;
       }
 
-      .file-list-panel,
+      .file-list-panel {
+        margin: 0;
+        min-height: min(260px, 42vh);
+      }
+
       .editor-panel,
       .preview-panel {
         margin: 0;
-        min-height: 280px;
+        min-height: min(370px, calc(100vh - 50px));
       }
       #currentFileName { max-width: clamp(120px, 28vw, 220px); }
+    }
+
+    @media (max-height: 600px) {
+      .toolbar {
+        padding: 4px 10px;
+        gap: 4px 8px;
+      }
+
+      .toolbar-main {
+        gap: 4px;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .toolbar-main::-webkit-scrollbar {
+        display: none;
+      }
+
+      #dropZone,
+      #currentDocumentPathRow {
+        display: none !important;
+      }
+
+      .current-document-bar {
+        padding: 2px 10px 0;
+      }
+
+      .panel-header {
+        padding: 4px 8px;
+      }
+
+      .editor-body {
+        --source-pad-y: 8px;
+      }
+
+      .find-replace-bar {
+        padding: 4px 8px;
+        gap: 4px;
+      }
+
+      .file-status-bar {
+        flex-wrap: nowrap;
+        align-items: center;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding: 2px 8px;
+        scrollbar-width: thin;
+      }
+
+      .file-status-bar > * {
+        flex-shrink: 0;
+      }
+
+      .save-state {
+        flex-wrap: nowrap;
+      }
     }
 
     @media (pointer: coarse) {
@@ -6855,6 +6927,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (typeof syncDirectorySelectionForDocument === "function") syncDirectorySelectionForDocument(next);
         if (typeof renderDocumentTabs === "function") renderDocumentTabs();
         if (typeof renderNotices === "function") renderNotices();
+        if (next.hasContent && typeof scrollStackedLayoutToDocument === "function") scrollStackedLayoutToDocument();
         return true;
       }
       function closeDocumentState(documentId) {
@@ -8668,6 +8741,34 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
       }
 
+      function scrollStackedLayoutToDocument() {
+        if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+        if (!window.matchMedia(STACKED_LAYOUT_QUERY).matches) return;
+        if (!layout) return;
+        const showSource = editorPanel && !editorPanel.classList.contains("panel-hidden");
+        const showPreview = previewPanel && !previewPanel.classList.contains("panel-hidden");
+        const targetPanel = showSource ? editorPanel : (showPreview ? previewPanel : null);
+        if (!targetPanel) return;
+        const layoutRect = layout.getBoundingClientRect();
+        const targetRect = targetPanel.getBoundingClientRect();
+        const nextScrollTop = Math.max(0, Math.round(layout.scrollTop + (targetRect.top - layoutRect.top)));
+        layout.scrollTop = nextScrollTop;
+      }
+
+      if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+        const stackedLayoutMedia = window.matchMedia(STACKED_LAYOUT_QUERY);
+        const onStackedLayoutChange = (event) => {
+          if (event && event.matches && fileState && fileState.hasContent) {
+            scrollStackedLayoutToDocument();
+          }
+        };
+        if (typeof stackedLayoutMedia.addEventListener === "function") {
+          stackedLayoutMedia.addEventListener("change", onStackedLayoutChange);
+        } else if (typeof stackedLayoutMedia.addListener === "function") {
+          stackedLayoutMedia.addListener(onStackedLayoutChange);
+        }
+      }
+
       function getLayoutInnerWidth() {
         const style = getComputedStyle(layout);
         const padL = parseFloat(style.paddingLeft);
@@ -9860,13 +9961,35 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           .replace(/^-+|-+$/g, "");
       }
 
+      function positionAnchoredPopover(popoverEl, anchorEl, options = {}) {
+        if (!popoverEl || !anchorEl) return;
+        const margin = Number.isFinite(options.margin) ? options.margin : 8;
+        const gap = Number.isFinite(options.gap) ? options.gap : 8;
+        const align = options.align === "left" ? "left" : "right";
+        const vw = Math.max(0, window.innerWidth || document.documentElement.clientWidth || 0);
+        const vh = Math.max(0, window.innerHeight || document.documentElement.clientHeight || 0);
+        const rect = anchorEl.getBoundingClientRect();
+
+        popoverEl.style.right = "auto";
+        popoverEl.style.maxWidth = `${Math.max(120, Math.floor(vw - margin * 2))}px`;
+        popoverEl.style.maxHeight = `${Math.max(80, Math.floor(vh - margin * 2))}px`;
+        popoverEl.style.overflowY = "auto";
+
+        const popWidth = popoverEl.offsetWidth || popoverEl.getBoundingClientRect().width || 0;
+
+        const rawLeft = align === "right" ? rect.right - popWidth : rect.left;
+        const maxLeft = Math.max(margin, vw - popWidth - margin);
+        const left = Math.max(margin, Math.min(rawLeft, maxLeft));
+
+        const top = Math.max(margin, Math.round(rect.bottom + gap));
+        const maxHeight = Math.max(80, Math.floor(vh - top - margin));
+        popoverEl.style.left = `${Math.round(left)}px`;
+        popoverEl.style.top = `${top}px`;
+        popoverEl.style.maxHeight = `${maxHeight}px`;
+      }
+
       function positionPrintSettingsPopover() {
-        const rect = printSettingsButton.getBoundingClientRect();
-        const gap = 8;
-        const availableHeight = Math.max(80, window.innerHeight - rect.bottom - gap - 12);
-        printSettingsPopover.style.maxHeight = `${Math.round(availableHeight)}px`;
-        printSettingsPopover.style.top = `${Math.round(rect.bottom + gap)}px`;
-        printSettingsPopover.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`;
+        positionAnchoredPopover(printSettingsPopover, printSettingsButton, { align: "right", gap: 8, margin: 8 });
       }
 
       function closePrintSettings(restoreFocus = false) {
@@ -12803,6 +12926,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (options.statusMessage) {
           setStatus(options.statusMessage, false);
         }
+        if (typeof scrollStackedLayoutToDocument === "function") scrollStackedLayoutToDocument();
         // outline after load
         window.setTimeout(() => {
           if (outlineVisible || safeLocalStorageGet(STORAGE_OUTLINE_VISIBLE_KEY) === "true") {
@@ -18539,12 +18663,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function positionContextMenu(menuEl, x, y) {
+        const margin = 8;
         menuEl.classList.remove("hidden");
+        menuEl.style.maxWidth = `${Math.max(120, Math.floor(window.innerWidth - margin * 2))}px`;
+        menuEl.style.maxHeight = `${Math.max(80, Math.floor(window.innerHeight - margin * 2))}px`;
+        menuEl.style.overflowY = "auto";
         const menuRect = menuEl.getBoundingClientRect();
-        const left = Math.min(x, window.innerWidth - menuRect.width - 8);
-        const top = Math.min(y, window.innerHeight - menuRect.height - 8);
-        menuEl.style.left = `${Math.max(8, left)}px`;
-        menuEl.style.top = `${Math.max(8, top)}px`;
+        const left = Math.min(x, window.innerWidth - menuRect.width - margin);
+        const top = Math.min(y, window.innerHeight - menuRect.height - margin);
+        menuEl.style.left = `${Math.max(margin, Math.round(left))}px`;
+        menuEl.style.top = `${Math.max(margin, Math.round(top))}px`;
       }
 
       function hideFileContextMenu() {
@@ -21976,15 +22104,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       });
 
       function positionAppMenu() {
-        const rect = appMenuBtn.getBoundingClientRect();
-        const gap = 8;
-        appMenuPanel.style.top = `${Math.round(rect.bottom + gap)}px`;
-        appMenuPanel.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`;
+        positionAnchoredPopover(appMenuPanel, appMenuBtn, { align: "right", gap: 8, margin: 8 });
       }
 
       function openAppMenu() {
-        positionAppMenu();
         appMenuPanel.classList.remove("hidden");
+        positionAppMenu();
         appMenuBtn.setAttribute("aria-expanded", "true");
       }
 

@@ -3,11 +3,11 @@
 // An entry that was never translated holds the English text in the other columns, so
 // the app shows English and nothing warns about it. Every entry of STR must have a text
 // for each of the 13 languages, keep the same {placeholders}, and must not repeat the
-// English text. German and Brazilian Portuguese are also checked for words written
-// without their special letters.
+// English text. German, Brazilian Portuguese, Spanish, French, and Italian are also
+// checked for words written without their special letters.
 //
-// The tables below only ever get shorter. An entry that is no longer needed fails the
-// test too, so that a later regression of the same key is not let through.
+// The SAME_AS_ENGLISH table below only ever gets shorter. An entry that is no longer
+// needed fails the test too, so that a later regression of the same key is not let through.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -58,65 +58,33 @@ const SAME_AS_ENGLISH = {
   "about.releaseLink": ["de"]
 };
 
-// Keys that still contain a misspelled word. Take a key out when its text is corrected.
-const MISSPELLED_LEFT = {
-  "de": [
-    "ui.githubTitle", "ui.openBtn", "ui.folderTitle", "ui.folderTitleDesktop", "ui.resetSettingsTitle",
-    "ui.resetSettingsFailed", "ui.saveOverwrite", "ui.savePick", "ui.saveDirtyTitle",
-    "ui.dropZoneTitle", "ui.findPrevious", "ui.findCaseTitle", "ui.findRegexTitle", "ui.findClose",
-    "ui.findRegexError", "ui.lineCopyTitle", "ui.allCopyTitle", "ui.closeFileList", "ui.closeSource",
-    "ui.closePreview", "ui.sortUpdatedAsc", "ui.deleteFile", "ui.pasteEntry", "ui.fontSizeLarge",
-    "ui.fontSizeXLarge", "ui.aboutTitle", "ui.appMenuButtonTitle", "about.description", "about.noticesText",
-    "about.featherIconsLicense", "about.appIconNote", "about.close", "status.loadReadyOverwrite",
-    "status.loadReadyPickTarget", "status.loadReadOnlyDone", "status.noFsOpen",
-    "status.askPickTarget", "status.openFsSuccess", "status.saveDone",
-    "status.fsOpenFailed", "status.chooseMdOnly", "status.unsupportedFile",
-    "status.encodingLossWarning", "status.unsavedNavigationConfirm", "status.unsavedCloseConfirm",
-    "status.closeFailed", "status.closeGuardSetupFailed", "status.externalLinkBlocked",
-    "status.externalLinkFirstBlocked", "status.externalLinkOpenFailed", "status.linkMd", "status.newCreated",
-    "status.noDirectoryAccess", "status.folderSelectHint", "status.folderSensitiveBlocked",
-    "status.folderOpenFailed", "status.folderListingPartial", "status.launchFileOpenFailed",
-    "status.folderLoaded", "status.folderCreateUnsupported",
-    "status.folderNameInvalid", "status.fileCreateUnsupported", "status.fileNameInvalid",
-    "status.moveUnsupported", "status.renameUnsupported", "status.renameInvalid", "status.deleteUnsupported",
-    "status.deleteConfirm", "status.deleteDone", "status.deleteFailed", "status.deleteFolderConfirm",
-    "status.deleteFolderDone", "status.deleteSelectedConfirm", "status.deleteSelectedDone",
-    "status.deleteSelectedPartial", "status.pasteEntryDone", "status.pasteEntryFailed",
-    "status.pasteEntryUnsupported", "status.pasteSelf", "status.noFiles", "status.encodingChanging",
-    "preview.noPreviewForType", "preview.largeFilePaused"
-  ],
-  "pt-BR": [
-    "ui.githubLink", "ui.githubTitle", "ui.dontShowAgain", "ui.resetSettingsTitle",
-    "ui.resetSettingsFailed", "ui.saveDirtyTitle", "ui.editMode", "ui.findNext", "ui.findCaseTitle",
-    "ui.findRegexTitle", "ui.findRegexError", "ui.copyCodeTitle", "ui.previewHeader", "ui.sourcePlaceholder",
-    "ui.closePreview", "ui.showFileTools", "ui.hideFileTools", "ui.viewPreview", "ui.fileTreeFilterLabel",
-    "ui.fileTreeShowAllTitle", "ui.fileTreeFilterHelp", "ui.externalLinksHelp", "ui.fontSizeMedium",
-    "ui.densityStandard", "ui.cardVisibilityAria", "ui.aboutButtonTitle", "about.version", "about.description",
-    "about.appLicenseHeading", "about.appLicenseText", "about.thirdPartyHeading", "about.noticesText",
-    "about.iconsHeading", "about.featherIconsLicense", "about.appIconNote", "about.repoLink",
-    "about.releaseLink", "status.default", "status.loadReadOnlyDone", "status.noFsOpen",
-    "status.replaceAllDone", "status.convertFailed", "status.chooseMdOnly",
-    "status.unsupportedFile", "status.permissionDenied", "status.encodingLossWarning",
-    "status.unsavedNavigationConfirm", "status.unsavedCloseConfirm", "status.localStorageSaveFailed",
-    "status.dropModeReadOnlyConfirm", "status.readOnlyBlocked", "status.externalLinkBlocked",
-    "status.externalLinkFirstBlocked", "status.externalLinkOpenFailed", "status.noDirectoryAccess",
-    "status.folderSelectHint", "status.folderSensitiveBlocked", "status.launchFileOpenFailed",
-    "status.folderCreateUnsupported", "status.folderNameInvalid",
-    "status.folderNameExists", "status.fileNameInvalid", "status.fileNameExists", "status.moveUnsupported",
-    "status.moveInvalid", "status.moveExists", "status.renameUnsupported", "status.renameInvalid",
-    "status.renameExists", "status.deleteUnsupported", "status.deleteConfirm", "status.deleteDone",
-    "status.deleteFolderConfirm", "status.deleteFolderDone", "status.deleteSelectedConfirm",
-    "status.deleteSelectedDone", "status.deleteSelectedPartial", "status.copyCodeDone", "status.noFiles",
-    "status.encodingChanging", "preview.empty", "preview.initial",
-    "preview.noPreviewForType", "preview.largeFilePaused"
-  ]
-};
-
 const PORTUGUESE_WORDS = [
   "voces?", "ja", "ate", "apos", "alem", "porem", "tambem", "tres", "sera", "ira", "util", "facil", "dificil",
   "codigos?", "conteudos?", "proxim[oa]s?", "previas?", "medi[oa]s?", "unic[oa]s?", "varias", "areas?", "arvores?",
   "icones?", "paginas?", "titulos?", "numeros?", "public[oa]s?", "historicos?", "automatic[oa]s?", "especific[oa]s?",
   "maiusculas?", "minusculas?", "(?:in)?valid[oa]s?", "licencas?", "inicio", "memoria", "necessaria", "temporaria"
+].join("|");
+
+// Note: Spanish nouns ending in -ión drop the accent in the plural (-iones).
+const SPANISH_WORDS = [
+  "mayusculas?", "minusculas?", "expresion", "busquedas?", "(?:in)?valid[oa]s?", "codigos?",
+  "configuracion", "codificacion", "menus", "descartaran", "edicion", "version",
+  "paginas?", "titulos?", "numeros?", "lineas?", "tamanos?", "pestanas?", "anadir", "pequen[oa]s?",
+  "disenos?", "arbol", "aqui", "tambien", "ultim[oa]s?", "proxim[oa]s?", "unic[oa]s?",
+  "rapid[oa]s?", "facil", "dificil", "informacion", "confirmacion", "seleccion", "eliminacion",
+  "creacion", "actualizacion", "navegacion", "operacion", "proteccion", "conexion", "solucion"
+].join("|");
+
+const FRENCH_WORDS = [
+  "reinitialis\\p{L}*", "parametres?", "echecs?", "reguliere?s?", "affiches", "accede",
+  "bloques", "concue?s?", "etablir", "reseaux?", "desactives?", "defaut", "apercu",
+  "editeur", "edition", "telecharg\\p{L}*", "ecraser", "deja", "egalement", "precedent",
+  "derniere", "fenetre", "icone", "systeme", "caractere"
+].join("|");
+
+const ITALIAN_WORDS = [
+  "densita", "modalita", "visibilita", "possibilita", "qualita", "quantita", "proprieta",
+  "gia", "piu", "puo", "perche", "poiche", "cosi", "verra", "sara", "potra"
 ].join("|");
 
 const SPELLING = {
@@ -129,8 +97,8 @@ const SPELLING = {
       /schliess|gross|gröss|strass|heiss|ausser|äusser|weiss/iu
     ],
     samples: {
-      wrong: ["Oeffnen", "Aelteste", "Menue", "Ueber", "zurueck", "Schliessen", "Gross"],
-      correct: ["Öffnen", "Neue Quelle", "Neueste zuerst", "Aktuelle Dauer", "Schließen", "Geschlossen"]
+      wrong: ["Oeffnen", "Aelteste", "Menue", "Ueber", "zurueck", "Schliessen", "Gross", "fuer"],
+      correct: ["Öffnen", "Neue Quelle", "Neueste zuerst", "Aktuelle Dauer", "Schließen", "Geschlossen", "für"]
     }
   },
   "pt-BR": {
@@ -146,8 +114,41 @@ const SPELLING = {
       /(?<!para )(?<!\p{L})a (?:esquerda|direita)(?!\p{L})/iu
     ],
     samples: {
-      wrong: ["Nao salvo", "Alteracoes", "cartoes", "disponivel", "Repositorio", "ocorrencias", "excluida", "edita-lo", "Edite a esquerda"],
-      correct: ["Não salvo", "Alterações", "disponível", "Repositório", "ocorrências", "excluída", "editá-lo", "abri-lo", "Fechar abas à direita", "ao lado"]
+      wrong: ["Nao salvo", "Alteracoes", "configuracoes", "codigo", "cartoes", "disponivel", "Repositorio", "ocorrencias", "excluida", "edita-lo", "Edite a esquerda"],
+      correct: ["Não salvo", "Alterações", "configurações", "código", "disponível", "Repositório", "ocorrências", "excluída", "editá-lo", "abri-lo", "Fechar abas à direita", "ao lado"]
+    }
+  },
+  "es": {
+    correctWords: null,
+    wrong: [
+      new RegExp(`(?<!\\p{L})(?:${SPANISH_WORDS})(?!\\p{L})`, "iu")
+    ],
+    samples: {
+      wrong: ["Distinguir mayusculas", "Expresion regular", "Cerrar busqueda", "Regex no valida", "Copiar codigo", "configuracion local", "Cambiando codificacion", "se descartaran", "menus"],
+      correct: ["Distinguir mayúsculas", "Expresión regular", "Cerrar búsqueda", "Regex no válida", "Copiar código", "configuración local", "Cambiando codificación", "se descartarán", "menús", "Versiones {version}", "conexiones externas"]
+    }
+  },
+  "fr": {
+    correctWords: null,
+    wrong: [
+      new RegExp(`(?<!\\p{L})(?:${FRENCH_WORDS})(?!\\p{L})`, "iu"),
+      /(?<!\p{L})prec\./iu,
+      /(?<!\p{L})a internet(?!\p{L})/iu
+    ],
+    samples: {
+      wrong: ["Reinitialiser les parametres", "Echec de la reinitialisation", "Prec.", "Expression reguliere", "sont affiches", "n'accede pas a internet", "actuellement bloques", "est concue pour ne pas etablir de connexions reseau", "desactives par defaut"],
+      correct: ["Réinitialiser les paramètres", "Échec de la réinitialisation", "Préc.", "Expression régulière", "sont affichés", "n'accède pas à internet", "actuellement bloqués", "est conçue pour ne pas établir de connexions réseau", "désactivés par défaut", "Chrome bloque les dossiers", "s'affiche ici"]
+    }
+  },
+  "it": {
+    correctWords: null,
+    wrong: [
+      new RegExp(`(?<!\\p{L})(?:${ITALIAN_WORDS})(?!\\p{L})`, "iu"),
+      /(?<!\p{L})(?:app e progettata|non e (?:possibile|stato|stata|disponibile|supportato|tornato|consentita|più|trovato|vuoto|riuscito))(?!\p{L})/iu
+    ],
+    samples: {
+      wrong: ["Densita", "Questa app e progettata", "Non e possibile", "Modalita lettura"],
+      correct: ["Densità", "Questa app è progettata", "Non è possibile", "Modalità lettura", "Info app e licenze"]
     }
   }
 };
@@ -173,7 +174,8 @@ assert.deepEqual(rowKeys, keys, "every entry starts its own line as \"group.name
 
 function findMisspelling(lang, text) {
   const { correctWords, wrong } = SPELLING[lang];
-  const checked = correctWords ? text.replace(correctWords, "") : text;
+  const withoutPlaceholders = text.replace(/\{[^{}]*\}/g, "");
+  const checked = correctWords ? withoutPlaceholders.replace(correctWords, "") : withoutPlaceholders;
   for (const pattern of wrong) {
     const match = pattern.exec(checked);
     if (match) return match[0];
@@ -216,14 +218,12 @@ for (const key of keys) {
 
     if (SPELLING[lang] && text !== english) {
       const word = findMisspelling(lang, text);
-      const left = MISSPELLED_LEFT[lang].includes(key);
-      if (word && !left) problems.push(`${key} [${lang}]: misspelled near "${word}" in ${JSON.stringify(text)}`);
-      if (!word && left) problems.push(`${key} [${lang}]: spelled correctly, so take it out of MISSPELLED_LEFT`);
+      if (word) problems.push(`${key} [${lang}]: misspelled near "${word}" in ${JSON.stringify(text)}`);
     }
   });
 }
 
-for (const key of [...Object.keys(SAME_AS_ENGLISH), ...Object.values(MISSPELLED_LEFT).flat()]) {
+for (const key of Object.keys(SAME_AS_ENGLISH)) {
   if (!keys.includes(key)) problems.push(`${key}: listed in this test but not in STR`);
 }
 

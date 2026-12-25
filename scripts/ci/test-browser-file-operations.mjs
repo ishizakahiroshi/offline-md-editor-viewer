@@ -983,22 +983,32 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
 {
   const shown = [];
   const failure = vm.createContext({
-    t: (_group, key) => key, editingText: key => key,
-    activeDocumentId: "doc", getDocumentState: id => ({ id }), getDocumentTabLabel: state => state.id,
+    t: (_group, key) => key, editingText: key => key, ArrayBuffer,
+    activeDocumentId: "doc", getDocumentState: id => ({ id, handle: { name: "doc.md" } }), getDocumentTabLabel: state => state.id,
     setStatus: text => assert.fail("a document in front uses the notice, not the toast: " + text), renderSaveState: () => {},
-    showNotice: ({ kind, documentId, title, text, details }) => {
-      shown.push({ kind, documentId, title: title(), text: text(), details });
+    removeNotice: () => {},
+    showNotice: ({ kind, documentId, isError, title, text, details, actions }) => {
+      shown.push({
+        kind, documentId, isError: !!isError,
+        title: title(),
+        text: text ? text() : "",
+        details: details || "",
+        actions: Array.from(actions || [], action => action.label()),
+      });
     },
   });
   const tableStart = html.indexOf("const SAVE_ERROR_NAMES = {");
   assert.notEqual(tableStart, -1, "save error table not found");
   vm.runInContext(html.slice(tableStart, html.indexOf("function createSaveError(", tableStart)), failure);
   for (const name of ["parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError",
-    "getSaveErrorDetails", "reportSaveFailure"]) {
+    "getSaveErrorDetails", "showExternalMissingNotice", "showExternalChangedConflictNotice", "reportSaveFailure"]) {
     vm.runInContext(extractFunction(name), failure);
   }
   const named = name => Object.assign(new Error("English text from the browser"), { name, code: 8 });
-  const notice = (text, details) => ({ kind: "saveFailed", documentId: "doc", title: "saveNotDone", text, details });
+  const notice = (text, details) => ({
+    kind: "saveFailed", documentId: "doc", isError: false, title: "saveNotDone", text, details,
+    actions: ["saveAgain", "saveAs"],
+  });
   const osError = number => `Der Prozess kann nicht auf die Datei zugreifen. (os error ${number})`;
   for (const [cause, text, errors] of [
     ["PERMISSION_DENIED", "saveCausePermission", [named("NotAllowedError")]],
@@ -1011,10 +1021,25 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   ]) {
     for (const error of errors) {
       assert.equal(failure.getSaveErrorCode(error), cause, `cause of ${error}`);
+      assert.equal(failure.describeSaveError(error), text, `describeSaveError for ${error}`);
       failure.reportSaveFailure(error, "doc");
       // The untranslated text goes to the details; errors made by the page have none.
       const details = typeof error === "string" ? error : typeof error.code === "string" ? "" : `${error.name}: ${error.message}`;
-      assert.deepEqual(shown.pop(), notice(text, details), `text for ${error}`);
+      if (cause === "FILE_CHANGED") {
+        assert.deepEqual(shown.pop(), {
+          kind: "fileChanged", documentId: "doc", isError: true,
+          title: "saveStoppedChangedElsewhere", text: "", details,
+          actions: ["viewDiff", "useNewContent", "saveCopyAs", "overwriteWithYours"],
+        }, `conflict notice for ${error}`);
+      } else if (cause === "FILE_NOT_FOUND") {
+        assert.deepEqual(shown.pop(), {
+          kind: "fileChanged", documentId: "doc", isError: true,
+          title: "fileMissingElsewhere", text: "", details,
+          actions: ["saveAs"],
+        }, `missing notice for ${error}`);
+      } else {
+        assert.deepEqual(shown.pop(), notice(text, details), `text for ${error}`);
+      }
     }
   }
   // An unknown failure keeps its own text.
@@ -1095,6 +1120,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
     "formatClockTime", "getSavedAtLabel", "getSaveStateLabel", "renderSaveState", "showSavedNotice", "canUndoLastSave",
     "undoLastSave", "putBackLastSave", "readSaveTarget",
     "parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
+    "showExternalMissingNotice", "showExternalChangedConflictNotice",
     "reportSaveFailure", "focusSourceAfterSave", "runSave", "queueFileWork", "requestCloseDocument"]) {
     vm.runInContext(extractFunction(name), page);
   }
@@ -2693,6 +2719,7 @@ assert.match(
       : {
           kind: "file",
           name: "note.md",
+          isSameEntry: async other => other === handle,
           queryPermission: async () => { queryPermCalls += 1; return perm; },
           requestPermission: async () => { requestPermCalls += 1; return "granted"; },
           getFile: async () => {
@@ -2726,8 +2753,9 @@ assert.match(
       lastSave: null, savedAt: null, download: null, fileWork: null,
       emptiedByPicker: false, saveInProgress: false, encodingChangeInProgress: false,
       diskStamp: { modified: diskModified, size: diskBytes.byteLength },
-      dismissedDiskBytes: null, dismissedOversizeStamp: null,
-      previousContent: null, externalUpdatedAt: null,
+      dismissedDiskBytes: null, dismissedOversizeStamp: null, dismissedMissing: false,
+      previousContent: null, externalUpdatedAt: null, externalConflict: null, externalMissing: null,
+      lastSaveOtherTargetError: false,
       externalPendingBytes: null, externalPendingMissing: false,
       externalReadRetries: 0, externalCheckTimer: null, externalCheckRunning: false, externalCheckQueued: false,
       undoStack: [], redoStack: [], sourceScrollTop: 0, selectionStart: 0, selectionEnd: 0,
@@ -2740,8 +2768,35 @@ assert.match(
     const diffCalls = [];
     const applySourceCalls = [];
     const findRefreshes = [];
+    const confirmCalls = [];
+    const pickerCalls = [];
+    const extraFiles = new Map();
+    let confirmAnswer = true;
+    let tauriWriteConflictOnce = false;
+    let saveAsTargetName = null;
     let outlineRenders = 0;
     let contentRenders = 0;
+    const makeExtraHandle = name => {
+      let bytes = new Uint8Array(0);
+      const entry = {
+        name,
+        isSameEntry: async other => other === entry,
+        queryPermission: async () => "granted",
+        requestPermission: async () => "granted",
+        getFile: async () => ({ size: bytes.byteLength, lastModified: now, arrayBuffer: async () => bytes.slice().buffer }),
+        createWritable: async () => {
+          let next = new Uint8Array(0);
+          return {
+            write: async chunk => { next = new Uint8Array(chunk).slice(); },
+            close: async () => { bytes = next; },
+            abort: async () => {},
+          };
+        },
+        readText: () => new TextDecoder().decode(bytes),
+      };
+      extraFiles.set(name, entry);
+      return entry;
+    };
     const ctx = vm.createContext({
       isTauri, supportsFsAccess: true, MAX_FILE_BYTES: 64 * 1024 * 1024,
       EXTERNAL_CHECK_RETRY_MS: 1000, EXTERNAL_WRITE_SETTLE_MS: 1000, EXTERNAL_READ_MAX_RETRIES: 5,
@@ -2770,12 +2825,23 @@ assert.match(
       sourceIsComposing: false, sourceProgrammaticChange: false, outlineVisible: true,
       lineRanges: [], lineHeights: [],
       document: { querySelector: () => (blockingOpen ? {} : null) },
+      window: {
+        showSaveFilePicker: async opts => {
+          pickerCalls.push(opts);
+          const chosenName = saveAsTargetName || opts.suggestedName;
+          if (chosenName === state.name && !diskExists) {
+            return handle;
+          }
+          return makeExtraHandle(chosenName);
+        },
+      },
       getComputedStyle: () => ({ paddingTop: "0" }),
       getSourceLineHeightPx: () => 20,
       getLineTop: idx => idx * 20,
-      t: (_g, key) => key + ({ fileReloadedAt: " {time}" }[key] || ""), editingText: key => key,
+      t: (_g, key) => key + ({ fileReloadedAt: " {time}", overwriteExternalConfirm: " {name}" }[key] || ""), editingText: key => key,
       formatClockTime: () => "14:05",
       setStatus: () => {}, setDirtyState: v => { state.unsaved = v; },
+      renderSaveState: () => {},
       setEncodingSelectValue: v => { ctx.encodingSelect.value = v; },
       updateEncodingControls: () => {},
       updateEditorMetrics: () => {
@@ -2799,14 +2865,18 @@ assert.match(
       },
       setAppDocumentTitle: () => {}, renderDocumentTabs: () => {}, isSaveStateVisible: () => true,
       showSavedNotice: () => {}, focusSourceAfterSave: () => {}, syncDirectorySelectionForDocument: () => {},
-      openConfirmDialog: async () => true, rememberVersion: async () => {},
+      getPathDirectoryName: p => p.slice(0, p.lastIndexOf("\\")),
+      normalizePathForCompare: p => String(p || "").toLowerCase(),
+      getTauriFileHandle: p => (p === handle.tauriPath ? handle : { name: p.split("\\").pop(), tauriPath: p }),
+      openConfirmDialog: async (title, msg, label) => { confirmCalls.push({ title, msg, label }); return confirmAnswer; },
+      rememberVersion: async () => {},
       hasUnreadableBytes: () => false, detectEncodingLoss: () => false,
       detectLineEnding: text => text.includes("\r\n") ? "crlf" : "lf",
       isBinaryBuffer: buf => new Uint8Array(buf).includes(0) && !(new Uint8Array(buf)[0] === 0xFF && new Uint8Array(buf)[1] === 0xFE) && !ctx._utf16Hint,
       encodeFileContent: text => enc(text),
       decodeBuffer: (buf, encoding) => new TextDecoder(encoding).decode(buf),
       decodeMarkdownBuffer: buf => ({ text: new TextDecoder("utf-8").decode(buf), encoding: "utf-8", hasBom: false }),
-      getSuggestedSaveName: () => "note.md", refillPickedFile: async () => {},
+      refillPickedFile: async () => {},
       showNotice: notice => { notices.push(notice); },
       removeNotice: (kind, id) => { removed.push([kind, id]); },
       setTimeout: (fn, ms) => { const id = nextTimerId++; timers.set(id, { fn, ms }); return id; },
@@ -2814,7 +2884,7 @@ assert.match(
       Date: { now: () => now },
       TAURI_RAW_PATH_HEADER: "x-path", encodeTauriPathHeader: v => v,
       hashFileBytes: async buf => Buffer.from(buf).toString("base64"),
-      invokeTauri: async (cmd) => {
+      invokeTauri: async (cmd, args) => {
         if (cmd === "desktop_file_stamp") {
           stampCalls += 1;
           if (!diskExists) return { exists: false, modified: 0, size: 0 };
@@ -2825,20 +2895,37 @@ assert.match(
           if (readErrors > 0) { readErrors -= 1; throw new Error("busy"); }
           return diskBytes.slice().buffer;
         }
+        if (cmd === "desktop_save_file_dialog") {
+          pickerCalls.push(args);
+          return `C:/root/${saveAsTargetName || args.suggestedName}`;
+        }
         throw new Error("unexpected command: " + cmd);
       },
-      invokeTauriRaw: async (_cmd, data) => {
+      invokeTauriRaw: async (_cmd, data, headers) => {
+        if (tauriWriteConflictOnce) {
+          tauriWriteConflictOnce = false;
+          throw "FILE_CHANGED: File changed on disk.";
+        }
+        const expected = headers["x-expected-version"];
+        const actual = diskExists ? Buffer.from(diskBytes).toString("base64") : "new";
+        if (expected && expected !== actual) {
+          throw "FILE_CHANGED: File changed on disk.";
+        }
         diskBytes = new Uint8Array(data).slice();
         diskModified += 5000;
         diskExists = true;
       },
-      Uint8Array, ArrayBuffer, DataView, Number, String, Math, Infinity, Array, Map, Set, Promise, Error,
+      Uint8Array, ArrayBuffer, DataView, Number, String, Math, Infinity, Array, Map, Set, Promise, Error, Symbol,
     });
+    const tableStart = html.indexOf("const SAVE_ERROR_NAMES = {");
+    vm.runInContext(html.slice(tableStart, html.indexOf("function createSaveError(", tableStart)), ctx);
     for (const name of [
-      "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
+      "parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
+      "getSuggestedSaveName", "buildCopySuggestedName",
       "equalFileBytes", "bytesToArrayBuffer", "writeFileHandleBytes", "readSaveTarget", "writeSaveTarget",
       "getSaveSnapshot", "isSaveSnapshotCurrent", "ensureWritableHandle", "createLastSave",
       "canUndoLastSave", "queueFileWork", "undoLastSave", "putBackLastSave", "saveFile",
+      "reportSaveFailure", "runSave",
       "pushDocumentUndoSnapshot",
       "sameDiskStamp", "clearExternalCheckTimer", "readFileStamp", "refreshDocumentDiskStamp",
       "isAnyBlockingDialogOpen", "shouldDeferExternalCheck", "scheduleExternalFileCheck",
@@ -2846,7 +2933,7 @@ assert.match(
       "isSourcePanelHidden", "getPreviewBlockKey", "mapBlockIndexAcrossDiff",
       "capturePreviewReadingAnchor", "restorePreviewReadingAnchor",
       "trackAsyncPreviewAnchor", "reapplyActivePreviewAnchor", "notifyPreviewScrolled",
-      "showExternalUpdatedNotice", "showExternalChangedConflictNotice",
+      "showExternalUpdatedNotice", "showExternalMissingNotice", "showExternalChangedConflictNotice",
       "applyDiskContent", "handleExternalFileChange", "checkActiveDocumentExternalChange",
     ]) {
       vm.runInContext(extractFunction(name), ctx);
@@ -2860,7 +2947,9 @@ assert.match(
     };
     return {
       ctx, state, notices, removed, timers, flushTimers, diffCalls, applySourceCalls, findRefreshes,
+      confirmCalls, pickerCalls, extraFiles,
       counts: () => ({ contentRenders, outlineRenders }),
+      getDiskText: () => new TextDecoder().decode(diskBytes),
       setDisk: (text, mod) => { diskBytes = enc(text); diskModified = mod; diskExists = true; },
       setDiskRaw: (rawBytes, mod) => { diskBytes = new Uint8Array(rawBytes); diskModified = mod; diskExists = true; },
       setMissing: () => { diskExists = false; },
@@ -2868,6 +2957,9 @@ assert.match(
       setPerm: value => { perm = value; },
       setReadErrors: count => { readErrors = count; },
       setBlocking: value => { blockingOpen = value; },
+      setConfirmAnswer: value => { confirmAnswer = value; },
+      setSaveAsTargetName: value => { saveAsTargetName = value; },
+      setTauriWriteConflictOnce: value => { tauriWriteConflictOnce = value; },
       stats: () => ({ queryPermCalls, requestPermCalls, getFileCalls, stampCalls }),
     };
   };
@@ -3106,6 +3198,193 @@ assert.match(
   assert.equal(desktopExt.state.text, "desktop changed", "desktop auto-reloads clean document");
   assert.equal(desktopExt.stats().stampCalls, 1);
   assert.match(extractFunction("showNotice"), /if \(typeof onClose === "function"\) onClose\(\);/, "showNotice supports onClose");
+
+  // 12. Conflict notice for unsaved edits: View differences (left=disk, right=yours) and Use new content (recoverable via Undo / Restore).
+  const conflict = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  conflict.state.unsaved = true;
+  conflict.state.text = "my draft";
+  conflict.setDisk("external v2", 1_005_000);
+  conflict.setNow(1_010_000);
+  await conflict.ctx.checkActiveDocumentExternalChange();
+  const conflictNotice = conflict.notices.at(-1);
+  assert.equal(conflictNotice.isError, false);
+  assert.deepEqual(Array.from(conflictNotice.actions, a => a.label()), ["viewDiff", "useNewContent", "saveCopyAs"]);
+  await conflictNotice.actions[0].run();
+  assert.equal(conflict.diffCalls.length, 1);
+  assert.equal(conflict.diffCalls[0].leftText, "external v2");
+  assert.equal(conflict.diffCalls[0].rightText, "my draft");
+  assert.equal(conflict.diffCalls[0].leftLabel(), "diffDiskContent");
+  assert.equal(conflict.diffCalls[0].rightLabel(), "diffYourContent");
+  await conflictNotice.actions[1].run(); // Use new content
+  assert.equal(conflict.state.text, "external v2");
+  assert.equal(conflict.state.unsaved, false);
+  assert.equal(conflict.state.undoStack.at(-1).text, "my draft", "previous user draft is on undo stack for Ctrl+Z");
+  const reloadedNotice = conflict.notices.at(-1);
+  assert.equal(reloadedNotice.actions[0].label(), "restorePreviousContent");
+  reloadedNotice.actions[0].run();
+  assert.equal(conflict.state.text, "my draft", "Restore previous content brings user draft back");
+  assert.equal(conflict.state.unsaved, true);
+  assert.equal(conflict.getDiskText(), "external v2", "disk file stays unchanged");
+
+  // 13. Save yours as a copy suggests "note (2).md" (and increments "(2)" -> "(3)") and leaves original file untouched.
+  const copySave = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  assert.equal(copySave.ctx.buildCopySuggestedName("note.md"), "note (2).md");
+  assert.equal(copySave.ctx.buildCopySuggestedName("note (2).md"), "note (3).md");
+  assert.equal(copySave.ctx.buildCopySuggestedName("README"), "README (2)");
+  copySave.state.unsaved = true;
+  copySave.state.text = "my copy text";
+  copySave.setDisk("other app v2", 1_005_000);
+  copySave.setNow(1_010_000);
+  await copySave.ctx.checkActiveDocumentExternalChange();
+  await copySave.notices.at(-1).actions[2].run(); // Save yours as a copy
+  assert.equal(copySave.pickerCalls[0].suggestedName, "note (2).md");
+  assert.equal(copySave.extraFiles.get("note (2).md").readText(), "my copy text");
+  assert.equal(copySave.getDiskText(), "other app v2", "original file keeps the other app's content");
+  assert.equal(copySave.state.name, "note (2).md");
+  assert.equal(copySave.state.unsaved, false);
+
+  // 14. Dismissing conflict notice with × still stops a subsequent Ctrl+S and shows the save-stopped conflict notice with Overwrite.
+  const dismissThenSave = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  dismissThenSave.state.unsaved = true;
+  dismissThenSave.state.text = "my edits";
+  dismissThenSave.setDisk("other v2", 1_005_000);
+  dismissThenSave.setNow(1_010_000);
+  await dismissThenSave.ctx.checkActiveDocumentExternalChange();
+  dismissThenSave.notices.at(-1).onClose(); // dismiss with ×
+  assert.equal(await dismissThenSave.ctx.runSave(), false, "save stops even after dismissing the notice");
+  assert.equal(dismissThenSave.getDiskText(), "other v2", "disk was not overwritten");
+  const saveConflictNotice = dismissThenSave.notices.at(-1);
+  assert.equal(saveConflictNotice.kind, "fileChanged");
+  assert.equal(saveConflictNotice.isError, true);
+  assert.equal(saveConflictNotice.title(), "saveStoppedChangedElsewhere");
+  assert.deepEqual(Array.from(saveConflictNotice.actions, a => a.label()),
+    ["viewDiff", "useNewContent", "saveCopyAs", "overwriteWithYours"]);
+
+  // 15. Overwrite with yours stops again without writing if disk changed AGAIN after the notice was shown.
+  const raceOverwrite = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  raceOverwrite.state.unsaved = true;
+  raceOverwrite.state.text = "my edits";
+  raceOverwrite.setDisk("other v2", 1_005_000);
+  assert.equal(await raceOverwrite.ctx.runSave(), false);
+  const overwriteBtn = raceOverwrite.notices.at(-1).actions[3];
+  // Another app modifies the file AGAIN to "other v3" before the user confirms overwrite.
+  raceOverwrite.setDisk("other v3", 1_008_000);
+  await overwriteBtn.run();
+  assert.equal(raceOverwrite.confirmCalls.length, 1, "asks confirmation before overwriting");
+  assert.equal(raceOverwrite.getDiskText(), "other v3", "does NOT overwrite newer disk content v3");
+  assert.equal(new TextDecoder().decode(raceOverwrite.state.buffer), "v1", "buffer reverts to original baseline after blocked overwrite");
+  assert.equal(raceOverwrite.notices.at(-1).title(), "saveStoppedChangedElsewhere", "shows new conflict notice for v3");
+  await raceOverwrite.notices.at(-1).actions[0].run();
+  assert.equal(raceOverwrite.diffCalls.at(-1).leftText, "other v3", "new notice diff shows v3");
+
+  // 16. Overwrite with yours succeeds when disk is still v2, and Undo save restores the other app's content (v2).
+  const okOverwrite = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  okOverwrite.state.unsaved = true;
+  okOverwrite.state.text = "my final text";
+  okOverwrite.setDisk("other v2", 1_005_000);
+  assert.equal(await okOverwrite.ctx.runSave(), false);
+  await okOverwrite.notices.at(-1).actions[3].run(); // Overwrite with yours
+  assert.equal(okOverwrite.confirmCalls.length, 1);
+  assert.equal(okOverwrite.getDiskText(), "my final text", "writes user text over v2");
+  assert.equal(okOverwrite.state.unsaved, false);
+  await okOverwrite.ctx.undoLastSave();
+  assert.equal(okOverwrite.getDiskText(), "other v2", "Undo save restores the other app's content v2");
+  assert.equal(okOverwrite.state.text, "my final text", "user text remains on screen as unsaved");
+  assert.equal(okOverwrite.state.unsaved, true);
+
+  // 17. Desktop FILE_CHANGED marker from desktop_write_file_bytes produces the same conflict notice and supports overwrite + Undo save.
+  const desktopConflict = makeExternalHarness({ isTauri: true, initial: "v1", modified: 1_000_000 });
+  desktopConflict.state.unsaved = true;
+  desktopConflict.state.text = "desktop mine";
+  // Simulate disk changing right before desktop_write_file_bytes throws "FILE_CHANGED: File changed on disk."
+  const origInvokeRaw = desktopConflict.ctx.invokeTauriRaw;
+  desktopConflict.ctx.invokeTauriRaw = async (cmd, data, headers) => {
+    desktopConflict.setDisk("desktop v2", 1_005_000);
+    desktopConflict.ctx.invokeTauriRaw = origInvokeRaw;
+    throw "FILE_CHANGED: File changed on disk.";
+  };
+  assert.equal(await desktopConflict.ctx.runSave(), false);
+  const desktopNotice = desktopConflict.notices.at(-1);
+  assert.equal(desktopNotice.kind, "fileChanged");
+  assert.equal(desktopNotice.isError, true);
+  assert.equal(desktopNotice.title(), "saveStoppedChangedElsewhere");
+  assert.equal(desktopNotice.details, "FILE_CHANGED: File changed on disk.");
+  assert.deepEqual(Array.from(desktopNotice.actions, a => a.label()),
+    ["viewDiff", "useNewContent", "saveCopyAs", "overwriteWithYours"]);
+  await desktopNotice.actions[3].run(); // Overwrite with yours
+  assert.equal(desktopConflict.getDiskText(), "desktop mine");
+  await desktopConflict.ctx.undoLastSave();
+  assert.equal(desktopConflict.getDiskText(), "desktop v2", "Desktop Undo save restores other app's content");
+
+  // 18. Read-only unsaved document shows conflict notice with View differences only; switching to Edit adds mutating actions.
+  const roUnsaved = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  roUnsaved.state.unsaved = true;
+  roUnsaved.state.readOnly = true;
+  roUnsaved.state.text = "unsaved while ro";
+  roUnsaved.setDisk("disk v2", 1_005_000);
+  roUnsaved.setNow(1_010_000);
+  await roUnsaved.ctx.checkActiveDocumentExternalChange();
+  assert.deepEqual(Array.from(roUnsaved.notices.at(-1).actions, a => a.label()), ["viewDiff"], "read-only unsaved hides text-changing buttons");
+  roUnsaved.state.readOnly = false;
+  roUnsaved.ctx.showExternalChangedConflictNotice(
+    roUnsaved.state,
+    roUnsaved.state.externalConflict.diskBytes,
+    roUnsaved.state.externalConflict.stamp,
+    { fromSave: false }
+  );
+  assert.deepEqual(Array.from(roUnsaved.notices.at(-1).actions, a => a.label()), ["viewDiff", "useNewContent", "saveCopyAs"]);
+
+  // 19. Missing file waits 1s for a second check, shows missing notice with Save As, and recreating same name works on Desktop.
+  const missingDoc = makeExternalHarness({ isTauri: true, initial: "keep text", modified: 1_000_000 });
+  missingDoc.state.text = "keep edited text";
+  missingDoc.state.unsaved = true;
+  missingDoc.setMissing();
+  missingDoc.setNow(1_010_000);
+  await missingDoc.ctx.checkActiveDocumentExternalChange(); // 1st check
+  assert.equal(missingDoc.notices.length, 0, "first missing check waits 1s before notifying");
+  assert.equal(missingDoc.timers.size, 1);
+  missingDoc.setNow(1_011_500);
+  await missingDoc.flushTimers(); // 2nd consecutive missing check
+  assert.equal(missingDoc.state.text, "keep edited text", "screen text stays intact");
+  assert.equal(missingDoc.notices.at(-1).title(), "fileMissingElsewhere");
+  assert.equal(missingDoc.notices.at(-1).isError, false);
+  assert.deepEqual(Array.from(missingDoc.notices.at(-1).actions, a => a.label()), ["saveAs"]);
+  // Pressing Ctrl+S directly on a deleted file also routes FILE_NOT_FOUND to the missing notice with isError=true.
+  assert.equal(await missingDoc.ctx.runSave(), false);
+  assert.equal(missingDoc.notices.at(-1).title(), "fileMissingElsewhere");
+  assert.equal(missingDoc.notices.at(-1).isError, true);
+  // Clicking Save As and choosing the same file name recreates the deleted file.
+  missingDoc.setSaveAsTargetName("note.md");
+  await missingDoc.notices.at(-1).actions[0].run();
+  assert.equal(missingDoc.getDiskText(), "keep edited text", "Save As recreates deleted file with same name");
+  assert.equal(missingDoc.state.unsaved, false);
+
+  // 20. Save As to a different file that changes mid-write falls back to saveFailed (not original-file conflict).
+  const otherTarget = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  otherTarget.state.text = "mine";
+  otherTarget.state.unsaved = true;
+  otherTarget.ctx.window.showSaveFilePicker = async () => {
+    const other = {
+      name: "other.md",
+      isSameEntry: async () => false,
+      requestPermission: async () => "granted",
+      getFile: async () => ({ size: 0, lastModified: 1_000_000, arrayBuffer: async () => new ArrayBuffer(0) }),
+      createWritable: async () => ({
+        write: async () => {},
+        close: async () => {},
+        abort: async () => {},
+      }),
+    };
+    let reads = 0;
+    other.getFile = async () => {
+      reads += 1;
+      const buf = reads === 1 ? new ArrayBuffer(0) : enc("raced other").buffer;
+      return { size: buf.byteLength, lastModified: 1_000_000, arrayBuffer: async () => buf };
+    };
+    return other;
+  };
+  assert.equal(await otherTarget.ctx.runSave({ forcePick: true }), false);
+  assert.equal(otherTarget.notices.at(-1).kind, "saveFailed", "conflict on a different Save As target does not masquerade as current file conflict");
 }
 
 console.log("OK browser file operation contracts");

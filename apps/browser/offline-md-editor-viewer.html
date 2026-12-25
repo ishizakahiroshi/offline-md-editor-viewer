@@ -5950,7 +5950,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 ## How It Works
 
 
-Edits on the left source pane update the right preview pane in real time. \`Save (Overwrite)\` writes back to the original file without asking, and the left end of the status bar shows \`● Unsaved\` or the time you saved. The app still stops and asks when saving would lose characters, and it does not overwrite a file that another app has changed. When you return to the app after another app changes a document you have not edited, the new content is loaded in place with a button to restore or view the previous text. \`Undo save\` next to that time puts the file back to how it was before the last save and keeps the text on screen. You can also open a single file without choosing a folder.
+Edits on the left source pane update the right preview pane in real time. \`Save (Overwrite)\` writes back to the original file without asking, and the left end of the status bar shows \`● Unsaved\` or the time you saved. The app still stops and asks when saving would lose characters, and it does not overwrite a file that another app has changed. When you return to the app after another app changes a document you have not edited, the new content is loaded in place with a button to restore or view the previous text; if you also have unsaved edits, a notice lets you view the differences, use the new content, save yours as a copy, or (after trying to save) overwrite with your text. \`Undo save\` next to that time puts the file back to how it was before the last save and keeps the text on screen. You can also open a single file without choosing a folder.
 
 In edit mode, use \`Ctrl/Cmd+F\` to open the floating find bar and \`Ctrl/Cmd+H\` or \`Ctrl/Cmd+R\` to expand replace controls. \`Enter\` moves to the next match, \`Shift+Enter\` moves to the previous match, and \`Esc\` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. \`(?<=foo)bar\`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
 
@@ -6201,7 +6201,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 ## 使い方の流れ
 
 
-左側のソースを編集すると右側のプレビューに即時反映され、\`保存（上書き）\` を押すと、確認なしで元のファイルへ書き戻します。ステータスバーの左端に \`● 未保存\` か、保存した時刻が出ます。保存すると文字が失われるときは、止まって確認します。ほかのアプリが書き換えたファイルは、上書きしません。自分で直していない文書をほかのアプリが書き換えたときは、アプリに戻ると読んでいた場所のまま新しい内容になり、前の内容に戻す（読み取り中は見比べる）こともできます。時刻の横の \`保存前に戻す\` を押すと、ファイルだけが直前の保存の前に戻り、画面の文章は残ります。単体ファイルだけを開くこともできます。
+左側のソースを編集すると右側のプレビューに即時反映され、\`保存（上書き）\` を押すと、確認なしで元のファイルへ書き戻します。ステータスバーの左端に \`● 未保存\` か、保存した時刻が出ます。保存すると文字が失われるときは、止まって確認します。ほかのアプリが書き換えたファイルは、上書きしません。自分で直していない文書をほかのアプリが書き換えたときは、アプリに戻ると読んでいた場所のまま新しい内容になり、前の内容に戻す（読み取り中は見比べる）こともできます。自分も直しているときは、違いを見てから新しい内容にする・別名で保存する・保存時に上書きするかを選べます。時刻の横の \`保存前に戻す\` を押すと、ファイルだけが直前の保存の前に戻り、画面の文章は残ります。単体ファイルだけを開くこともできます。
 
 編集モードでは \`Ctrl/Cmd+F\` でフローティング検索バーを開き、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
 
@@ -6521,8 +6521,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           diskStamp: null,                // { modified, size } last observed on disk
           dismissedDiskBytes: null,       // external disk bytes dismissed with × (do not re-notify for the same bytes)
           dismissedOversizeStamp: null,   // stamp of an >64 MiB file dismissed with ×
+          dismissedMissing: false,        // true when missing-file notice was dismissed with ×
           previousContent: null,          // text before the last automatic external reload
           externalUpdatedAt: null,        // Date.now() of the last automatic external reload (while its notice is open)
+          externalConflict: null,         // { diskBytes, stamp, fromSave, details, oversize } while conflict notice is open
+          externalMissing: null,          // { fromSave, details } while missing-file notice is open
+          lastSaveOtherTargetError: false,// true when Save As to a different file threw FILE_CHANGED / FILE_NOT_FOUND
           externalPendingBytes: null,     // first unstable disk read awaiting a matching second read
           externalPendingMissing: false,  // first missing-file observation awaiting a second check
           externalReadRetries: 0,
@@ -6654,8 +6658,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         state.diskStamp = null;
         state.dismissedDiskBytes = null;
         state.dismissedOversizeStamp = null;
+        state.dismissedMissing = false;
         state.previousContent = null;
         state.externalUpdatedAt = null;
+        state.externalConflict = null;
+        state.externalMissing = null;
+        state.lastSaveOtherTargetError = false;
         state.externalPendingBytes = null;
         state.externalPendingMissing = false;
         state.undoStack.length = 0;
@@ -6994,6 +7002,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.viewPreviousContent": ["View previous content", "前の内容を見る", "檢視先前內容", "查看先前内容", "Ver contenido anterior", "Vorherigen Inhalt ansehen", "이전 내용 보기", "Ver conteúdo anterior", "Посмотреть прежний текст", "Xem nội dung trước", "Voir le contenu précédent", "Mostra contenuto precedente", "Lihat isi sebelumnya"],
         "ui.diffPreviousContent": ["Previous content", "前の内容", "先前的內容", "先前的内容", "Contenido anterior", "Vorheriger Inhalt", "이전 내용", "Conteúdo anterior", "Прежний текст", "Nội dung trước", "Contenu précédent", "Contenuto precedente", "Isi sebelumnya"],
         "ui.diffCurrentContent": ["Current content", "今の内容", "目前的內容", "当前的内容", "Contenido actual", "Aktueller Inhalt", "현재 내용", "Conteúdo atual", "Текущий текст", "Nội dung hiện tại", "Contenu actuel", "Contenuto attuale", "Isi saat ini"],
+        "ui.viewDiff": ["View differences", "違いを見る", "檢視差異", "查看差异", "Ver diferencias", "Unterschiede ansehen", "차이 보기", "Ver diferenças", "Сравнить", "Xem khác biệt", "Voir les différences", "Mostra differenze", "Lihat perbedaan"],
+        "ui.saveCopyAs": ["Save yours as a copy", "自分の方を別名で保存", "將自己的內容另存新檔", "将自己的内容另存为", "Guardar tu versión aparte", "Eigenen Text separat speichern", "내 내용을 다른 이름으로 저장", "Salvar sua versão como cópia", "Сохранить своё как копию", "Lưu bản của bạn thành tệp khác", "Enregistrer votre texte à part", "Salva il tuo come copia", "Simpan versi Anda sebagai salinan"],
+        "ui.overwriteWithYours": ["Overwrite with yours", "自分の方で上書きする", "以自己的內容覆寫", "用自己的内容覆盖", "Sobrescribir con tu texto", "Mit eigenem Text überschreiben", "내 내용으로 덮어쓰기", "Substituir pelo seu texto", "Перезаписать своим", "Ghi đè bằng bản của bạn", "Écraser avec votre texte", "Sovrascrivi con il tuo", "Timpa dengan versi Anda"],
+        "ui.diffDiskContent": ["Updated file", "書き換わった内容", "已變更的檔案內容", "已更改的文件内容", "Archivo modificado", "Geänderte Datei", "바뀐 파일 내용", "Arquivo alterado", "Изменённый файл", "Nội dung tệp mới", "Fichier modifié", "File modificato", "Isi berkas terbaru"],
+        "ui.diffYourContent": ["Your text", "自分の文章", "自己的文字", "自己的文字", "Tu texto", "Eigener Text", "내 글", "Seu texto", "Ваш текст", "Văn bản của bạn", "Votre texte", "Il tuo testo", "Teks Anda"],
         "ui.recentFiles": ["Recent files","最近のファイル","最近使用的檔案","最近使用的文件","Archivos recientes","Zuletzt verwendete Dateien","최근 파일","Arquivos recentes","Недавние файлы","Tệp gần đây","Fichiers récents","File recenti","File terbaru"],
         "ui.recentFilesEmpty": ["No recent files yet","最近のファイルはまだありません","還沒有最近使用的檔案","还没有最近使用的文件","Aún no hay archivos recientes","Noch keine zuletzt verwendeten Dateien","아직 최근 파일이 없습니다","Ainda não há arquivos recentes","Недавних файлов пока нет","Chưa có tệp gần đây","Aucun fichier récent pour le moment","Ancora nessun file recente","Belum ada file terbaru"],
         "ui.recentFilesClear": ["Clear list","一覧をクリア","清除清單","清空列表","Borrar lista","Liste leeren","목록 지우기","Limpar lista","Очистить список","Xóa danh sách","Effacer la liste","Cancella elenco","Kosongkan daftar"],
@@ -7454,6 +7467,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.fileChangedElsewhere": ["Another app changed this document.", "ほかのアプリが、この文書を書き換えました。", "其他應用程式已修改這份文件。", "其他应用已修改此文档。", "Otra aplicación modificó este documento.", "Eine andere App hat dieses Dokument geändert.", "다른 앱이 이 문서를 수정했습니다.", "Outro aplicativo alterou este documento.", "Другое приложение изменило этот документ.", "Ứng dụng khác đã thay đổi tài liệu này.", "Une autre application a modifié ce document.", "Un’altra app ha modificato questo documento.", "Aplikasi lain mengubah dokumen ini."],
         "status.fileReloadedAt": ["Updated with changes made outside the app {time}", "ほかで書き換わったので、新しい内容にしました {time}", "檔案已由外部更新，已載入新內容 {time}", "文件已由外部更改，已加载新内容 {time}", "Actualizado con cambios hechos fuera de la aplicación {time}", "Mit Änderungen von außerhalb aktualisiert {time}", "외부에서 수정되어 새 내용으로 바꿨습니다 {time}", "Atualizado com alterações feitas fora do aplicativo {time}", "Обновлено после изменений в другом приложении {time}", "Đã cập nhật theo thay đổi từ bên ngoài {time}", "Mis à jour avec les modifications externes {time}", "Aggiornato con le modifiche esterne {time}", "Diperbarui dengan perubahan dari luar aplikasi {time}"],
         "status.fileEmptiedElsewhere": ["Another app emptied this file. Your text is still on screen.", "ほかのアプリがこのファイルを空にしました。画面の文章は残っています。", "其他應用程式已清空此檔案。畫面上的內容仍保留著。", "其他应用已清空此文件。屏幕上的内容仍保留着。", "Otra aplicación vació este archivo. Tu texto sigue en pantalla.", "Eine andere App hat diese Datei geleert. Ihr Text ist noch auf dem Bildschirm.", "다른 앱이 이 파일을 비웠습니다. 화면의 글은 남아 있습니다.", "Outro aplicativo esvaziou este arquivo. Seu texto continua na tela.", "Другое приложение очистило этот файл. Ваш текст остался на экране.", "Ứng dụng khác đã làm trống tệp này. Nội dung trên màn hình vẫn còn.", "Une autre application a vidé ce fichier. Votre texte est toujours à l’écran.", "Un’altra app ha svuotato questo file. Il tuo testo è ancora sullo schermo.", "Aplikasi lain mengosongkan berkas ini. Teks Anda masih ada di layar."],
+        "status.saveStoppedChangedElsewhere": ["Not saved. Another app changed this document.", "保存していません。ほかのアプリが、この文書を書き換えました。", "尚未儲存。其他應用程式已修改這份文件。", "未保存。其他应用已修改此文档。", "No se guardó. Otra aplicación modificó este documento.", "Nicht gespeichert. Eine andere App hat dieses Dokument geändert.", "저장하지 않았습니다. 다른 앱이 이 문서를 수정했습니다.", "Não salvo. Outro aplicativo alterou este documento.", "Не сохранено. Другое приложение изменило этот документ.", "Chưa lưu. Ứng dụng khác đã thay đổi tài liệu này.", "Non enregistré. Une autre application a modifié ce document.", "Non salvato. Un’altra app ha modificato questo documento.", "Belum disimpan. Aplikasi lain mengubah dokumen ini."],
+        "status.overwriteExternalConfirm": ["Overwrite {name} with your text? Changes made by the other app will be replaced.", "「{name}」を自分の文章で上書きしますか？ほかのアプリが書き換えた内容は消えます。", "要以自己的文字覆寫「{name}」嗎？其他應用程式所做的變更將會消失。", "要用自己的文字覆盖“{name}”吗？其他应用所做的更改将会丢失。", "¿Sobrescribir {name} con tu texto? Se perderán los cambios hechos por la otra aplicación.", "{name} mit Ihrem Text überschreiben? Die Änderungen der anderen App gehen verloren.", "{name} 문서를 내 글로 덮어쓸까요? 다른 앱이 수정한 내용은 사라집니다.", "Substituir {name} pelo seu texto? As alterações feitas pelo outro aplicativo serão perdidas.", "Перезаписать {name} вашим текстом? Изменения другого приложения будут потеряны.", "Ghi đè {name} bằng văn bản của bạn? Các thay đổi từ ứng dụng khác sẽ bị mất.", "Écraser {name} avec votre texte ? Les modifications faites par l’autre application seront perdues.", "Sovrascrivere {name} con il tuo testo? Le modifiche fatte dall’altra app andranno perse.", "Timpa {name} dengan teks Anda? Perubahan dari aplikasi lain akan hilang."],
+        "status.fileMissingElsewhere": ["The original file cannot be found. Your text is still on screen.", "元のファイルが見つかりません。画面の文章は残っています。", "找不到原始檔案。畫面上的內容仍保留著。", "找不到原文件。屏幕上的内容仍保留着。", "No se encuentra el archivo original. Tu texto sigue en pantalla.", "Die Originaldatei wurde nicht gefunden. Ihr Text ist noch auf dem Bildschirm.", "원본 파일을 찾을 수 없습니다. 화면의 글은 남아 있습니다.", "O arquivo original não foi encontrado. Seu texto continua na tela.", "Исходный файл не найден. Ваш текст остался на экране.", "Không tìm thấy tệp gốc. Nội dung trên màn hình vẫn còn.", "Le fichier d’origine est introuvable. Votre texte est toujours à l’écran.", "Il file originale non è stato trovato. Il tuo testo è ancora sullo schermo.", "Berkas asli tidak ditemukan. Teks Anda masih ada di layar."],
         "status.undoSaveDone": ["The file is back to how it was before the save. The text on screen was kept.", "ファイルを保存前の中身に戻しました。画面の文章はそのままです。", "已將檔案還原到儲存前的內容。畫面上的文字保持不變。", "已将文件恢复到保存前的内容。屏幕上的文字保持不变。", "El archivo volvió a estar como antes de guardar. El texto en pantalla se conserva.", "Die Datei ist wieder auf dem Stand vor dem Speichern. Der Text auf dem Bildschirm bleibt erhalten.", "파일을 저장 전 내용으로 되돌렸습니다. 화면의 글은 그대로입니다.", "O arquivo voltou a ser como era antes de salvar. O texto na tela foi mantido.", "Файл снова такой, каким был до сохранения. Текст на экране остался.", "Tệp đã trở lại như trước khi lưu. Văn bản trên màn hình vẫn giữ nguyên.", "Le fichier est redevenu tel qu’avant l’enregistrement. Le texte à l’écran est conservé.", "Il file è tornato com’era prima del salvataggio. Il testo sullo schermo è rimasto.", "Berkas sudah kembali seperti sebelum disimpan. Teks di layar tetap ada."],
         "status.undoSaveNotDone": ["{name} was not put back to how it was before the save.", "「{name}」を保存前に戻していません。", "「{name}」未還原到儲存前。", "“{name}”未恢复到保存前。", "No se ha deshecho el guardado de {name}.", "Das Speichern von {name} wurde nicht rückgängig gemacht.", "{name} 문서를 저장 전으로 되돌리지 않았습니다.", "O salvamento de {name} não foi desfeito.", "Документ {name} не возвращён к состоянию до сохранения.", "Chưa hoàn tác lần lưu {name}.", "{name} n’est pas revenu à son état d’avant l’enregistrement.", "{name} non è tornato com’era prima del salvataggio.", "{name} tidak dikembalikan ke keadaan sebelum disimpan."],
         "status.undoSaveChanged": ["Another app has changed the file since that save.", "保存した後に、ほかのアプリがファイルを書き換えています。", "儲存之後，其他應用程式變更了此檔案。", "保存之后，其他应用更改了此文件。", "Otra aplicación ha cambiado el archivo después de guardarlo.", "Eine andere App hat die Datei seit dem Speichern geändert.", "저장한 뒤에 다른 앱이 파일을 변경했습니다.", "Outro aplicativo alterou o arquivo depois do salvamento.", "После сохранения файл изменило другое приложение.", "Ứng dụng khác đã thay đổi tệp sau lần lưu đó.", "Une autre application a modifié le fichier depuis cet enregistrement.", "Un’altra app ha modificato il file dopo quel salvataggio.", "Aplikasi lain sudah mengubah berkas ini setelah disimpan."],
@@ -11660,6 +11676,22 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setDirtyState(fileState.unsaved);
         if (fileState.externalUpdatedAt && typeof showExternalUpdatedNotice === "function") {
           showExternalUpdatedNotice(fileState);
+        } else if (fileState.externalConflict && typeof showExternalChangedConflictNotice === "function") {
+          showExternalChangedConflictNotice(
+            fileState,
+            fileState.externalConflict.diskBytes,
+            fileState.externalConflict.stamp,
+            {
+              fromSave: !!fileState.externalConflict.fromSave,
+              details: fileState.externalConflict.details || "",
+              oversize: !!fileState.externalConflict.oversize,
+            }
+          );
+        } else if (fileState.externalMissing && typeof showExternalMissingNotice === "function") {
+          showExternalMissingNotice(fileState, {
+            fromSave: !!fileState.externalMissing.fromSave,
+            details: fileState.externalMissing.details || "",
+          });
         }
       }
 
@@ -11764,6 +11796,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             buffer,
             diskStamp: loaded.diskStamp || null,
             dismissedDiskBytes: null,
+            dismissedOversizeStamp: null,
+            dismissedMissing: false,
+            previousContent: null,
+            externalUpdatedAt: null,
+            externalConflict: null,
+            externalMissing: null,
+            lastSaveOtherTargetError: false,
             externalPendingBytes: null,
             externalPendingMissing: false,
             unsaved: false,
@@ -11786,6 +11825,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         fileState.buffer = buffer;
         fileState.diskStamp = loaded.diskStamp || null;
         fileState.dismissedDiskBytes = null;
+        fileState.dismissedOversizeStamp = null;
+        fileState.dismissedMissing = false;
+        fileState.previousContent = null;
+        fileState.externalUpdatedAt = null;
+        fileState.externalConflict = null;
+        fileState.externalMissing = null;
+        fileState.lastSaveOtherTargetError = false;
         fileState.externalPendingBytes = null;
         fileState.externalPendingMissing = false;
         removeNotice("fileChanged", activeDocumentId);
@@ -11805,6 +11851,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         fileState.buffer = null;
         fileState.diskStamp = null;
         fileState.dismissedDiskBytes = null;
+        fileState.dismissedOversizeStamp = null;
+        fileState.dismissedMissing = false;
+        fileState.previousContent = null;
+        fileState.externalUpdatedAt = null;
+        fileState.externalConflict = null;
+        fileState.externalMissing = null;
+        fileState.lastSaveOtherTargetError = false;
         fileState.externalPendingBytes = null;
         fileState.externalPendingMissing = false;
         removeNotice("fileChanged", activeDocumentId);
@@ -12399,7 +12452,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function createNoticeElement(notice, onClose) {
         const element = document.createElement("div");
-        const isError = notice.kind === "saveFailed" || notice.kind === "undoFailed";
+        const isError = notice.isError === true || notice.kind === "saveFailed" || notice.kind === "undoFailed";
         element.className = `notice${isError ? " is-error" : ""}`;
         element.setAttribute("role", isError ? "alert" : "status");
         const text = document.createElement("span");
@@ -13612,8 +13665,22 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
       }
 
-      function getSuggestedSaveName(state = fileState) {
+      function getSuggestedSaveName(state = fileState, preferredName = "") {
+        if (typeof preferredName === "string" && preferredName.trim()) return preferredName.trim();
         return (state.handle && state.handle.name) || state.name || "untitled.md";
+      }
+
+      function buildCopySuggestedName(baseName) {
+        const name = typeof baseName === "string" && baseName.trim() ? baseName.trim() : "untitled.md";
+        const dot = name.lastIndexOf(".");
+        const hasExt = dot > 0 && dot < name.length - 1;
+        const stem = hasExt ? name.slice(0, dot) : name;
+        const ext = hasExt ? name.slice(dot) : "";
+        const numbered = /^(.*)\s+\((\d+)\)$/.exec(stem);
+        if (numbered && numbered[1].trim()) {
+          return `${numbered[1]} (${Number(numbered[2]) + 1})${ext}`;
+        }
+        return `${stem} (2)${ext}`;
       }
 
       async function ensureWritableHandle(options = {}) {
@@ -13622,7 +13689,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!state || state.closed) return null;
         if (state.handle && !options.forcePick) return { handle: state.handle, existing: true };
         const original = state.handle;
-        const suggestedName = getSuggestedSaveName(state);
+        const suggestedName = getSuggestedSaveName(state, options.suggestedName);
         try {
           if (isTauri) {
             setStatus(t("status", "askPickTarget"), false);
@@ -13650,7 +13717,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           } finally {
             setStatus("");
           }
-          const existing = !!original && (original === handle || await original.isSameEntry(handle));
+          const existing = !!original && (original === handle || (typeof original.isSameEntry === "function" && await original.isSameEntry(handle).catch(() => false)));
           if (existing) await refillPickedFile(state, handle, before);
           if (!getDocumentState(documentId)) return null;
           return { handle, existing, pickedOpenFile: existing };
@@ -13980,9 +14047,36 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function reportSaveFailure(err, documentId) {
         const state = getDocumentState(documentId);
+        const otherTarget = !!(state && state.lastSaveOtherTargetError);
+        if (state) state.lastSaveOtherTargetError = false;
+        const code = getSaveErrorCode(err);
+        const details = getSaveErrorDetails(err);
+        if (state && !otherTarget && state.handle !== null && code === "FILE_CHANGED") {
+          removeNotice("saveFailed", documentId);
+          const diskBytes = (err && err.diskBytes instanceof ArrayBuffer)
+            ? err.diskBytes
+            : (state.externalConflict?.diskBytes || null);
+          const stamp = state.externalConflict?.stamp || null;
+          showExternalChangedConflictNotice(state, diskBytes, stamp, { fromSave: true, details });
+          state.savedAt = null;
+          if (documentId === activeDocumentId) renderSaveState();
+          if (documentId !== activeDocumentId) {
+            setStatus(t("status", "saveStoppedChangedElsewhere"), true);
+          }
+          return;
+        }
+        if (state && !otherTarget && state.handle !== null && code === "FILE_NOT_FOUND") {
+          removeNotice("saveFailed", documentId);
+          showExternalMissingNotice(state, { fromSave: true, details });
+          state.savedAt = null;
+          if (documentId === activeDocumentId) renderSaveState();
+          if (documentId !== activeDocumentId) {
+            setStatus(t("status", "fileMissingElsewhere"), true);
+          }
+          return;
+        }
         const title = () => t("status", "saveNotDone").replace("{name}", () => getDocumentTabLabel(state));
         const text = () => describeSaveError(err);
-        const details = getSaveErrorDetails(err);
         const save = (forcePick) => async () => {
           if (await runSave({ documentId, forcePick })) focusSourceAfterSave(documentId);
         };
@@ -14029,7 +14123,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         };
         const save = async () => {
           try {
-            const result = await saveFile({ documentId, forcePick });
+            const saveArgs = options.suggestedName
+              ? { documentId, forcePick, suggestedName: options.suggestedName }
+              : { documentId, forcePick };
+            const result = await saveFile(saveArgs);
             if (!result) return false;
             removeNotice("saveFailed", documentId);
             removeNotice("undoFailed", documentId);
@@ -14069,8 +14166,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       async function writeFileHandleBytes(targetHandle, data, expected) {
         const writable = await targetHandle.createWritable({ mode: "exclusive" });
         try {
-          if (expected !== undefined && !equalFileBytes(await readSaveTarget(targetHandle), expected)) {
-            throw createSaveError("FILE_CHANGED", editingText("conflict"));
+          if (expected !== undefined) {
+            const current = await readSaveTarget(targetHandle);
+            if (!equalFileBytes(current, expected)) {
+              throw Object.assign(createSaveError("FILE_CHANGED", editingText("conflict")), { diskBytes: current });
+            }
           }
           await writable.write(data);
           await writable.close();
@@ -14142,6 +14242,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const snapshot = getSaveSnapshot(state);
         // Reject a simultaneous save for this document before displaying another picker.
         if (state.saveInProgress) throw createSaveError("SAVE_IN_PROGRESS", editingText("stale"));
+        state.lastSaveOtherTargetError = false;
         state.saveInProgress = true;
         try {
           // Ask before the save dialog opens: the browser empties the chosen file when it closes.
@@ -14161,8 +14262,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               return;
             }
           }
-          if (!supportsFsAccess) return await downloadDocument(state, snapshot, forcePick);
-          const handleState = await ensureWritableHandle({ forcePick, documentId: saveDocumentId });
+          if (!supportsFsAccess) return await downloadDocument(state, snapshot, forcePick, options.suggestedName);
+          const handleState = await ensureWritableHandle(
+            options.suggestedName
+              ? { forcePick, documentId: saveDocumentId, suggestedName: options.suggestedName }
+              : { forcePick, documentId: saveDocumentId }
+          );
           if (forcePick) state.pickPending = false;
           if (!handleState) {
             return;
@@ -14182,7 +14287,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const changedElsewhere = handleState.existing && original !== null && target.buffer && !emptiedByPicker &&
             !equalFileBytes(original, target.buffer);
           if (changedElsewhere) {
-            if (!handleState.pickedOpenFile) throw createSaveError("FILE_CHANGED", editingText("conflict"));
+            if (!handleState.pickedOpenFile) {
+              target.externalConflict = { diskBytes: original, stamp: null, fromSave: true };
+              throw Object.assign(createSaveError("FILE_CHANGED", editingText("conflict")), { diskBytes: original });
+            }
             const question = t("status", "changedElsewhereConfirm").replace("{name}", () => destination.name);
             if (!await openConfirmDialog("", question)) {
               if (activeDocumentId === saveDocumentId) setStatus(t("status", "saveCanceled"), false);
@@ -14202,7 +14310,22 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           if (!getDocumentState(saveDocumentId) || target.readOnly) return;
           const bytes = encodeFileContent(snapshot.text, snapshot.encoding, snapshot.bom, snapshot.lineEnding);
-          await writeSaveTarget(destination, bytes, original);
+          try {
+            await writeSaveTarget(destination, bytes, original);
+          } catch (writeErr) {
+            if (!handleState.existing) {
+              target.lastSaveOtherTargetError = true;
+            } else if (typeof getSaveErrorCode === "function" && getSaveErrorCode(writeErr) === "FILE_CHANGED") {
+              let latestBytes = (writeErr && writeErr.diskBytes instanceof ArrayBuffer) ? writeErr.diskBytes : null;
+              if (!latestBytes && destination) {
+                latestBytes = await readSaveTarget(destination).catch(() => null);
+              }
+              if (latestBytes && !target.closed) {
+                target.externalConflict = { diskBytes: latestBytes, stamp: null, fromSave: true };
+              }
+            }
+            throw writeErr;
+          }
           if (!getDocumentState(saveDocumentId)) return true;
           // 同じ中身をもう一度保存しただけなら、その前の保存をまだ戻せる。
           if (!handleState.existing || !equalFileBytes(original, bytes)) {
@@ -14218,8 +14341,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           target.emptiedByPicker = false;
           target.dismissedDiskBytes = null;
           target.dismissedOversizeStamp = null;
+          target.dismissedMissing = false;
           target.previousContent = null;
           target.externalUpdatedAt = null;
+          target.externalConflict = null;
+          target.externalMissing = null;
+          target.lastSaveOtherTargetError = false;
           target.externalPendingBytes = null;
           target.externalPendingMissing = false;
           removeNotice("fileChanged", saveDocumentId);
@@ -14247,8 +14374,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       // 直接保存できないブラウザの「保存」。取り消されてもページからは分からないので、保存済みとは
       // 扱わない。「別名で保存」で付けた名前は、次のダウンロードでも使う。
-      async function downloadDocument(state, snapshot, askName) {
-        let name = state.download?.name || getSuggestedSaveName(state);
+      async function downloadDocument(state, snapshot, askName, preferredName = "") {
+        let name = (typeof preferredName === "string" && preferredName.trim())
+          ? preferredName.trim()
+          : (state.download?.name || getSuggestedSaveName(state));
         if (askName) {
           const answer = await openTextPrompt(t("status", "downloadNamePrompt"), name, t("ui", "download"));
           if (answer === null) {
@@ -14354,6 +14483,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           // buffer も戻す。ファイルと違うままだと、次の保存が「ほかで変わった」と断られる。
           Object.assign(state, lastSave.link, { buffer: lastSave.buffer, baselineText: lastSave.baselineText,
             lastSave: null, savedAt: null, unsaved: true, dismissedDiskBytes: null,
+            dismissedOversizeStamp: null, dismissedMissing: false,
+            externalUpdatedAt: null, externalConflict: null, externalMissing: null,
             externalPendingBytes: null, externalPendingMissing: false });
           removeNotice("undoFailed", documentId);
           removeNotice("fileChanged", documentId);
@@ -14593,7 +14724,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return Math.min(newLen - 1, prefix + Math.min(newMid - 1, Math.floor(((clamped - prefix) * newMid) / oldMid)));
       }
 
-      // プレビューの読んでいた塊と上端からのずれを控える。c3-C3・c4-C10 も同じ関数を使う。
+      // プレビューの読んでいた塊と上端からのずれを控える。
       function capturePreviewReadingAnchor(root = preview) {
         if (!root || !root.children || !root.children.length) {
           return { keys: [], index: -1, offset: 0, scrollTop: root ? (root.scrollTop || 0) : 0 };
@@ -14682,6 +14813,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function showExternalUpdatedNotice(state) {
         if (!state || state.closed || !state.externalUpdatedAt) return;
+        state.externalConflict = null;
+        state.externalMissing = null;
         const documentId = state.id;
         const when = formatClockTime(state.externalUpdatedAt);
         const action = state.readOnly
@@ -14718,13 +14851,154 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
       }
 
-      function showExternalChangedConflictNotice(state, diskBytes, _stamp) {
+      function showExternalMissingNotice(state, options = {}) {
+        if (!state || state.closed) return;
         const documentId = state.id;
+        const fromSave = !!options.fromSave;
+        const details = options.details || "";
+        state.externalUpdatedAt = null;
+        state.externalConflict = null;
+        state.externalMissing = { fromSave, details };
+        const actions = state.readOnly ? [] : [{
+          label: () => t("ui", "saveAs"),
+          run: async () => {
+            if (state.closed || state.id !== activeDocumentId || state.readOnly) return;
+            if (await runSave({ documentId, forcePick: true })) focusSourceAfterSave(documentId);
+          },
+        }];
         showNotice({
           kind: "fileChanged",
           documentId,
-          title: () => t("status", "fileChangedElsewhere"),
-          onClose: () => { state.dismissedDiskBytes = diskBytes; },
+          isError: fromSave,
+          title: () => t("status", "fileMissingElsewhere"),
+          details,
+          actions,
+          onClose: () => {
+            state.externalMissing = null;
+            state.dismissedMissing = true;
+          },
+        });
+      }
+
+      function showExternalChangedConflictNotice(state, diskBytes, stamp, options = {}) {
+        if (!state || state.closed) return;
+        const documentId = state.id;
+        const fromSave = !!options.fromSave;
+        const details = options.details || "";
+        const oversize = !!options.oversize;
+        const binary = !!(diskBytes && typeof isBinaryBuffer === "function" && isBinaryBuffer(diskBytes));
+        const canReadContent = !oversize && !binary && (!!diskBytes || (fromSave && !!state.handle));
+        state.externalUpdatedAt = null;
+        state.externalMissing = null;
+        state.externalConflict = { diskBytes: diskBytes || null, stamp: stamp || null, fromSave, details, oversize };
+
+        const resolveDiskBytes = async () => {
+          if (diskBytes instanceof ArrayBuffer) return diskBytes;
+          if (!state.handle || typeof readSaveTarget !== "function") return null;
+          try {
+            const latest = await readSaveTarget(state.handle);
+            if (latest === null) {
+              if (!state.closed && state.id === activeDocumentId) showExternalMissingNotice(state, { fromSave });
+              return null;
+            }
+            return latest;
+          } catch (err) {
+            if (!state.closed && state.id === activeDocumentId && typeof getSaveErrorCode === "function"
+              && getSaveErrorCode(err) === "FILE_NOT_FOUND") {
+              showExternalMissingNotice(state, { fromSave });
+            }
+            return null;
+          }
+        };
+
+        const actions = [];
+        if (canReadContent) {
+          actions.push({
+            label: () => t("ui", "viewDiff"),
+            run: async () => {
+              if (state.closed || state.id !== activeDocumentId) return;
+              const bytes = await resolveDiskBytes();
+              if (!bytes || state.closed || state.id !== activeDocumentId) return;
+              if (typeof isBinaryBuffer === "function" && isBinaryBuffer(bytes)) return;
+              const decoded = decodeDiskBytesForState(state, bytes);
+              openDiffView({
+                leftText: decoded.text,
+                rightText: source.value,
+                title: () => t("ui", "viewDiff"),
+                leftLabel: () => t("ui", "diffDiskContent"),
+                rightLabel: () => t("ui", "diffYourContent"),
+              });
+            },
+          });
+        }
+        if (!state.readOnly && canReadContent) {
+          actions.push({
+            label: () => t("ui", "useNewContent"),
+            run: async () => {
+              if (state.closed || state.id !== activeDocumentId || state.readOnly || state.fileWork || state.saveInProgress) return;
+              const bytes = await resolveDiskBytes();
+              if (!bytes || state.closed || state.id !== activeDocumentId || state.readOnly || state.fileWork || state.saveInProgress) return;
+              if (typeof isBinaryBuffer === "function" && isBinaryBuffer(bytes)) return;
+              applyDiskContent(state, bytes, stamp);
+            },
+          });
+        }
+        if (!state.readOnly) {
+          actions.push({
+            label: () => t("ui", "saveCopyAs"),
+            run: async () => {
+              if (state.closed || state.id !== activeDocumentId || state.readOnly) return;
+              const suggestedName = buildCopySuggestedName(getSuggestedSaveName(state));
+              if (await runSave({ documentId, forcePick: true, suggestedName })) focusSourceAfterSave(documentId);
+            },
+          });
+        }
+        if (fromSave && !state.readOnly && !oversize) {
+          actions.push({
+            label: () => t("ui", "overwriteWithYours"),
+            run: async () => {
+              if (state.closed || state.id !== activeDocumentId || state.readOnly || state.fileWork || state.saveInProgress) return;
+              const handleAtClick = state.handle;
+              let shownBytes = diskBytes instanceof ArrayBuffer ? diskBytes : null;
+              if (!shownBytes) {
+                const latest = await resolveDiskBytes();
+                if (!latest || state.closed || state.id !== activeDocumentId || state.handle !== handleAtClick) return;
+                showExternalChangedConflictNotice(state, latest, null, { fromSave: true, details });
+                return;
+              }
+              const confirmMessage = t("status", "overwriteExternalConfirm").replace("{name}", () => getDocumentTabLabel(state));
+              const confirmed = await openConfirmDialog(t("ui", "overwriteWithYours"), confirmMessage, t("ui", "overwriteWithYours"));
+              if (!confirmed) return;
+              if (state.closed || state.id !== activeDocumentId || state.readOnly || state.fileWork || state.saveInProgress) return;
+              if (state.handle !== handleAtClick || state.externalConflict?.diskBytes !== shownBytes) return;
+              const prevBuffer = state.buffer;
+              const prevBaselineText = state.baselineText;
+              const decodedShown = decodeDiskBytesForState(state, shownBytes);
+              state.buffer = shownBytes;
+              state.baselineText = decodedShown.text;
+              const saved = await runSave({ documentId });
+              if (saved === true) {
+                focusSourceAfterSave(documentId);
+              } else if (!state.closed && state.buffer === shownBytes) {
+                state.buffer = prevBuffer;
+                state.baselineText = prevBaselineText;
+              }
+            },
+          });
+        }
+
+        showNotice({
+          kind: "fileChanged",
+          documentId,
+          isError: fromSave,
+          title: () => t("status", fromSave ? "saveStoppedChangedElsewhere" : "fileChangedElsewhere"),
+          details,
+          actions,
+          onClose: () => {
+            state.externalConflict = null;
+            if (oversize && stamp) state.dismissedOversizeStamp = { modified: stamp.modified, size: stamp.size };
+            else if (diskBytes) state.dismissedDiskBytes = diskBytes;
+          },
         });
       }
 
@@ -14749,12 +15023,19 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         state.encoding = decoded.encoding;
         state.bom = !!decoded.hasBom;
         state.lineEnding = detectLineEnding(decoded.text);
-        if (stamp && stamp.exists) state.diskStamp = { modified: stamp.modified, size: stamp.size };
+        if (stamp && stamp.exists) {
+          state.diskStamp = { modified: stamp.modified, size: stamp.size };
+        } else if (typeof refreshDocumentDiskStamp === "function") {
+          Promise.resolve(refreshDocumentDiskStamp(state)).catch(() => {});
+        }
         state.savedAt = null;
         state.lastSave = null;
         state.download = null;
         state.dismissedDiskBytes = null;
         state.dismissedOversizeStamp = null;
+        state.dismissedMissing = false;
+        state.externalConflict = null;
+        state.externalMissing = null;
         state.externalPendingBytes = null;
         state.externalPendingMissing = false;
         state.unsaved = false;
@@ -14891,9 +15172,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               return;
             }
             state.externalPendingMissing = false;
+            state.diskStamp = null;
+            if (!state.dismissedMissing) showExternalMissingNotice(state, { fromSave: false });
             return;
           }
           state.externalPendingMissing = false;
+          state.dismissedMissing = false;
+          state.externalMissing = null;
           if (!options.forceRead && !state.externalPendingBytes && sameDiskStamp(state.diskStamp, stamp)) {
             state.externalReadRetries = 0;
             return;
@@ -14903,27 +15188,35 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             state.externalReadRetries = 0;
             state.diskStamp = { modified: stamp.modified, size: stamp.size };
             if (state.dismissedOversizeStamp && sameDiskStamp(state.dismissedOversizeStamp, stamp)) return;
-            showNotice({
-              kind: "fileChanged",
-              documentId: docId,
-              title: () => t("status", "fileChangedElsewhere"),
-              onClose: () => { state.dismissedOversizeStamp = { modified: stamp.modified, size: stamp.size }; },
-            });
+            if (state.unsaved) {
+              showExternalChangedConflictNotice(state, null, stamp, { oversize: true });
+            } else {
+              showNotice({
+                kind: "fileChanged",
+                documentId: docId,
+                title: () => t("status", "fileChangedElsewhere"),
+                onClose: () => { state.dismissedOversizeStamp = { modified: stamp.modified, size: stamp.size }; },
+              });
+            }
             return;
           }
           let diskBytes;
           try {
             diskBytes = await readSaveTarget(handle);
-          } catch (_readErr) {
+          } catch (readErr) {
             if (state.closed || state.id !== activeDocumentId || state.handle !== handle) return;
-            if ((state.externalReadRetries || 0) < EXTERNAL_READ_MAX_RETRIES) {
-              state.externalReadRetries = (state.externalReadRetries || 0) + 1;
-              state.externalPendingBytes = null;
-              scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
+            if (typeof getSaveErrorCode === "function" && getSaveErrorCode(readErr) === "FILE_NOT_FOUND") {
+              diskBytes = null;
             } else {
-              state.externalReadRetries = 0;
+              if ((state.externalReadRetries || 0) < EXTERNAL_READ_MAX_RETRIES) {
+                state.externalReadRetries = (state.externalReadRetries || 0) + 1;
+                state.externalPendingBytes = null;
+                scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
+              } else {
+                state.externalReadRetries = 0;
+              }
+              return;
             }
-            return;
           }
           if (state.closed || state.id !== activeDocumentId || state.handle !== handle
             || state.buffer !== bufferAtStart || state.emptiedByPicker) return;
@@ -14939,6 +15232,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               return;
             }
             state.externalPendingMissing = false;
+            state.diskStamp = null;
+            if (!state.dismissedMissing) showExternalMissingNotice(state, { fromSave: false });
             return;
           }
           state.externalReadRetries = 0;
@@ -14947,6 +15242,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             state.externalPendingBytes = null;
             state.dismissedDiskBytes = null;
             state.dismissedOversizeStamp = null;
+            state.dismissedMissing = false;
+            state.externalConflict = null;
+            state.externalMissing = null;
             removeNotice("fileChanged", docId);
             return;
           }
@@ -14971,6 +15269,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           state.externalCheckTextAtStart = null;
           state.diskStamp = { modified: stamp.modified, size: stamp.size };
           if (state.dismissedDiskBytes && equalFileBytes(diskBytes, state.dismissedDiskBytes)) {
+            return;
+          }
+          if (state.externalConflict && state.externalConflict.diskBytes
+            && equalFileBytes(diskBytes, state.externalConflict.diskBytes)) {
+            state.externalConflict.stamp = stamp;
             return;
           }
           handleExternalFileChange(state, diskBytes, stamp, { textAtStart: originalText });

@@ -185,6 +185,234 @@ assert.match(
   console.log("OK virtualized line numbers and range selection");
 }
 
+// --- 3b. Incremental highlight diffing, fence propagation & deferred metrics --------
+{
+  function makeClassList(initial = []) {
+    const set = new Set(initial);
+    return {
+      add: (c) => set.add(c),
+      remove: (c) => set.delete(c),
+      contains: (c) => set.has(c),
+      toggle: (c, f) => (f === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : (f ? set.add(c) : set.delete(c))),
+    };
+  }
+  function makeNode(tag = "div") {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: "",
+      parentNode: null,
+      children: [],
+      _text: "",
+      _html: "",
+      get textContent() { return this._text; },
+      set textContent(v) { this._text = String(v); this._html = ""; this.children = []; },
+      get innerHTML() { return this._html; },
+      set innerHTML(v) {
+        this._html = String(v);
+        // Strip tags and unescape basic entities so textContent reflects visible text.
+        this._text = this._html
+          .replace(/<[^>]+>/g, "")
+          .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+        this.children = [];
+      },
+      appendChild(child) {
+        if (child && child._isFragment) {
+          for (const c of child.children) { c.parentNode = this; this.children.push(c); }
+          child.children = [];
+        } else {
+          if (child && child.tagName === "BR") { this._text = ""; }
+          if (child) { child.parentNode = this; this.children.push(child); }
+        }
+        return child;
+      },
+      insertBefore(child, ref) {
+        const idx = ref ? this.children.indexOf(ref) : -1;
+        const items = child && child._isFragment ? child.children.splice(0) : [child];
+        for (const c of items) c.parentNode = this;
+        if (idx >= 0) this.children.splice(idx, 0, ...items);
+        else this.children.push(...items);
+        return child;
+      },
+      replaceChildren(...nodes) {
+        this.children = [];
+        for (const n of nodes) this.appendChild(n);
+      },
+      remove() {
+        if (!this.parentNode) return;
+        const i = this.parentNode.children.indexOf(this);
+        if (i >= 0) this.parentNode.children.splice(i, 1);
+        this.parentNode = null;
+      },
+    };
+    return node;
+  }
+
+  const sourceHighlight = makeNode("pre");
+  const sourceScrollShell = { classList: makeClassList() };
+  const ctx = vm.createContext({
+    Array, String, Number, Math, RegExp, Object,
+    sourceHighlight,
+    sourceScrollShell,
+    fileState: { viewMode: "markdown" },
+    SOURCE_HIGHLIGHT_SOFT_LIMIT_CHARS: 120000,
+    SOURCE_HIGHLIGHT_SOFT_LIMIT_LINE_CHARS: 4000,
+    document: {
+      createElement: (tag) => makeNode(tag),
+      createDocumentFragment: () => ({ _isFragment: true, children: [], appendChild(c) { this.children.push(c); } }),
+    },
+    updateSourceScrollChrome() {},
+    updateFindHighlight() {},
+  });
+  vm.runInContext(`
+    const SOURCE_HIGHLIGHT_LAYER_LIMIT_CHARS = 300000;
+    let lineRanges = [];
+    let sourceHighlightLineMode = "off";
+    let sourceLineFenceStates = [];
+  `, ctx);
+  for (const name of [
+    "escapeHtml", "getLineRanges", "mdSourceSpan", "highlightMarkdownInline",
+    "highlightMarkdownLine", "highlightMarkdownSourceLine",
+    "setSourceLineElementContent", "createSourceLineElement",
+    "renderSourceHighlight", "updateSourceHighlightIncremental",
+  ]) {
+    vm.runInContext(extractFunction(name), ctx);
+  }
+
+  const layerText = () => sourceHighlight.children.map((el) => el.textContent).join("\n");
+  const editTo = (nextText) => {
+    const prev = ctx.lineRanges;
+    const next = ctx.getLineRanges(nextText);
+    ctx.lineRanges = next;
+    return ctx.updateSourceHighlightIncremental(nextText, prev, next);
+  };
+
+  // Initial render and edits at start, middle, end, newline add/remove, paste, replace-all.
+  const initial = "# Title\nbody **bold**\nend";
+  ctx.lineRanges = ctx.getLineRanges(initial);
+  ctx.renderSourceHighlight(initial);
+  assert.equal(layerText(), initial);
+
+  for (const next of [
+    "X# Title\nbody **bold**\nend",
+    "X# Title\nbody **bold** mid\nend",
+    "X# Title\nbody **bold** mid\nend!",
+    "X# Title\n\nbody **bold** mid\nnew line\nend!",
+    "X# Title\nbody **bold** mid\nend!",
+    "pasted1\npasted2\npasted3\nend!",
+    "replaced\nreplaced\nreplaced\nreplaced",
+  ]) {
+    editTo(next);
+    assert.equal(layerText(), next, "incremental layer text matches source after edit");
+  }
+
+  // Code fence propagation: adding ``` turns subsequent lines into code; removing restores headings/bold.
+  const fenceDoc = "intro\n# Heading\n**bold**\nafter";
+  ctx.lineRanges = ctx.getLineRanges(fenceDoc);
+  ctx.renderSourceHighlight(fenceDoc);
+  assert.match(sourceHighlight.children[1].innerHTML, /md-src-heading/);
+  assert.match(sourceHighlight.children[2].innerHTML, /md-src-strong/);
+
+  editTo("intro\n```\n# Heading\n**bold**\nafter");
+  assert.match(sourceHighlight.children[2].innerHTML, /md-src-code/, "adding opening fence highlights downstream heading as code");
+  assert.match(sourceHighlight.children[3].innerHTML, /md-src-code/, "adding opening fence highlights downstream bold as code");
+
+  editTo("intro\n# Heading\n**bold**\nafter");
+  assert.match(sourceHighlight.children[1].innerHTML, /md-src-heading/, "removing fence restores heading highlight");
+  assert.match(sourceHighlight.children[2].innerHTML, /md-src-strong/, "removing fence restores bold highlight");
+
+  // 5,600-line doc (<= 120k so syntax mode active): editing 1 char touches only 1 line!
+  const manyLines = Array.from({ length: 5600 }, (_, i) => `L${i + 1} **b**`);
+  const doc5600 = manyLines.join("\n");
+  assert.ok(doc5600.length <= 120000);
+  ctx.lineRanges = ctx.getLineRanges(doc5600);
+  ctx.renderSourceHighlight(doc5600);
+  manyLines[2800] = "L2801 **bold**";
+  const touched = editTo(manyLines.join("\n"));
+  assert.equal(touched, 1, `single-char edit in 5,600-line doc touches 1 line (got ${touched})`);
+  assert.equal(sourceHighlight.children[2800].textContent, "L2801 **bold**");
+  console.log("OK incremental highlight diffing and fence propagation");
+}
+
+// --- 3c. Deferred metrics tab-switch cancellation & rapid replace guard -------------
+{
+  const timers = new Map();
+  let nextTimer = 1;
+  const deferredAppliedTo = [];
+  const docA = { id: "doc-a", closed: false, metricsGeneration: 0, text: "foo bar foo", unsaved: false, readOnly: false, hasContent: true, undoStack: [], redoStack: [] };
+  const docB = { id: "doc-b", closed: false, metricsGeneration: 0, text: "other", unsaved: false, readOnly: false, hasContent: true, undoStack: [], redoStack: [] };
+  const docs = new Map([["doc-a", docA], ["doc-b", docB]]);
+
+  const ctx = vm.createContext({
+    Array, String, Number, Math, Object,
+    activeDocumentId: "doc-a",
+    deferredMetricsTimer: null,
+    DEFERRED_METRICS_DEBOUNCE_MS: 150,
+    source: {
+      value: "foo bar foo",
+      selectionStart: 0,
+      selectionEnd: 0,
+      setSelectionRange(s, e) { this.selectionStart = s; this.selectionEnd = e; },
+    },
+    findInput: { value: "foo" },
+    replaceInput: { value: "baz" },
+    findRegexToggle: { checked: false },
+    findState: { matches: [], currentIndex: -1, error: "", capped: false, pending: false },
+    getDocumentState: (id = ctx.activeDocumentId) => docs.get(id) || null,
+    fileState: docA,
+    isFindBarOpen: () => true,
+    setTimeout: (fn) => { const id = nextTimer++; timers.set(id, fn); return id; },
+    clearTimeout: (id) => { timers.delete(id); },
+    refreshFindMatches(pos) {
+      const q = ctx.findInput.value;
+      const text = ctx.source.value;
+      const matches = [];
+      let idx = text.indexOf(q);
+      while (idx >= 0) {
+        matches.push({ start: idx, end: idx + q.length, text: q });
+        idx = text.indexOf(q, idx + q.length);
+      }
+      ctx.findState.matches = matches;
+      const next = matches.findIndex((m) => m.start >= pos);
+      ctx.findState.currentIndex = matches.length ? (next >= 0 ? next : 0) : -1;
+    },
+    updateByteCountStatus() { deferredAppliedTo.push(ctx.activeDocumentId); },
+    updateTextMetrics() {},
+    scheduleOutlineRefresh() {},
+    updateEofMarker() {},
+    updateScrollSyncAnchors() {},
+    applySourceTextChange(nextText, s, e) {
+      ctx.source.value = nextText;
+      ctx.source.setSelectionRange(s, e);
+      // Simulate immediate clear of stale find matches done by runSourceChangePipeline.
+      ctx.findState.matches = [];
+      ctx.findState.currentIndex = -1;
+    },
+  });
+  for (const name of ["scheduleDeferredEditorMetrics", "getReplacementForMatch", "replaceCurrentMatch"]) {
+    vm.runInContext(extractFunction(name), ctx);
+  }
+
+  // Schedule deferred metrics on doc-a, then switch to doc-b before 150ms elapses.
+  ctx.scheduleDeferredEditorMetrics();
+  ctx.activeDocumentId = "doc-b";
+  for (const fn of Array.from(timers.values())) fn();
+  assert.equal(deferredAppliedTo.length, 0, "switching tabs within 150ms drops previous document's deferred metrics");
+
+  // Rapid replace right after typing (when findState.matches is empty) re-searches fresh matches cleanly.
+  ctx.activeDocumentId = "doc-a";
+  ctx.source.value = "XX foo YY foo ZZ";
+  ctx.source.setSelectionRange(0, 0);
+  ctx.findState.matches = [];
+  ctx.findState.currentIndex = -1;
+  ctx.replaceCurrentMatch();
+  assert.equal(ctx.source.value, "XX baz YY foo ZZ", "first rapid replace hits exact first match");
+  ctx.replaceCurrentMatch();
+  assert.equal(ctx.source.value, "XX baz YY baz ZZ", "second rapid replace within 150ms re-searches and replaces second match");
+  ctx.replaceCurrentMatch();
+  assert.equal(ctx.source.value, "XX baz YY baz ZZ", "third rapid replace does nothing when no matches remain");
+  console.log("OK deferred metrics cancellation and rapid replace safety");
+}
+
 // --- 4. Real Chromium layout tests (--chromium /path/to/chrome) ---------------------
 if (process.argv[2] === "--chromium") {
   assert.ok(process.argv[3], "missing chromium path after --chromium");

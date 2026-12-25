@@ -231,18 +231,31 @@ const context = {
   setTimeout: fakeSetTimeout,
   clearTimeout: fakeClearTimeout,
   renderDebounceTimer: null,
+  deferredMetricsTimer: null,
   RENDER_DEBOUNCE_MS: 150,
+  DEFERRED_METRICS_DEBOUNCE_MS: 150,
+  lastPreviewRenderMs: 0,
+  findState: { matches: [], currentIndex: -1, error: "", capped: false, pending: false },
+  sourceFindHighlight: { textContent: "" },
   setStatus: () => {},
   t: (_group, key) => key,
   setEncodingSelectValue: () => {},
   updateFileStatusBarVisibility: () => {},
   setReadOnlyMode: () => {},
   setAppDocumentTitle: () => {},
+  renderSaveState: () => { counters.saveState = (counters.saveState || 0) + 1; },
+  scheduleDocumentDraftSave: () => { counters.draft = (counters.draft || 0) + 1; },
   setDirtyState(isDirty) {
     context.fileState.unsaved = isDirty;
     counters.dirty += 1;
   },
   updateEditorMetrics: () => { counters.metrics += 1; },
+  updateEditorMetricsImmediate: () => { counters.immediateMetrics = (counters.immediateMetrics || 0) + 1; },
+  updateByteCountStatus: () => {},
+  updateTextMetrics: () => {},
+  scheduleOutlineRefresh: () => {},
+  updateEofMarker: () => {},
+  updateScrollSyncAnchors: () => {},
   isFindBarOpen: () => true,
   refreshFindMatches: () => { counters.find += 1; },
   scheduleMirroredSelectionUpdate: () => { counters.mirror += 1; },
@@ -265,7 +278,9 @@ const context = {
 for (const name of [
   "updateEncodingControls",
   "prepareSourceChange",
+  "getAdaptivePreviewDebounceMs",
   "scheduleSourceRender",
+  "scheduleDeferredEditorMetrics",
   "runSourceChangePipeline",
   "pushDocumentUndoSnapshot",
   "applySourceTextChange",
@@ -290,16 +305,28 @@ for (const name of [
   vm.runInNewContext(`${code}\nthis[${JSON.stringify(name)}] = ${name};`, context);
 }
 
+context.fileState.unsaved = false;
 context.applySourceTextChange("after", 1, 6);
 assert.equal(context.source.value, "after", "programmatic replacement updates source text");
 assert.equal(counters.dirty, 1, "programmatic replacement marks the document dirty");
-assert.equal(counters.metrics, 1, "programmatic replacement runs editor metrics");
-assert.equal(counters.find, 1, "programmatic replacement refreshes find state once");
+assert.equal(counters.immediateMetrics, 1, "programmatic replacement runs immediate editor metrics");
+assert.equal(counters.find, 0, "find refresh waits for the 150ms deferred timer");
 assert.equal(counters.mirror, 1, "programmatic replacement refreshes selection mirror");
+assert.equal(counters.saveState, 1, "pipeline refreshes save-state bar on edit");
+assert.equal(counters.draft, 1, "pipeline schedules draft backup on edit");
 flushTimers();
+assert.equal(counters.find, 1, "programmatic replacement refreshes find state once after debounce");
 assert.equal(counters.render, 1, "programmatic replacement schedules preview rendering");
 
-Object.assign(counters, { dirty: 0, metrics: 0, find: 0, mirror: 0, render: 0 });
+// Subsequent edit while already unsaved skips redundant setDirtyState but keeps draft/saveState hooks running.
+context.applySourceTextChange("after2", 1, 6);
+assert.equal(counters.dirty, 1, "subsequent edit does not re-trigger setDirtyState while already dirty");
+assert.equal(counters.saveState, 2, "subsequent edit still refreshes save-state bar");
+assert.equal(counters.draft, 2, "subsequent edit still refreshes draft backup timer");
+flushTimers();
+
+Object.assign(counters, { dirty: 0, metrics: 0, immediateMetrics: 0, find: 0, mirror: 0, render: 0, saveState: 0, draft: 0 });
+context.fileState.unsaved = false;
 context.source.value = "日本";
 context.handleSourceCompositionStart();
 // The syntax-highlight overlay paints the text and `#source` is transparent underneath it, but the
@@ -308,13 +335,15 @@ context.handleSourceCompositionStart();
 assert.ok(shellClasses.has("is-composing"), "composition start marks the shell as composing");
 context.handleSourceInput({ isComposing: true });
 assert.equal(counters.dirty, 1, "IME input marks dirty immediately");
-assert.equal(counters.metrics, 0, "IME input defers metrics while composing");
+assert.equal(counters.immediateMetrics, 0, "IME input defers immediate metrics while composing");
+assert.equal(counters.draft, 1, "IME input schedules draft backup immediately");
 context.handleSourceCompositionEnd();
 assert.ok(!shellClasses.has("is-composing"), "composition end clears the composing marker");
-assert.equal(counters.metrics, 1, "IME composition end flushes metrics once");
+assert.equal(counters.immediateMetrics, 1, "IME composition end flushes immediate metrics once");
 context.handleSourceInput({ isComposing: false });
-assert.equal(counters.metrics, 1, "duplicate post-composition input is coalesced");
+assert.equal(counters.immediateMetrics, 1, "duplicate post-composition input is coalesced");
 flushTimers();
+assert.equal(counters.find, 1, "IME composition refreshes find once after debounce");
 assert.equal(counters.render, 1, "IME composition schedules one preview render");
 
 context.source.value = "first";
@@ -475,6 +504,7 @@ vm.runInNewContext(`
   const documentStates = new Map();
   let activeDocumentId = "document-a";
   let renderDebounceTimer = null;
+  let deferredMetricsTimer = 999;
   let findGeneration = 0;
   let regexFindRequestId = 0;
   let sourceIsComposing = false;

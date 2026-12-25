@@ -6671,6 +6671,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           previewScrollTop: 0,
           loadGeneration: 0,
           renderGeneration: 0,
+          metricsGeneration: 0,
           undoStack: [],
           redoStack: [],
           compositionSnapshot: null,
@@ -6754,6 +6755,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
         clearTimeout(renderDebounceTimer);
         renderDebounceTimer = null;
+        if (typeof deferredMetricsTimer !== "undefined") {
+          clearTimeout(deferredMetricsTimer);
+          deferredMetricsTimer = null;
+        }
         findGeneration += 1;
         regexFindRequestId += 1;
         disposeRegexFindWorker();
@@ -9128,8 +9133,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (o.tabSize) el.style.tabSize = style.tabSize || "4";
       }
 
+      let eofMarkerBaseLeft = null;
+      let eofMarkerBaseTop = null;
+
+      function repositionEofMarker() {
+        if (!eofMarkerEnabled || !source.value || eofMarkerBaseLeft === null || eofMarkerBaseTop === null) {
+          sourceEofMarker.style.display = "none";
+          return;
+        }
+        sourceEofMarker.textContent = "[EOF]";
+        sourceEofMarker.style.display = "block";
+        sourceEofMarker.style.transform = `translate(${eofMarkerBaseLeft - source.scrollLeft}px, ${eofMarkerBaseTop - source.scrollTop}px)`;
+      }
+
       function updateEofMarker() {
         if (!eofMarkerEnabled || !source.value) {
+          eofMarkerBaseLeft = null;
+          eofMarkerBaseTop = null;
           sourceEofMarker.style.display = "none";
           return;
         }
@@ -9137,6 +9157,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const padLeft = parseFloat(style.paddingLeft) || 0;
         const padTop = parseFloat(style.paddingTop) || 0;
         const padRight = parseFloat(style.paddingRight) || 0;
+        const count = lineRanges.length || 1;
+        const lastIndex = count - 1;
+        const lastLineText = lineRanges.length ? (lineRanges[lastIndex].text || "") : "";
+        const lastLineTop = padTop + getLineTop(lastIndex);
+        if (!lastLineText) {
+          eofMarkerBaseLeft = padLeft;
+          eofMarkerBaseTop = lastLineTop - 1;
+          repositionEofMarker();
+          return;
+        }
         const contentWidth = Math.max(1, source.clientWidth - padLeft - padRight);
         const probe = updateEofMarker.probe || (updateEofMarker.probe = document.createElement("div"));
         applySourceFontStyle(probe, style, contentWidth, { tabSize: true });
@@ -9144,17 +9174,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         markerProbe.textContent = "[EOF]";
         markerProbe.style.opacity = "0";
         markerProbe.style.pointerEvents = "none";
-        probe.appendChild(document.createTextNode(source.value || ""));
+        probe.appendChild(document.createTextNode(lastLineText));
         probe.appendChild(markerProbe);
         document.body.appendChild(probe);
         const probeRect = probe.getBoundingClientRect();
         const markerRect = markerProbe.getBoundingClientRect();
-        const left = padLeft + (markerRect.left - probeRect.left) - source.scrollLeft;
-        const top = padTop + (markerRect.top - probeRect.top) - source.scrollTop - 1;
+        eofMarkerBaseLeft = padLeft + (markerRect.left - probeRect.left);
+        eofMarkerBaseTop = lastLineTop + (markerRect.top - probeRect.top) - 1;
         probe.remove();
-        sourceEofMarker.textContent = "[EOF]";
-        sourceEofMarker.style.display = "block";
-        sourceEofMarker.style.transform = `translate(${left}px, ${top}px)`;
+        repositionEofMarker();
       }
 
       function getLogicalLineCount(text) {
@@ -10958,16 +10986,21 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       const SOURCE_HIGHLIGHT_LAYER_LIMIT_CHARS = 300000;
 
-      function createSourceLineElement(lineText, htmlContent = null) {
-        const lineEl = document.createElement("div");
-        lineEl.className = "source-line";
+      function setSourceLineElementContent(lineEl, lineText, htmlContent = null) {
         if (!lineText) {
+          lineEl.textContent = "";
           lineEl.appendChild(document.createElement("br"));
         } else if (htmlContent !== null) {
           lineEl.innerHTML = htmlContent;
         } else {
           lineEl.textContent = lineText;
         }
+      }
+
+      function createSourceLineElement(lineText, htmlContent = null) {
+        const lineEl = document.createElement("div");
+        lineEl.className = "source-line";
+        setSourceLineElementContent(lineEl, lineText, htmlContent);
         return lineEl;
       }
 
@@ -11015,9 +11048,142 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
       }
 
+      function updateSourceHighlightIncremental(text, prevRanges, nextRanges) {
+        const normalized = text || "";
+        if (normalized.length > SOURCE_HIGHLIGHT_LAYER_LIMIT_CHARS) {
+          if (sourceHighlightLineMode !== "off" || sourceScrollShell.classList.contains("syntax-highlight-on")) {
+            sourceScrollShell.classList.remove("syntax-highlight-on");
+            sourceHighlight.textContent = "";
+            sourceHighlightLineMode = "off";
+            sourceLineFenceStates = [];
+          }
+          return 0;
+        }
+        const syntaxEnabled = fileState.viewMode === "markdown"
+          && normalized.length <= SOURCE_HIGHLIGHT_SOFT_LIMIT_CHARS;
+        const wantMode = syntaxEnabled ? "syntax" : "plain";
+        const oldRanges = Array.isArray(prevRanges) ? prevRanges : [];
+        const newRanges = Array.isArray(nextRanges) && nextRanges.length ? nextRanges : getLineRanges(normalized);
+        if (
+          wantMode !== sourceHighlightLineMode
+          || !sourceScrollShell.classList.contains("syntax-highlight-on")
+          || sourceHighlight.children.length !== oldRanges.length
+          || sourceLineFenceStates.length !== oldRanges.length
+          || !oldRanges.length
+        ) {
+          renderSourceHighlight(normalized);
+          return newRanges.length;
+        }
+        const oldLen = oldRanges.length;
+        const newLen = newRanges.length;
+        let prefix = 0;
+        while (prefix < oldLen && prefix < newLen && oldRanges[prefix].text === newRanges[prefix].text) {
+          prefix += 1;
+        }
+        let suffix = 0;
+        while (
+          suffix < (oldLen - prefix)
+          && suffix < (newLen - prefix)
+          && oldRanges[oldLen - 1 - suffix].text === newRanges[newLen - 1 - suffix].text
+        ) {
+          suffix += 1;
+        }
+        const oldEnd = oldLen - suffix;
+        const newEnd = newLen - suffix;
+        if (prefix === oldEnd && prefix === newEnd) return 0;
+
+        const highlightLine = (lineText, prevFence) => {
+          if (syntaxEnabled && lineText.length <= SOURCE_HIGHLIGHT_SOFT_LIMIT_LINE_CHARS) {
+            const res = highlightMarkdownSourceLine(lineText, prevFence);
+            return {
+              html: lineText ? res.html : null,
+              fence: { inCodeFence: res.inCodeFence, fenceChar: res.fenceChar },
+            };
+          }
+          return { html: null, fence: prevFence };
+        };
+
+        let fence = prefix > 0 && sourceLineFenceStates[prefix - 1]
+          ? sourceLineFenceStates[prefix - 1]
+          : { inCodeFence: false, fenceChar: "" };
+        const oldExitFence = oldEnd > 0 && sourceLineFenceStates[oldEnd - 1]
+          ? sourceLineFenceStates[oldEnd - 1]
+          : { inCodeFence: false, fenceChar: "" };
+
+        const oldCount = oldEnd - prefix;
+        const newCount = newEnd - prefix;
+        const common = Math.min(oldCount, newCount);
+        const insertedFences = new Array(newCount);
+        let touched = 0;
+
+        for (let k = 0; k < common; k += 1) {
+          const lineText = newRanges[prefix + k].text || "";
+          const { html, fence: nextFence } = highlightLine(lineText, fence);
+          setSourceLineElementContent(sourceHighlight.children[prefix + k], lineText, html);
+          insertedFences[k] = nextFence;
+          fence = nextFence;
+          touched += 1;
+        }
+
+        if (newCount > oldCount) {
+          const frag = document.createDocumentFragment();
+          for (let k = common; k < newCount; k += 1) {
+            const lineText = newRanges[prefix + k].text || "";
+            const { html, fence: nextFence } = highlightLine(lineText, fence);
+            frag.appendChild(createSourceLineElement(lineText, html));
+            insertedFences[k] = nextFence;
+            fence = nextFence;
+            touched += 1;
+          }
+          const anchor = sourceHighlight.children[prefix + common] || null;
+          sourceHighlight.insertBefore(frag, anchor);
+        } else if (oldCount > newCount) {
+          const removeCount = oldCount - newCount;
+          for (let k = 0; k < removeCount; k += 1) {
+            const node = sourceHighlight.children[prefix + common];
+            if (node) node.remove();
+            touched += 1;
+          }
+        }
+
+        const tailFences = sourceLineFenceStates.slice(oldEnd);
+        sourceLineFenceStates = sourceLineFenceStates.slice(0, prefix).concat(insertedFences, tailFences);
+
+        if (
+          syntaxEnabled
+          && (fence.inCodeFence !== oldExitFence.inCodeFence || fence.fenceChar !== oldExitFence.fenceChar)
+        ) {
+          for (let i = newEnd; i < newLen; i += 1) {
+            const prevFenceAfter = sourceLineFenceStates[i];
+            const lineText = newRanges[i].text || "";
+            const { html, fence: nextFence } = highlightLine(lineText, fence);
+            setSourceLineElementContent(sourceHighlight.children[i], lineText, html);
+            sourceLineFenceStates[i] = nextFence;
+            fence = nextFence;
+            touched += 1;
+            if (
+              prevFenceAfter
+              && nextFence.inCodeFence === prevFenceAfter.inCodeFence
+              && nextFence.fenceChar === prevFenceAfter.fenceChar
+            ) {
+              break;
+            }
+          }
+        }
+        return touched;
+      }
+
+      let lastSourceScrollbarRight = -1;
+      let lastSourceScrollbarBottom = -1;
+
       function syncSourceOverlayMetrics() {
         const scrollbarRight = Math.max(0, source.offsetWidth - source.clientWidth);
         const scrollbarBottom = Math.max(0, source.offsetHeight - source.clientHeight);
+        if (scrollbarRight === lastSourceScrollbarRight && scrollbarBottom === lastSourceScrollbarBottom) {
+          return;
+        }
+        lastSourceScrollbarRight = scrollbarRight;
+        lastSourceScrollbarBottom = scrollbarBottom;
         const sourceEditorLayer = source.parentElement;
         if (sourceEditorLayer) {
           sourceEditorLayer.style.setProperty("--source-scrollbar-right", `${scrollbarRight}px`);
@@ -11284,7 +11450,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (targetTop < visibleTop || targetBottom > visibleBottom) {
           source.scrollTop = Math.max(0, targetTop - (source.clientHeight - lineHeight) / 2);
           updateSourceScrollChrome();
-          updateEofMarker();
+          repositionEofMarker();
         }
       }
 
@@ -11393,6 +11559,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function moveFindSelection(direction) {
         if (!isFindBarOpen()) return;
+        if (!findState.matches.length && !findState.pending && !findState.error && findInput.value) {
+          refreshFindMatches(source.selectionStart, true);
+          if (findState.pending) return;
+        }
         if (findState.pending || findState.error || !findState.matches.length) {
           findState.currentIndex = -1;
           updateFindCount();
@@ -11433,8 +11603,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           setReadOnlyMode(false);
           setAppDocumentTitle();
         }
-        setDirtyState(true);
+        if (!fileState.unsaved) setDirtyState(true);
         return true;
+      }
+
+      function getAdaptivePreviewDebounceMs() {
+        const base = typeof RENDER_DEBOUNCE_MS === "number" ? RENDER_DEBOUNCE_MS : 150;
+        const measured = typeof lastPreviewRenderMs === "number" ? lastPreviewRenderMs : 0;
+        return Math.max(base, Math.min(1000, Math.round(measured * 2)));
       }
 
       function scheduleSourceRender() {
@@ -11444,17 +11620,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         state.renderGeneration += 1;
         const generation = state.renderGeneration;
         const text = source.value;
+        const delayMs = typeof getAdaptivePreviewDebounceMs === "function"
+          ? getAdaptivePreviewDebounceMs()
+          : RENDER_DEBOUNCE_MS;
         clearTimeout(renderDebounceTimer);
         renderDebounceTimer = setTimeout(() => {
           const current = getDocumentState(documentId);
           if (!current || current.closed || activeDocumentId !== documentId || current.renderGeneration !== generation) return;
           renderContent(text);
-        }, RENDER_DEBOUNCE_MS);
+        }, delayMs);
       }
 
       function runSourceChangePipeline(options = {}) {
         const { defer = false } = options;
         if (!prepareSourceChange()) return false;
+        if (typeof renderSaveState === "function") renderSaveState();
+        const activeDoc = typeof getDocumentState === "function" ? getDocumentState() : null;
+        if (activeDoc && typeof scheduleDocumentDraftSave === "function") scheduleDocumentDraftSave(activeDoc);
         if (fileState.externalUpdatedAt) {
           fileState.externalUpdatedAt = null;
           if (typeof removeNotice === "function") removeNotice("fileChanged", activeDocumentId);
@@ -11467,8 +11649,24 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           return true;
         }
         sourceCompositionChanged = false;
-        updateEditorMetrics();
-        if (isFindBarOpen()) refreshFindMatches(source.selectionStart, true);
+        if (typeof findState !== "undefined" && findState) {
+          findState.matches = [];
+          findState.currentIndex = -1;
+          findState.capped = false;
+        }
+        if (isFindBarOpen() && typeof sourceFindHighlight !== "undefined" && sourceFindHighlight) {
+          sourceFindHighlight.textContent = "";
+        }
+        if (typeof updateEditorMetricsImmediate === "function") {
+          updateEditorMetricsImmediate(source.value);
+        } else {
+          updateEditorMetrics();
+        }
+        if (typeof scheduleDeferredEditorMetrics === "function") {
+          scheduleDeferredEditorMetrics();
+        } else if (isFindBarOpen()) {
+          refreshFindMatches(source.selectionStart, true);
+        }
         scheduleMirroredSelectionUpdate();
         scheduleSourceRender();
         return true;
@@ -11571,6 +11769,38 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           return;
         }
         moveFindSelection(e.shiftKey ? -1 : 1);
+      }
+
+      function updateEditorMetricsImmediate(text = source.value) {
+        const prevRanges = lineRanges;
+        const nextRanges = getLineRanges(text);
+        lineRanges = nextRanges;
+        updateSourceHighlightIncremental(text, prevRanges, nextRanges);
+        syncVisibleLineNumbers(true);
+        totalLinesStatus.textContent = t("ui", "totalLines").replace("{count}", nextRanges.length.toLocaleString());
+        updateSourceScrollChrome();
+      }
+
+      function scheduleDeferredEditorMetrics() {
+        const documentId = activeDocumentId;
+        const state = getDocumentState(documentId);
+        if (!state) return;
+        state.metricsGeneration = (state.metricsGeneration || 0) + 1;
+        const generation = state.metricsGeneration;
+        const text = source.value;
+        const delayMs = typeof DEFERRED_METRICS_DEBOUNCE_MS === "number" ? DEFERRED_METRICS_DEBOUNCE_MS : 150;
+        clearTimeout(deferredMetricsTimer);
+        deferredMetricsTimer = setTimeout(() => {
+          deferredMetricsTimer = null;
+          const current = getDocumentState(documentId);
+          if (!current || current.closed || activeDocumentId !== documentId || current.metricsGeneration !== generation) return;
+          if (isFindBarOpen()) refreshFindMatches(source.selectionStart, true);
+          updateByteCountStatus(text);
+          updateTextMetrics(text);
+          scheduleOutlineRefresh();
+          updateEofMarker();
+          updateScrollSyncAnchors();
+        }, delayMs);
       }
 
       function updateEditorMetrics() {
@@ -12262,10 +12492,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function renderContent(text, options = {}) {
         if (fileState.viewMode === "plain") {
+          lastPreviewRenderMs = 0;
           renderPlainTextNotice();
           return;
         }
+        const startedAt = typeof performance !== "undefined" ? performance.now() : 0;
         renderMarkdown(text, options);
+        if (typeof performance !== "undefined") {
+          lastPreviewRenderMs = Math.max(0, performance.now() - startedAt);
+        }
       }
 
       const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -12671,7 +12906,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (key && scrollSyncEchoTop[key] === next) scrollSyncEchoTop[key] = el.scrollTop;
         if (el === source) {
           updateSourceScrollChrome();
-          updateEofMarker();
+          repositionEofMarker();
         }
       }
 
@@ -20307,6 +20542,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       let renderDebounceTimer = null;
       const RENDER_DEBOUNCE_MS = 150;
+      let deferredMetricsTimer = null;
+      const DEFERRED_METRICS_DEBOUNCE_MS = 150;
+      let lastPreviewRenderMs = 0;
       function handleSourceCompositionStart() {
         const state = getDocumentState();
         if (state) {
@@ -20506,7 +20744,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       source.addEventListener("scroll", () => {
         updateSourceScrollChrome();
         syncScroll(source, preview);
-        updateEofMarker();
+        repositionEofMarker();
       });
 
       if (typeof ResizeObserver === "function") {
@@ -20567,9 +20805,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       replaceOneBtn.addEventListener("click", replaceCurrentMatch);
       replaceAllBtn.addEventListener("click", replaceAllMatches);
       findReplaceBar.addEventListener("keydown", handleFindKeydown);
-      source.addEventListener("select", () => updateTextMetrics());
-      source.addEventListener("keyup", () => updateTextMetrics());
-      source.addEventListener("mouseup", () => updateTextMetrics());
+      source.addEventListener("select", () => updateSelectionCountStatus());
+      source.addEventListener("keyup", () => updateSelectionCountStatus());
+      source.addEventListener("mouseup", () => updateSelectionCountStatus());
       openFindBtn.addEventListener("click", () => openFindBar(false));
       openReplaceBtn.addEventListener("click", () => openFindBar(true));
 
@@ -21744,14 +21982,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return (latin ? latin.length : 0) + (cjk ? cjk.reduce((n, chunk) => n + chunk.length, 0) : 0);
       }
 
-      function updateTextMetrics(text = source.value) {
-        if (!charCountStatus) return;
-        const chars = countCodePoints(text);
-        const words = countWords(text);
-        const minutes = chars === 0 ? 0 : Math.max(1, Math.ceil(chars / READING_CHARS_PER_MIN));
-        charCountStatus.textContent = t("ui", "charCount").replace("{count}", chars.toLocaleString());
-        wordCountStatus.textContent = t("ui", "wordCount").replace("{count}", words.toLocaleString());
-        readingTimeStatus.textContent = t("ui", "readingTime").replace("{min}", String(minutes));
+      function updateSelectionCountStatus() {
+        if (!selectionCountStatus) return;
         const selStart = source.selectionStart || 0;
         const selEnd = source.selectionEnd || 0;
         const selLen = Math.abs(selEnd - selStart);
@@ -21762,6 +21994,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           selectionCountStatus.style.display = "none";
           selectionCountStatus.textContent = "";
         }
+      }
+
+      function updateTextMetrics(text = source.value) {
+        if (!charCountStatus) return;
+        const chars = countCodePoints(text);
+        const words = countWords(text);
+        const minutes = chars === 0 ? 0 : Math.max(1, Math.ceil(chars / READING_CHARS_PER_MIN));
+        charCountStatus.textContent = t("ui", "charCount").replace("{count}", chars.toLocaleString());
+        wordCountStatus.textContent = t("ui", "wordCount").replace("{count}", words.toLocaleString());
+        readingTimeStatus.textContent = t("ui", "readingTime").replace("{min}", String(minutes));
+        updateSelectionCountStatus();
       }
 
       function setBaselineText(text) {

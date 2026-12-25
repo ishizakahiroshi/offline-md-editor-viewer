@@ -463,6 +463,7 @@ saveContext.documentStates = new Map([
   ["document-b", { id: "document-b", text: "B edited", handle: { requestPermission: async () => "granted" }, readOnly: false, closed: false, unsaved: true }],
 ]);
 saveContext.getDocumentState = (id = saveContext.activeDocumentId) => saveContext.documentStates.get(id) || null;
+vm.runInNewContext(`${extractFunction("createSaveError")}\nthis.createSaveError = createSaveError;`, saveContext);
 vm.runInNewContext(`${extractFunction("saveFile")}\nthis.saveFile = saveFile;`, saveContext);
 const saveA = saveContext.saveFile();
 saveContext.activeDocumentId = "document-b";
@@ -502,7 +503,7 @@ const waiting = new Promise(resolve => {
 });
 const pendingSave = saveContext.saveFile();
 await waiting;
-await assert.rejects(saveContext.saveFile(), /stale/);
+await assert.rejects(saveContext.saveFile(), { message: "stale", code: "SAVE_IN_PROGRESS" });
 saveContext.source.value = "B newer";
 releaseWrite();
 await pendingSave;
@@ -522,8 +523,14 @@ await saveContext.saveFile();
 assert.equal(b.unsaved, true);
 assert.equal(b.saveInProgress, false);
 saveContext.readSaveTarget = async () => new TextEncoder().encode("changed by another editor").buffer;
-await assert.rejects(saveContext.saveFile(), /conflict/);
+await assert.rejects(saveContext.saveFile(), { message: "conflict", code: "FILE_CHANGED" });
 assert.equal(b.baselineText, "B before");
+// The desktop edition reports a deleted file as null: say that it is gone instead of creating it.
+saveContext.readSaveTarget = async () => null;
+await assert.rejects(saveContext.saveFile(), { message: "saveCauseNotFound", code: "FILE_NOT_FOUND" });
+assert.equal(b.baselineText, "B before");
+assert.equal(b.unsaved, true);
+saveContext.readSaveTarget = async () => new TextEncoder().encode("changed by another editor").buffer;
 
 // A Save As picker can return another handle for the file already open.
 const pickerClone = { requestPermission: async () => "granted" };
@@ -608,8 +615,8 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
         },
       },
     });
-    for (const name of ["applyLineEnding", "encodeFileContent", "equalFileBytes", "readSaveTarget", "writeFileHandleBytes",
-      "getSuggestedSaveName", "refillPickedFile", "ensureWritableHandle", "saveFile"]) {
+    for (const name of ["applyLineEnding", "encodeFileContent", "equalFileBytes", "createSaveError", "readSaveTarget",
+      "writeFileHandleBytes", "getSuggestedSaveName", "refillPickedFile", "ensureWritableHandle", "saveFile"]) {
       vm.runInContext(extractFunction(name), context);
     }
     return { context, state, file, other, picked, log, questions, statuses,
@@ -702,31 +709,94 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   }
 
   // Desktop edition: its dialog leaves the file alone, so nothing is read before it.
-  const desktop = makePicker({ onDisk: "opened text", isTauri: true });
-  const calls = [];
-  Object.assign(desktop.state.handle, { tauriPath: "C:\\notes\\note.md" });
-  Object.assign(desktop.context, {
-    TAURI_RAW_PATH_HEADER: "x-path",
-    normalizePathForCompare: value => String(value).toLowerCase(),
-    getTauriFileHandle: path => ({ name: "note.md", tauriPath: path }),
-    getPathDirectoryName: () => "C:\\notes",
-    encodeTauriPathHeader: value => value,
-    hashFileBytes: async () => "hash",
-    bytesToArrayBuffer: value => value,
-    invokeTauri: async command => {
-      calls.push(command);
-      if (command === "desktop_save_file_dialog") return "C:\\notes\\note.md";
-      if (command === "desktop_save_target_exists") return true;
-      return bytes("opened text").buffer;
-    },
-    invokeTauriRaw: async command => { calls.push(command); },
-  });
+  const makeDesktop = ({ exists = true } = {}) => {
+    const desktop = makePicker({ onDisk: "opened text", isTauri: true });
+    const calls = [];
+    const written = [];
+    Object.assign(desktop.state.handle, { tauriPath: "C:\\notes\\note.md" });
+    Object.assign(desktop.context, {
+      TAURI_RAW_PATH_HEADER: "x-path",
+      normalizePathForCompare: value => String(value).toLowerCase(),
+      getTauriFileHandle: path => ({ name: "note.md", tauriPath: path }),
+      getPathDirectoryName: () => "C:\\notes",
+      encodeTauriPathHeader: value => value,
+      hashFileBytes: async () => "hash",
+      bytesToArrayBuffer: value => value,
+      invokeTauri: async command => {
+        calls.push(command);
+        if (command === "desktop_save_file_dialog") return "C:\\notes\\note.md";
+        if (command === "desktop_save_target_exists") return exists;
+        return bytes("opened text").buffer;
+      },
+      invokeTauriRaw: async (command, data, headers) => {
+        calls.push(command);
+        written.push({ path: headers["x-path"], expected: headers["x-expected-version"], text: new TextDecoder().decode(data) });
+      },
+    });
+    return { ...desktop, calls, written };
+  };
+  const desktop = makeDesktop();
   await desktop.context.saveFile({ forcePick: true });
-  assert.deepEqual(calls, ["desktop_save_file_dialog", "desktop_save_target_exists", "desktop_read_file_bytes",
+  assert.deepEqual(desktop.calls, ["desktop_save_file_dialog", "desktop_save_target_exists", "desktop_read_file_bytes",
     "desktop_write_file_bytes"], "the desktop dialog comes before any read");
   assert.deepEqual(desktop.questions.map(question => question.text), ["saveHint"], "the desktop edition asks as before");
   assert.equal(desktop.statuses.some(status => /pickReplacesContent/.test(status.text)), false,
     "the desktop edition does not show the browser's note");
+
+  // Desktop edition, the open file was deleted: Save stops, Save As to the same place creates it again.
+  const deleted = makeDesktop({ exists: false });
+  await assert.rejects(deleted.context.saveFile(), { code: "FILE_NOT_FOUND" });
+  assert.deepEqual(deleted.written, [], "Save does not create the deleted file again");
+  await deleted.context.saveFile({ forcePick: true });
+  assert.deepEqual(deleted.written, [{ path: "C:\\notes\\note.md", expected: "new", text: "my text" }],
+    "Save As to the same path creates the file again");
+  assert.equal(deleted.state.unsaved, false);
+}
+
+// Save failures are named by their cause. The desktop code, the browser's exception and the number
+// Windows adds to its own message must all lead to the same text.
+{
+  const shown = [];
+  const failure = vm.createContext({
+    t: (_group, key) => key, editingText: key => key,
+    setStatus: (text, level) => { shown.push({ text, level }); },
+  });
+  const tableStart = html.indexOf("const SAVE_ERROR_NAMES = {");
+  assert.notEqual(tableStart, -1, "save error table not found");
+  vm.runInContext(html.slice(tableStart, html.indexOf("function createSaveError(", tableStart)), failure);
+  for (const name of ["parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError", "reportSaveFailure"]) {
+    vm.runInContext(extractFunction(name), failure);
+  }
+  const named = name => Object.assign(new Error("English text from the browser"), { name, code: 8 });
+  const osError = number => `Der Prozess kann nicht auf die Datei zugreifen. (os error ${number})`;
+  for (const [cause, text, errors] of [
+    ["PERMISSION_DENIED", "saveCausePermission", [named("NotAllowedError")]],
+    ["FILE_LOCKED", "saveCauseLocked", ["FILE_LOCKED: The file is in use", named("NoModificationAllowedError"), osError(5), osError(32), osError(33)]],
+    ["FILE_NOT_FOUND", "saveCauseNotFound", ["FILE_NOT_FOUND: The file", named("NotFoundError"), osError(2), osError(3),
+      failure.createSaveError("FILE_NOT_FOUND", "text")]],
+    ["DISK_FULL", "saveCauseDiskFull", ["DISK_FULL: There is not", named("QuotaExceededError"), osError(39), osError(112)]],
+    ["FILE_CHANGED", "conflict", ["FILE_CHANGED: File changed on disk.", failure.createSaveError("FILE_CHANGED", "text")]],
+    ["NOT_AUTHORIZED", "saveCauseNotAuthorized", ["NOT_AUTHORIZED: Path is outside the authorized workspace folders."]],
+  ]) {
+    for (const error of errors) {
+      assert.equal(failure.getSaveErrorCode(error), cause, `cause of ${error}`);
+      failure.reportSaveFailure(error);
+      assert.deepEqual(shown.pop(), { text: "saveFailed" + text, level: true }, `text for ${error}`);
+    }
+  }
+  // An unknown failure keeps its own text, and a second save while one is running says nothing.
+  for (const error of [new Error("Symbolic links are not supported."), "Symbolic links are not supported."]) {
+    assert.equal(failure.getSaveErrorCode(error), "");
+    failure.reportSaveFailure(error);
+    assert.deepEqual(shown.pop(), { text: "saveFailedSymbolic links are not supported.", level: true });
+  }
+  failure.reportSaveFailure(failure.createSaveError("SAVE_IN_PROGRESS", "stale"));
+  assert.deepEqual(shown, [], "pressing Ctrl+S twice is not a failure");
+
+  // The save buttons, the shortcut and the closing tab all report through this one function.
+  assert.equal(html.match(/t\("status", "saveFailed"\)/g).length, 1, "save failures are shown in one place");
+  assert.equal(html.match(/\.catch\(reportSaveFailure\)/g).length, 3);
+  assert.match(extractFunction("requestCloseDocument"), /catch \(err\) \{\s*reportSaveFailure\(err\);/);
 }
 
 // Exercise a full successful legacy-encoding save with the bundled codec and

@@ -656,18 +656,17 @@ fn desktop_workspace_file_exists(
     }
 }
 
-fn publish_new_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn publish_new_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut output = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
-        .open(path)
-        .map_err(|err| err.to_string())?;
+        .open(path)?;
     let result = output.write_all(bytes).and_then(|_| output.sync_all());
     drop(output);
     if result.is_err() {
         let _ = fs::remove_file(path);
     }
-    result.map_err(|err| err.to_string())
+    result
 }
 
 #[tauri::command]
@@ -701,7 +700,7 @@ fn desktop_create_png(
     if bytes.len() as u64 > MAX_FILE_BYTES || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err("Expected a PNG within the file size limit.".into());
     }
-    publish_new_bytes(&canonical, bytes.as_ref())
+    publish_new_bytes(&canonical, bytes.as_ref()).map_err(|err| err.to_string())
 }
 
 fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -710,9 +709,37 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
 
 const ATOMIC_WRITE_TEMP_PREFIX: &str = ".offline-md-editor-viewer-save-";
 
+const FILE_CHANGED_ERROR: &str =
+    "FILE_CHANGED: File changed on disk. Use Save As to keep both versions.";
+
+// Save errors carry a machine-readable prefix, like `ALREADY_EXISTS:`. The frontend shows its own
+// text for each code in the chosen language, so the text here stays in English.
+fn describe_write_error(err: &io::Error) -> String {
+    match err.raw_os_error() {
+        // BUG-RS-010: Windows answers 5 (ERROR_ACCESS_DENIED) when another process holds the file
+        // and also when the file is read-only, so the text names both.
+        Some(5) | Some(32) | Some(33) => format!(
+            "FILE_LOCKED: The file is in use by another app or write-protected. \
+             The file on disk was not changed: {err}"
+        ),
+        // `ErrorKind::StorageFull` is newer than the supported Rust version.
+        Some(39) | Some(112) => format!("DISK_FULL: There is not enough free space: {err}"),
+        _ if err.kind() == io::ErrorKind::NotFound => {
+            format!("FILE_NOT_FOUND: The file or its folder was not found: {err}")
+        }
+        _ => err.to_string(),
+    }
+}
+
 fn atomic_write_checked(path: &Path, data: &[u8], expected: Option<&str>) -> Result<(), String> {
     if expected == Some("new") {
-        return publish_new_bytes(path, data);
+        return publish_new_bytes(path, data).map_err(|err| {
+            if is_already_exists_error(&err) {
+                FILE_CHANGED_ERROR.to_string()
+            } else {
+                describe_write_error(&err)
+            }
+        });
     }
     let parent = path
         .parent()
@@ -731,35 +758,24 @@ fn atomic_write_checked(path: &Path, data: &[u8], expected: Option<&str>) -> Res
     let tmp_path = parent.join(format!("{}{}-{}.tmp", ATOMIC_WRITE_TEMP_PREFIX, pid, nanos));
 
     let result = (|| -> Result<(), String> {
-        let mut file = fs::File::create(&tmp_path).map_err(|err| err.to_string())?;
-        file.write_all(data).map_err(|err| err.to_string())?;
-        file.flush().map_err(|err| err.to_string())?;
-        file.sync_all().map_err(|err| err.to_string())?;
+        let mut file = fs::File::create(&tmp_path).map_err(|err| describe_write_error(&err))?;
+        file.write_all(data)
+            .map_err(|err| describe_write_error(&err))?;
+        file.flush().map_err(|err| describe_write_error(&err))?;
+        file.sync_all().map_err(|err| describe_write_error(&err))?;
         drop(file);
         if let Some(version) = expected {
             use sha2::{Digest, Sha256};
-            let original = fs::File::open(path).map_err(|err| err.to_string())?;
+            let original = fs::File::open(path).map_err(|err| describe_write_error(&err))?;
             let mut digest = Sha256::new();
             let mut limited = std::io::Read::take(original, MAX_FILE_BYTES + 1);
-            let len = std::io::copy(&mut limited, &mut digest).map_err(|err| err.to_string())?;
+            let len = std::io::copy(&mut limited, &mut digest)
+                .map_err(|err| describe_write_error(&err))?;
             if len > MAX_FILE_BYTES || format!("{:x}", digest.finalize()) != version {
-                return Err("File changed on disk. Use Save As to keep both versions.".to_string());
+                return Err(FILE_CHANGED_ERROR.to_string());
             }
         }
-        fs::rename(&tmp_path, path).map_err(|err| {
-            // Windows で対象ファイルが他プロセスにロックされていると ACCESS_DENIED で失敗する。
-            // 原本は保持されるため、ユーザーが状況を把握しやすい文脈付きメッセージへ整形する。
-            // BUG-RS-010。
-            let raw = err.raw_os_error();
-            if raw == Some(5) || raw == Some(32) || raw == Some(33) {
-                format!(
-                    "保存に失敗しました。対象ファイルが他のアプリで開かれていないか確認してください（原本は保持されています）: {}",
-                    err
-                )
-            } else {
-                err.to_string()
-            }
-        })?;
+        fs::rename(&tmp_path, path).map_err(|err| describe_write_error(&err))?;
         Ok(())
     })();
 
@@ -2168,13 +2184,21 @@ mod tests {
         let path = root.join("document.md");
         fs::write(&path, b"current").unwrap();
         let stale = format!("{:x}", Sha256::digest(b"old"));
-        assert!(atomic_write_checked(&path, b"new", Some(&stale)).is_err());
-        assert!(atomic_write_checked(&path, b"new", Some("new")).is_err());
+        for expected in [stale.as_str(), "new"] {
+            let error = atomic_write_checked(&path, b"new", Some(expected)).unwrap_err();
+            assert!(error.starts_with("FILE_CHANGED: "), "{expected}: {error}");
+        }
         assert!(publish_new_bytes(&path, b"new png").is_err());
         assert_eq!(fs::read(&path).unwrap(), b"current");
         let current = format!("{:x}", Sha256::digest(b"current"));
         atomic_write_checked(&path, b"new", Some(&current)).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
+
+        // Deleted after it was opened: reported as missing, and not created again silently.
+        fs::remove_file(&path).unwrap();
+        let error = atomic_write_checked(&path, b"newer", Some(&current)).unwrap_err();
+        assert!(error.starts_with("FILE_NOT_FOUND: "), "{error}");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -2420,8 +2444,9 @@ mod tests {
         perms.set_readonly(true);
         fs::set_permissions(&target, perms).expect("set readonly");
 
-        let result = atomic_write(&target, b"# replaced\n");
-        assert!(result.is_err(), "writing to a read-only target must fail");
+        let error = atomic_write(&target, b"# replaced\n")
+            .expect_err("writing to a read-only target must fail");
+        assert!(error.starts_with("FILE_LOCKED: "), "{error}");
 
         let after = fs::read(&target).expect("read target");
         assert_eq!(after, original, "the original file must be preserved");
@@ -2446,6 +2471,53 @@ mod tests {
             let _ = fs::set_permissions(&target, perms);
         }
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_by_another_app_is_reported_as_locked_and_kept() {
+        use sha2::{Digest, Sha256};
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = test_directory("held-by-another-app");
+        let path = root.join("document.md");
+        fs::write(&path, b"current").unwrap();
+        let current = format!("{:x}", Sha256::digest(b"current"));
+        // 1 = other apps may only read it (FILE_SHARE_READ), 0 = they may not even read it.
+        for share_mode in [1, 0] {
+            let holder = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(share_mode)
+                .open(&path)
+                .unwrap();
+            let error = atomic_write_checked(&path, b"new", Some(&current)).unwrap_err();
+            assert!(error.starts_with("FILE_LOCKED: "), "{share_mode}: {error}");
+            drop(holder);
+            assert_eq!(fs::read(&path).unwrap(), b"current");
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        }
+        atomic_write_checked(&path, b"new", Some(&current)).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn write_errors_carry_a_code_the_frontend_can_translate() {
+        for (raw, prefix) in [
+            (5, "FILE_LOCKED: "),
+            (32, "FILE_LOCKED: "),
+            (33, "FILE_LOCKED: "),
+            (39, "DISK_FULL: "),
+            (112, "DISK_FULL: "),
+            (2, "FILE_NOT_FOUND: "),
+            (3, "FILE_NOT_FOUND: "),
+        ] {
+            let text = describe_write_error(&io::Error::from_raw_os_error(raw));
+            assert!(text.starts_with(prefix), "{raw}: {text}");
+        }
+        // Anything else keeps the text of the system.
+        assert_eq!(
+            describe_write_error(&io::Error::other("something else")),
+            "something else"
+        );
     }
 
     #[test]

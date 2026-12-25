@@ -484,7 +484,6 @@
     .notice-details {
       flex: 1 0 100%;
       margin: 0;
-      color: var(--muted);
       font-family: var(--mono-font);
       overflow-wrap: anywhere;
     }
@@ -2157,22 +2156,49 @@
       font-size: 0.75rem;
       flex-shrink: 0;
     }
+    /* 保存するたびに帯の段が増え減りして本文の下の端が動かないよう、文もボタンも、出ていないときから
+       いちばん長いときの幅を取っておく。左端に見せるが、本文の次の Tab で「保存前に戻す」へ
+       移らないよう、HTML では帯の最後に置く。 */
     .save-state {
       display: flex;
+      flex-wrap: wrap;
+      order: -1;
       align-items: center;
       gap: 6px;
+      min-width: 0;
       min-height: 22px;
       color: var(--text);
       font-weight: 700;
       line-height: 22px;
     }
-    .save-state.is-unsaved {
-      color: var(--accent);
+    .save-state[hidden],
+    .save-state button[hidden] {
+      visibility: hidden;
     }
-    .save-state[hidden] {
-      display: none;
+    .save-state-text {
+      display: grid;
+      font-variant-numeric: tabular-nums;
+    }
+    .save-state-text > span,
+    .save-state-text::before,
+    .save-state-text::after {
+      grid-area: 1 / 1;
+    }
+    .save-state-text::before,
+    .save-state-text::after {
+      visibility: hidden;
+    }
+    .save-state-text::before {
+      content: attr(data-unsaved);
+    }
+    .save-state-text::after {
+      content: attr(data-saved);
+    }
+    .save-state.is-unsaved .save-state-text {
+      color: color-mix(in srgb, var(--accent) 80%, var(--text));
     }
     .save-state button {
+      display: inline-block;
       height: 22px;
       padding: 0 8px;
       border: 1px solid var(--line);
@@ -2184,9 +2210,6 @@
       line-height: 20px;
       white-space: nowrap;
       cursor: pointer;
-    }
-    .save-state button[hidden] {
-      display: none;
     }
     .save-state button:hover {
       border-color: var(--accent);
@@ -5425,10 +5448,6 @@
           </div>
         </div>
         <div class="file-status-bar" id="fileStatusBar" style="display:none">
-          <div id="saveStateGroup" class="save-state" hidden>
-            <span id="saveStateText"></span>
-            <button id="undoSaveBtn" type="button" hidden></button>
-          </div>
           <select id="encodingSelect" class="status-encoding-select" disabled>
             <option value="auto">Auto</option>
             <option value="utf-8">UTF-8</option>
@@ -5457,6 +5476,10 @@
           <span id="wordCountStatus" class="status-metric"></span>
           <span id="readingTimeStatus" class="status-metric"></span>
           <span id="selectionCountStatus" class="status-metric" style="display:none"></span>
+          <div id="saveStateGroup" class="save-state" hidden>
+            <div class="save-state-text"><span id="saveStateText"></span></div>
+            <button id="undoSaveBtn" type="button" hidden></button>
+          </div>
         </div>
       </section>
 
@@ -8738,6 +8761,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           preview.textContent = t("preview", "initial");
         }
         undoSaveBtn.textContent = t("ui", "undoSave");
+        reserveSaveStateWidth();
         setDirtyState(fileState.unsaved);
         renderNotices();
         if (!fileState.hasContent) {
@@ -12302,6 +12326,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         saveStateText.textContent = text;
         saveStateGroup.classList.toggle("is-unsaved", state.unsaved && !isDownloadCurrent(state));
         saveStateGroup.hidden = !text && !canUndo;
+      }
+
+      // 下の帯の左端に、保存の状態のいちばん長い文と「保存前に戻す」が入る幅を、先に取っておく。
+      function reserveSaveStateWidth() {
+        const { dataset } = saveStateText.parentElement;
+        const at = new Date(2000, 0, 1, 10, 0).getTime();
+        dataset.unsaved = `● ${t("ui", "unsavedDocument")}`;
+        dataset.saved = supportsFsAccess ? getSavedAtLabel(at)
+          : getDownloadedAtLabel({ buffer: true, download: { at } });
+        undoSaveBtn.style.display = supportsFsAccess ? "" : "none";
       }
 
       function setDirtyState(isDirty) {

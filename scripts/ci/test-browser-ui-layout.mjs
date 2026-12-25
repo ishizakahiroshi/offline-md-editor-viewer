@@ -25,6 +25,52 @@ console.log("OK UI layout structure");
 if (process.argv[2] === "--chromium") {
   const temp = mkdtempSync(join(tmpdir(), "md-ui-layout-"));
   try {
+    // One file in memory behind the browser's save dialog, so that the page really saves. Neither the
+    // file nor the save history touches the disk: Chrome's virtual time does not wait for that.
+    const fakeFile = `
+      <script>
+        window.showOpenFilePicker = async () => [];
+        Object.defineProperty(window, "indexedDB", { value: { open() {
+          const request = { error: new Error("no database in this test") };
+          setTimeout(() => request.onerror(), 0);
+          return request;
+        } } });
+        window.showSaveFilePicker = async () => {
+          let data = new Uint8Array(0);
+          const handle = {
+            kind: "file", name: "note.md", isSameEntry: async other => other === handle, requestPermission: async () => "granted",
+            getFile: async () => ({ name: "note.md", size: data.length, arrayBuffer: async () => data.slice().buffer }),
+            createWritable: async () => ({ write: async next => { data = new Uint8Array(next).slice(); }, close: async () => {}, abort: async () => {} })
+          };
+          return handle;
+        };
+      </script>
+    `;
+    const saveSteps = `
+      const check = (condition, message) => { if (!condition) throw new Error(message); };
+      const byId = id => document.getElementById(id);
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const layout = document.querySelector(".layout");
+      const fileStatusBar = byId("fileStatusBar");
+      ${extractFunction("isSaveStateVisible")}
+      const type = () => {
+        byId("source").focus();
+        document.execCommand("insertText", false, "x");
+        check(!byId("saveStateGroup").hidden && byId("saveStateText").textContent.startsWith("●"), "typing is shown as unsaved");
+      };
+      const save = async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
+        for (let i = 0; i < 40 && !byId("saveStateText").textContent.startsWith("✓"); i += 1) {
+          await wait(25);
+          // The page asks for a click before it opens the dialog, as no real key was pressed, and says
+          // that the save history cannot be written.
+          if (!byId("confirmOverlay").hidden) byId("confirmOkBtn").click();
+        }
+        check(byId("saveStateText").textContent.startsWith("✓"), "the save is shown: " + byId("saveStateText").textContent);
+      };
+    `;
+    const report = `.then(() => "passed", error => String(error.message || error))
+      .then(result => { document.documentElement.dataset.uiLayoutTest = result; });`;
     const checks = `
       <script>
         window.addEventListener("load", () => setTimeout(() => {
@@ -115,19 +161,121 @@ if (process.argv[2] === "--chromium") {
         }, 100));
       </script>
     `;
-    const fixture = join(temp, "ui-layout.html");
+    // Side by side: the state of the save is in the status bar.
+    const saveChecks = `
+      <script>
+        window.addEventListener("load", () => setTimeout(() => { (async () => {
+          ${saveSteps}
+          const group = byId("saveStateGroup"), undo = byId("undoSaveBtn");
+          type();
+          check(isSaveStateVisible(), "the status bar is on screen next to the preview");
+          // The bar keeps its height when the document is opened, edited and saved, whatever its width:
+          // otherwise the last lines of the text move at every save.
+          const heights = async () => {
+            const result = {};
+            for (const lang of ["en", "ja", "de", "ru"]) {
+              byId("langSelect").value = lang;
+              byId("langSelect").dispatchEvent(new Event("change", { bubbles: true }));
+              for (let width = 340; width <= 900; width += 20) {
+                fileStatusBar.style.width = width + "px";
+                result[lang + " " + width] = fileStatusBar.getBoundingClientRect().height;
+                check(fileStatusBar.scrollWidth <= fileStatusBar.clientWidth, "nothing is cut off in " + lang + " at " + width);
+              }
+            }
+            fileStatusBar.style.width = "";
+            return result;
+          };
+          const steps = { unsaved: await heights() };
+          group.hidden = true;
+          steps.opened = await heights();
+          await save();
+          check(undo.hidden, "a new file has nothing to go back to");
+          type();
+          await save();
+          check(!undo.hidden && getComputedStyle(undo).visibility === "visible", "the second save can be undone");
+          steps.saved = await heights();
+          type();
+          check(!undo.hidden, "and still can while typing goes on");
+          steps.edited = await heights();
+          for (const [step, result] of Object.entries(steps)) for (const [place, height] of Object.entries(result)) {
+            check(height === steps.saved[place], place + "px: " + step + " " + height + ", saved " + steps.saved[place]);
+          }
+          // Tab from the text must not land on the button that rewrites the file: Space would press it.
+          const stops = [...document.querySelectorAll("textarea, button, select, input, a[href], [tabindex]")]
+            .filter(item => item.tabIndex >= 0 && !item.disabled && item.checkVisibility({ visibilityProperty: true }));
+          check(stops[stops.indexOf(byId("source")) + 1] === byId("encodingSelect"), "Tab from the text goes to the encoding first");
+          check(group.getBoundingClientRect().left <= byId("encodingSelect").getBoundingClientRect().left, "the state is at the left end");
+          // Text on the bar and in a red notice stays readable in every theme.
+          const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const luminance = (...layers) => {
+            canvas.clearRect(0, 0, 1, 1);
+            for (const layer of layers) { canvas.fillStyle = layer; canvas.fillRect(0, 0, 1, 1); }
+            const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map(value => {
+              value /= 255;
+              return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          const notice = document.createElement("div");
+          notice.className = "notice is-error";
+          notice.innerHTML = '<p class="notice-details">QuotaExceededError</p>';
+          byId("noticeArea").append(notice);
+          const colorOf = (element, name) => getComputedStyle(element)[name];
+          for (const theme of ["dark", "blue", "light"]) {
+            document.documentElement.dataset.theme = theme;
+            const tint = /rgba\\([^)]*\\)/.exec(colorOf(notice, "backgroundImage"))[0];
+            for (const [name, ratio] of [
+              ["unsaved mark", contrast(luminance(colorOf(byId("saveStateText"), "color")), luminance(colorOf(fileStatusBar, "backgroundColor")))],
+              ["notice details", contrast(luminance(colorOf(notice.firstChild, "color")), luminance(colorOf(notice, "backgroundColor"), tint))],
+            ]) check(ratio >= 4.5, name + " in " + theme + ": " + ratio.toFixed(2));
+          }
+          notice.remove();
+          // Without the source panel, nothing of the status bar is on screen: the notice takes over.
+          byId("toggleSourceBtn").querySelector("input").click();
+          check(!isSaveStateVisible(), "the status bar is gone with the source panel");
+          check(document.querySelectorAll("#noticeArea .notice").length === 0, "no notice is needed while the bar is on screen");
+        })()${report} }, 100));
+      </script>
+    `;
+    // Small window: the panels are stacked and the status bar is below the visible part.
+    const stackedChecks = `
+      <script>
+        window.addEventListener("load", () => setTimeout(() => { (async () => {
+          ${saveSteps}
+          type();
+          const rect = fileStatusBar.getBoundingClientRect();
+          check(rect.height > 0 && rect.top >= layout.getBoundingClientRect().bottom, "the status bar is below the visible part");
+          check(!isSaveStateVisible(), "and does not count as visible");
+          await save();
+          type();
+          await save();
+          const titles = () => [...document.querySelectorAll("#noticeArea .notice strong")].map(item => item.textContent[0]).join();
+          check(titles() === "✓", "a notice says that the text was saved: " + titles());
+          type();
+          check(titles() === "●", "and stops saying so as soon as typing goes on: " + titles());
+        })()${report} }, 100));
+      </script>
+    `;
     cpSync(new URL("../../apps/browser/lib/", import.meta.url), join(temp, "lib"), { recursive: true });
-    writeFileSync(fixture, html.replace("</body>", checks + "</body>"));
-    const run = spawnSync(process.argv[3], [
-      "--headless", "--disable-gpu", "--disable-extensions", "--no-first-run",
-      "--no-default-browser-check", "--window-size=1280,900",
-      "--user-data-dir=" + join(temp, "profile"), "--dump-dom", "--virtual-time-budget=3000",
-      pathToFileURL(fixture).href
-    ], { encoding: "utf8", maxBuffer: 8_000_000, timeout: 40_000 });
-    assert.ifError(run.error);
-    assert.equal(run.status, 0, run.stderr.slice(-500));
-    assert.equal(/<html\b[^>]*data-ui-layout-test="([^"]+)"/.exec(run.stdout)?.[1], "passed");
-    console.log("OK Chromium tab and app-menu layout");
+    for (const [index, [name, size, page]] of [
+      ["tab and app-menu layout", "1280,900", html.replace("</body>", checks + "</body>")],
+      ["status bar while editing and saving", "1280,900", html.replace("<head>", "<head>" + fakeFile).replace("</body>", saveChecks + "</body>")],
+      ["save notice where the status bar is out of sight", "600,400", html.replace("<head>", "<head>" + fakeFile).replace("</body>", stackedChecks + "</body>")],
+    ].entries()) {
+      const fixture = join(temp, "ui-layout.html");
+      writeFileSync(fixture, page);
+      const run = spawnSync(process.argv[3], [
+        "--headless", "--disable-gpu", "--disable-extensions", "--no-first-run",
+        "--no-default-browser-check", "--window-size=" + size,
+        "--user-data-dir=" + join(temp, "profile-" + index), "--dump-dom", "--virtual-time-budget=5000",
+        pathToFileURL(fixture).href
+      ], { encoding: "utf8", maxBuffer: 8_000_000, timeout: 90_000 });
+      assert.ifError(run.error);
+      assert.equal(run.status, 0, run.stderr.slice(-500));
+      assert.equal(/<html\b[^>]*data-ui-layout-test="([^"]+)"/.exec(run.stdout)?.[1], "passed", name);
+      console.log("OK Chromium " + name);
+    }
   } finally {
     rmSync(temp, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }

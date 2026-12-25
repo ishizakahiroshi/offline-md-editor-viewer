@@ -5003,4 +5003,102 @@ assert.match(
   }
 }
 
+// Persistent previous-folder restore banner (Browser permission prompt, intent invalidation,
+// Desktop NOT_AUTHORIZED reselect, and Keep-work OFF independence).
+{
+  const makeFolderRestoreHarness = ({ isTauri = false, keepWork = true, storedHandle = null, tauriError = null } = {}) => {
+    const notices = [];
+    const removed = [];
+    const shownDirs = [];
+    const storedCalls = [];
+    let openFolderCalls = 0;
+    const ctx = vm.createContext({
+      Promise, Error, Array, String,
+      isTauri,
+      supportsDirectoryAccess: true,
+      dirState: { files: [] },
+      t: (_g, k) => (k === "reopenLastFolder" ? "Open {name}" : k),
+      setStatus: () => {},
+      updateCardLayout: () => {},
+      renderFileList: () => {},
+      reportTauriListingWarning: () => {},
+      getSortedDirectoryFiles: f => f,
+      getPathBaseName: p => String(p).split(/[\\/]/).filter(Boolean).pop() || "",
+      getFolderOpenErrorMessage: e => String(e),
+      isTerminalDirectoryHandleError: e => !!(e && e.name === "NotFoundError"),
+      isKeepWorkEnabled: () => keepWork,
+      getLastDirectoryHandle: async () => storedHandle,
+      storeLastDirectoryHandle: async h => { storedCalls.push(h); },
+      collectDirectoryHandleFiles: async h => [{ name: "a.md", from: h.name }],
+      collectTauriShallowFiles: async () => { if (tauriError) throw tauriError; return { files: [] }; },
+      showDirectoryFiles: (files, name, handle, opts) => { shownDirs.push({ files, name, handle, opts }); },
+      openFolder: async () => { openFolderCalls += 1; },
+      showNotice: n => { notices.push(n); },
+      removeNotice: k => { removed.push(k); },
+    });
+    vm.runInContext(`
+      let directoryStartupGeneration = 0;
+      let directoryStartupOwner = "initial";
+      let lastSessionNoticeMode = "";
+    `, ctx);
+    for (const name of [
+      "beginDirectoryStartupIntent", "isDirectoryStartupIntentCurrent",
+      "isWorkspaceNotAuthorizedError", "showRestoreLastDirectoryNotice", "restoreLastDirectory",
+    ]) {
+      vm.runInContext(extractFunction(name), ctx);
+    }
+    return { ctx, notices, removed, shownDirs, storedCalls, getOpenFolderCalls: () => openFolderCalls };
+  };
+
+  // Browser: when permission is prompt, shows persistent banner; clicking requests read permission once and opens with revealFileList: true.
+  {
+    let permReqs = 0;
+    const dirHandle = {
+      kind: "directory", name: "notes",
+      queryPermission: async () => "prompt",
+      requestPermission: async () => { permReqs += 1; return "granted"; },
+    };
+    const h = makeFolderRestoreHarness({ isTauri: false, keepWork: false, storedHandle: dirHandle });
+    await h.ctx.restoreLastDirectory();
+    assert.equal(h.notices.length, 1, "shows banner even when Keep-work is OFF");
+    assert.equal(h.notices[0].kind, "lastSession");
+    assert.equal(h.notices[0].actions[0].label(), "Open notes");
+    await h.notices[0].actions[0].run();
+    assert.equal(permReqs, 1, "requests permission once");
+    assert.equal(h.shownDirs.length, 1);
+    assert.equal(h.shownDirs[0].opts?.revealFileList, true, "reveals file list on user click");
+  }
+
+  // Browser: if user opens another folder first, banner disappears and stale action does not overwrite.
+  {
+    const dirHandle = {
+      kind: "directory", name: "old-notes",
+      queryPermission: async () => "prompt",
+      requestPermission: async () => "granted",
+    };
+    const h = makeFolderRestoreHarness({ isTauri: false, storedHandle: dirHandle });
+    await h.ctx.restoreLastDirectory();
+    assert.equal(h.notices.length, 1);
+    h.ctx.beginDirectoryStartupIntent("open-folder");
+    assert.ok(h.removed.includes("lastSession"), "opening another folder dismisses the banner");
+    await h.notices[0].actions[0].run();
+    assert.equal(h.shownDirs.length, 0, "stale banner click does not overwrite newly opened folder");
+  }
+
+  // Desktop: NOT_AUTHORIZED keeps remembered folder, shows Choose folder again button calling openFolder().
+  {
+    const h = makeFolderRestoreHarness({
+      isTauri: true,
+      storedHandle: "C:\\work\\notes",
+      tauriError: new Error("NOT_AUTHORIZED: Path is outside the authorized workspace folders."),
+    });
+    await h.ctx.restoreLastDirectory();
+    assert.equal(h.storedCalls.length, 0, "NOT_AUTHORIZED does not wipe remembered folder");
+    assert.equal(h.notices.length, 1);
+    assert.equal(h.notices[0].actions[0].label(), "reselectFolder");
+    await h.notices[0].actions[0].run();
+    assert.equal(h.getOpenFolderCalls(), 1, "clicking Choose folder again invokes openFolder()");
+  }
+}
+
 console.log("OK browser file operation contracts");

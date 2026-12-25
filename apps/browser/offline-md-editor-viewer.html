@@ -6840,9 +6840,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       // 選ばれたファイルやフォルダのUIを前回フォルダで上書きしないようにする。
       let directoryStartupGeneration = 0;
       let directoryStartupOwner = "initial";
+      let lastSessionNoticeMode = "";
       function beginDirectoryStartupIntent(owner) {
         directoryStartupGeneration += 1;
         directoryStartupOwner = owner || "user";
+        if (owner !== "restore-last-directory" && owner !== "restore-last-session") {
+          lastSessionNoticeMode = "";
+          if (typeof removeNotice === "function") removeNotice("lastSession");
+        }
         return directoryStartupGeneration;
       }
       function isDirectoryStartupIntentCurrent(generation) {
@@ -7220,6 +7225,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.clearSavedWorkConfirm": ["Clear saved drafts, recent files, last session, and last opened folder now? Save history, heading bookmarks, settings, and original files on disk will not be deleted.", "書きかけの控え・最近のファイル・前回の続き・前回のフォルダの記憶を、今すぐ消しますか？保存履歴・見出しのしおり・設定・元のファイルは消えません。", "要立即清除草稿、最近檔案、上次工作階段與上次開啟的資料夾記錄嗎？儲存紀錄、標題書籤、設定與磁碟上的原始檔案不會被刪除。", "要立即清除草稿、最近文件、上次会话和上次打开的文件夹记录吗？保存历史、标题书签、设置和磁盘上的原文件不会被删除。", "¿Borrar ahora los borradores, archivos recientes, la última sesión y la última carpeta abierta? El historial de guardado, los marcadores de títulos, los ajustes y los archivos originales no se borrarán.", "Gespeicherte Entwürfe, zuletzt verwendete Dateien, letzte Sitzung und zuletzt geöffneten Ordner jetzt löschen? Speicherverlauf, Überschriften-Lesezeichen, Einstellungen und Originaldateien bleiben erhalten.", "임시 글, 최근 파일, 이전 작업, 마지막으로 연 폴더 기록을 지금 지울까요? 저장 기록, 제목 북마크, 설정, 원본 파일은 지워지지 않습니다.", "Limpar agora os rascunhos, arquivos recentes, a última sessão e a última pasta aberta? O histórico de salvamento, os marcadores de títulos, as configurações e os arquivos originais não serão apagados.", "Очистить сейчас черновики, недавние файлы, последнюю сессию и последнюю папку? История сохранений, закладки заголовков, настройки и исходные файлы не будут удалены.", "Xóa ngay bản nháp, tệp gần đây, phiên làm việc trước và thư mục mở lần cuối? Lịch sử lưu, dấu trang tiêu đề, cài đặt và tệp gốc sẽ không bị xóa.", "Effacer maintenant les brouillons, fichiers récents, dernière session et dernier dossier ouvert ? L’historique des enregistrements, les signets de titres, les paramètres et les fichiers d’origine ne seront pas supprimés.", "Cancellare ora bozze, file recenti, ultima sessione e ultima cartella aperta? Cronologia di salvataggio, segnalibri dei titoli, impostazioni e file originali non verranno eliminati.", "Hapus sekarang draf tersimpan, berkas terbaru, sesi terakhir, dan folder terakhir dibuka? Riwayat simpan, penanda judul, pengaturan, dan berkas asli tidak akan dihapus."],
         "ui.draftRestore": ["Restore", "戻す", "還原", "恢复", "Restaurar", "Wiederherstellen", "복원", "Restaurar", "Восстановить", "Khôi phục", "Restaurer", "Ripristina", "Pulihkan"],
         "ui.draftDiscard": ["Discard", "捨てる", "捨棄", "丢弃", "Descartar", "Verwerfen", "버리기", "Descartar", "Удалить", "Bỏ", "Supprimer", "Scarta", "Buang"],
+        "ui.reopenLastFolder": ["Open previous folder \"{name}\"", "前回のフォルダ「{name}」を開く", "開啟上次的資料夾「{name}」", "打开上次的文件夹“{name}”", "Abrir la carpeta anterior «{name}»", "Vorherigen Ordner „{name}“ öffnen", "이전 폴더 \"{name}\" 열기", "Abrir a pasta anterior \"{name}\"", "Открыть предыдущую папку «{name}»", "Mở thư mục trước \"{name}\"", "Ouvrir le dossier précédent « {name} »", "Apri la cartella precedente \"{name}\"", "Buka folder sebelumnya \"{name}\""],
+        "ui.reselectFolder": ["Choose folder again", "フォルダを選び直す", "重新選擇資料夾", "重新选择文件夹", "Volver a elegir la carpeta", "Ordner erneut auswählen", "폴더 다시 선택", "Escolher a pasta novamente", "Выбрать папку снова", "Chọn lại thư mục", "Choisir à nouveau le dossier", "Scegli di nuovo la cartella", "Pilih folder lagi"],
         "ui.fontSizeSmall": ["Small", "小", "小", "小", "Pequeña", "Klein", "작게", "Pequena", "Мелкий", "Nhỏ", "Petit", "Piccolo", "Kecil"],
         "ui.fontSizeMedium": ["Medium", "中", "中", "中", "Mediana", "Mittel", "보통", "Media", "Средний", "Vừa", "Moyen", "Medio", "Sedang"],
         "ui.fontSizeLarge": ["Large", "大", "大", "大", "Grande", "Gross", "크게", "Grande", "Крупный", "Lớn", "Grand", "Grande", "Besar"],
@@ -7691,19 +7698,19 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.folderLoaded": ["Folder loaded. Choose a file from the list.", "フォルダを読み込みました。左の一覧からファイルを選べます。", "資料夾已載入。請從清單中選擇檔案。", "文件夹已加载。请从列表中选择文件。", "Carpeta cargada. Elige un archivo de la lista.", "Ordner geladen. Waehlen Sie eine Datei aus der Liste.", "폴더를 불러왔습니다. 목록에서 파일을 선택하세요.", "Pasta carregada. Escolha um arquivo na lista.", "Папка загружена. Выберите файл из списка.", "Đã tải thư mục. Chọn một tệp từ danh sách.", "Dossier chargé. Choisissez un fichier dans la liste.", "Cartella caricata. Scegli un file dall'elenco.", "Folder dimuat. Pilih file dari daftar."],
         "status.folderRescanned": ["Folder rescanned.", "フォルダを再スキャンしました。", "已重新掃描資料夾。", "已重新扫描文件夹。", "Carpeta reescaneada.", "Ordner erneut gescannt.", "폴더를 다시 스캔했습니다.", "Pasta reescaneada.", "Папка пересканирована.", "Đã quét lại thư mục.", "Dossier re-scanné.", "Cartella riscansionata.", "Folder dipindai ulang."],
         "status.folderRestorePermission": [
-          "Previous folder access needs permission again. Click Folder to reopen it.",
-          "前回のフォルダを再表示するには、もう一度権限が必要です。「フォルダ」から開き直してください。",
-          "先前的資料夾存取需要重新授權。請點擊「資料夾」重新開啟。",
-          "需要重新授予先前文件夹的访问权限。请点击「文件夹」重新打开。",
-          "El acceso a la carpeta anterior necesita permiso de nuevo. Pulsa Carpeta para reabrirla.",
-          "Der vorherige Ordnerzugriff benoetigt erneut Berechtigung. Klicken Sie auf Ordner, um ihn erneut zu oeffnen.",
-          "이전 폴더 접근 권한이 다시 필요합니다. 폴더를 클릭해 다시 여세요.",
-          "O acesso a pasta anterior precisa de permissao novamente. Clique em Pasta para reabri-la.",
-          "Для предыдущей папки снова требуется разрешение. Нажмите Папка, чтобы открыть ее заново.",
-          "Quyền truy cập thư mục trước cần được cấp lại. Bấm Thư mục để mở lại.",
-          "L'accès au dossier précédent nécessite à nouveau une autorisation. Cliquez sur Dossier pour le rouvrir.",
-          "L'accesso alla cartella precedente richiede nuovamente l'autorizzazione. Clicca Cartella per riaprirla.",
-          "Akses folder sebelumnya memerlukan izin lagi. Klik Folder untuk membukanya kembali.",
+          "Permission is needed to reopen the previous folder.",
+          "前回のフォルダを開くには、もう一度許可が必要です。",
+          "重新開啟上次的資料夾需要再次授權。",
+          "重新打开上次的文件夹需要再次授权。",
+          "Se necesita permiso de nuevo para volver a abrir la carpeta anterior.",
+          "Zum erneuten Öffnen des vorherigen Ordners ist erneut eine Berechtigung erforderlich.",
+          "이전 폴더를 다시 열려면 권한이 다시 필요합니다.",
+          "É necessária permissão novamente para reabrir a pasta anterior.",
+          "Чтобы снова открыть предыдущую папку, требуется повторное разрешение.",
+          "Cần cấp lại quyền để mở lại thư mục trước đó.",
+          "Une autorisation est de nouveau nécessaire pour rouvrir le dossier précédent.",
+          "È necessaria nuovamente l’autorizzazione per riaprire la cartella precedente.",
+          "Izin diperlukan lagi untuk membuka kembali folder sebelumnya.",
         ],
         "status.folderRestoreFailed": ["Previous folder restore failed: ", "前回のフォルダを復元できませんでした: ", "先前資料夾還原失敗：", "无法恢复先前的文件夹: ", "Error al restaurar la carpeta anterior: ", "Wiederherstellung des vorherigen Ordners fehlgeschlagen: ", "이전 폴더 복원 실패: ", "Falha ao restaurar a pasta anterior: ", "Не удалось восстановить предыдущую папку: ", "Khôi phục thư mục trước thất bại: ", "Échec de la restauration du dossier précédent : ", "Ripristino cartella precedente fallito: ", "Pemulihan folder sebelumnya gagal: "],
         "status.folderDropUnsupported": [
@@ -19054,6 +19061,98 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return !!err && /NOT_AUTHORIZED:/.test(String((err && err.message) || err));
       }
 
+      function showRestoreLastDirectoryNotice(handle, { intent, desktopUnauthorized = false } = {}) {
+        if (!isDirectoryStartupIntentCurrent(intent)) return;
+        if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "session") return;
+        if (typeof showNotice !== "function") {
+          setStatus(t("status", "folderRestorePermission"), false);
+          return;
+        }
+        const folderName = typeof handle === "string"
+          ? (typeof getPathBaseName === "function" ? getPathBaseName(handle) : handle)
+          : (handle && handle.name ? handle.name : "");
+        if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "folder";
+        if (desktopUnauthorized) {
+          showNotice({
+            kind: "lastSession",
+            title: () => t("status", "folderRestorePermission"),
+            actions: [{
+              label: () => t("ui", "reselectFolder"),
+              run: () => {
+                if (!isDirectoryStartupIntentCurrent(intent)) {
+                  if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "";
+                  removeNotice("lastSession");
+                  return;
+                }
+                openFolder().catch((err) => {
+                  if (err && err.name === "AbortError") return;
+                  setStatus(getFolderOpenErrorMessage(err), true);
+                });
+              },
+            }],
+            onClose: () => {
+              if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "folder") {
+                lastSessionNoticeMode = "";
+              }
+            },
+          });
+          return;
+        }
+        let reopening = false;
+        showNotice({
+          kind: "lastSession",
+          title: () => t("status", "folderRestorePermission"),
+          actions: [{
+            label: () => t("ui", "reopenLastFolder").replace("{name}", () => folderName),
+            run: async () => {
+              if (reopening) return;
+              if (!isDirectoryStartupIntentCurrent(intent)) {
+                if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "";
+                removeNotice("lastSession");
+                return;
+              }
+              reopening = true;
+              try {
+                if (handle && typeof handle.requestPermission === "function") {
+                  const permission = await handle.requestPermission({ mode: "read" });
+                  if (!isDirectoryStartupIntentCurrent(intent)) return;
+                  if (permission !== "granted") {
+                    setStatus(t("status", "permissionDenied"), false);
+                    return;
+                  }
+                }
+                if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "folder") {
+                  lastSessionNoticeMode = "";
+                }
+                removeNotice("lastSession");
+                setStatus(t("status", "folderLoading"), "loading");
+                const files = await collectDirectoryHandleFiles(handle);
+                if (!isDirectoryStartupIntentCurrent(intent)) return;
+                showDirectoryFiles(files, handle.name, handle, { revealFileList: true });
+                setStatus(t("status", "folderLoaded"));
+              } catch (err) {
+                if (!isDirectoryStartupIntentCurrent(intent)) return;
+                if (isTerminalDirectoryHandleError(err)) {
+                  await storeLastDirectoryHandle(null);
+                  if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "folder") {
+                    lastSessionNoticeMode = "";
+                  }
+                  removeNotice("lastSession");
+                }
+                setStatus(getFolderOpenErrorMessage(err), true);
+              } finally {
+                reopening = false;
+              }
+            },
+          }],
+          onClose: () => {
+            if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "folder") {
+              lastSessionNoticeMode = "";
+            }
+          },
+        });
+      }
+
       async function restoreLastDirectory() {
         if (!supportsDirectoryAccess) return;
         const intent = beginDirectoryStartupIntent("restore-last-directory");
@@ -19079,7 +19178,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             if (isWorkspaceNotAuthorizedError(err)) {
               // 記憶した path は消さない。ユーザーが「フォルダ」から開き直せば認可され、
               // 次回以降の復元はそのまま成功する。
-              setStatus(t("status", "folderRestorePermission"), false);
+              setStatus("", false);
+              showRestoreLastDirectoryNotice(handle, { intent, desktopUnauthorized: true });
               return;
             }
             await storeLastDirectoryHandle(null);
@@ -19094,7 +19194,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             const permission = await handle.queryPermission({ mode: "read" });
             if (!isDirectoryStartupIntentCurrent(intent)) return;
             if (permission !== "granted") {
-              setStatus(t("status", "folderRestorePermission"), false);
+              showRestoreLastDirectoryNotice(handle, { intent, desktopUnauthorized: false });
               return;
             }
           }
@@ -22368,7 +22468,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           if (typeof removeNotice === "function") {
             removeNotice("recovery");
-            removeNotice("lastSession");
+            if (typeof lastSessionNoticeMode === "undefined" || lastSessionNoticeMode !== "folder") {
+              if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "";
+              removeNotice("lastSession");
+            }
             removeNotice("draftFailed");
           }
           if (typeof recentOverlay !== "undefined" && recentOverlay && !recentOverlay.hidden && typeof openRecentFiles === "function") {
@@ -22401,6 +22504,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (typeof storeLastDirectoryHandle === "function") {
           await storeLastDirectoryHandle(null).catch(() => {});
         }
+        if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "";
         if (typeof removeNotice === "function") {
           removeNotice("recovery");
           removeNotice("lastSession");

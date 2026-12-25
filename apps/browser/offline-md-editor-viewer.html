@@ -4517,6 +4517,41 @@
       color: var(--muted);
       font-size: 0.72rem;
     }
+    .recent-row {
+      display: flex;
+      flex-direction: column;
+      border-radius: 8px;
+    }
+    .recent-row-error {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px 10px;
+      font-size: 0.8rem;
+      color: var(--danger, #f87171);
+    }
+    .recent-row-error[hidden] {
+      display: none;
+    }
+    .recent-row-error-text {
+      flex: 1 1 180px;
+    }
+    .recent-row-error button {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text);
+      padding: 3px 9px;
+      font: inherit;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    .recent-row-error button:hover,
+    .recent-row-error button:focus-visible {
+      border-color: var(--accent);
+      outline: none;
+    }
     .recent-footer {
       display: flex;
       justify-content: flex-end;
@@ -6110,7 +6145,8 @@ The app remembers some preferences in your browser's local storage so you don't 
 - Math typesetting in the preview (on by default; turn it off to show TeX as text)
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
-- Recent files list and outline panel visibility
+- Outline panel visibility
+- Recent files list (stored in IndexedDB with file handles so items reopen directly)
 - Print settings (color, dark page, text size) and the preview reading layout
 - Heading bookmarks (stored in IndexedDB)
 - Earlier versions of the documents whose save history you turned on. This is the document text itself, stored in IndexedDB and removed after 7 days, when the app next starts; to delete it sooner, use "Delete this file’s history" in the save history window. Reset settings does not remove it.
@@ -6355,7 +6391,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 - 数式の組版（既定で有効。OFF にすると TeX のソースをそのまま表示）
 - ファイル一覧の並び順、ツール行の表示/非表示
 - カード（ファイル一覧 / ソース / プレビュー）の表示/非表示と幅
-- 最近使ったファイルの一覧とアウトラインパネルの表示/非表示
+- アウトラインパネルの表示/非表示
+- 最近使ったファイルの一覧（ファイルへの参照を含めて IndexedDB に保存し、クリックでそのまま開き直せます）
 - 印刷の設定（カラー・ダーク背景・文字サイズ）とプレビューの読みやすさの設定
 - 見出しのしおり（IndexedDB に保存）
 - 保存履歴を有効にした文書の、以前の版。文書の本文そのものを IndexedDB に保存し、7 日を過ぎると、次にアプリを開いたときに消えます。先に消すときは、保存履歴の画面の「この文書の履歴を消去」を使います。「設定をリセット」では消えません。
@@ -7017,6 +7054,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.recentFilesEmpty": ["No recent files yet","最近のファイルはまだありません","還沒有最近使用的檔案","还没有最近使用的文件","Aún no hay archivos recientes","Noch keine zuletzt verwendeten Dateien","아직 최근 파일이 없습니다","Ainda não há arquivos recentes","Недавних файлов пока нет","Chưa có tệp gần đây","Aucun fichier récent pour le moment","Ancora nessun file recente","Belum ada file terbaru"],
         "ui.recentFilesClear": ["Clear list","一覧をクリア","清除清單","清空列表","Borrar lista","Liste leeren","목록 지우기","Limpar lista","Очистить список","Xóa danh sách","Effacer la liste","Cancella elenco","Kosongkan daftar"],
         "ui.recentOpenFailed": ["Could not reopen. Use Open to pick the file again.","再度開けませんでした。開くからファイルを選び直してください。","無法重新開啟。請按「開啟」重新選擇檔案。","无法重新打开。请点击“打开”重新选择文件。","No se pudo volver a abrir. Usa Abrir para elegir el archivo de nuevo.","Erneutes Öffnen nicht möglich. Wählen Sie die Datei über „Öffnen“ noch einmal aus.","다시 열 수 없습니다. ‘열기’에서 파일을 다시 선택하세요.","Não foi possível reabrir. Use Abrir para escolher o arquivo novamente.","Не удалось открыть снова. Нажмите «Открыть» и выберите файл ещё раз.","Không thể mở lại. Hãy dùng Mở để chọn lại tệp.","Impossible de rouvrir le fichier. Utilisez Ouvrir pour le sélectionner à nouveau.","Impossibile riaprire il file. Usa Apri per sceglierlo di nuovo.","Tidak dapat membuka kembali. Gunakan Buka untuk memilih file lagi."],
+        "ui.recentNotFound": ["File not found.","見つかりませんでした。","找不到檔案。","找不到文件。","No se encontró el archivo.","Datei nicht gefunden.","파일을 찾을 수 없습니다.","Arquivo não encontrado.","Файл не найден.","Không tìm thấy tệp.","Fichier introuvable.","File non trovato.","Berkas tidak ditemukan."],
+        "ui.recentReopenNeeded": ["Reopen this file or folder to allow access.","開き直してください。","請重新開啟此檔案或資料夾以允許存取。","请重新打开此文件或文件夹以允许访问。","Vuelve a abrir este archivo o carpeta para permitir el acceso.","Öffnen Sie diese Datei oder diesen Ordner erneut, um den Zugriff zu erlauben.","접근을 허용하려면 이 파일이나 폴더를 다시 여세요.","Abra novamente este arquivo ou pasta para permitir o acesso.","Откройте этот файл или папку снова, чтобы разрешить доступ.","Hãy mở lại tệp hoặc thư mục này để cấp quyền truy cập.","Rouvrez ce fichier ou ce dossier pour autoriser l’accès.","Riapri questo file o questa cartella per consentire l’accesso.","Buka kembali berkas atau folder ini untuk mengizinkan akses."],
+        "ui.recentPermissionDenied": ["Access was not allowed.","アクセスが許可されませんでした。","未允許存取。","未允许访问。","No se permitió el acceso.","Zugriff wurde nicht erlaubt.","접근이 허용되지 않았습니다.","O acesso não foi permitido.","Доступ не разрешён.","Không được phép truy cập.","L’accès n’a pas été autorisé.","Accesso non consentito.","Akses tidak diizinkan."],
+        "ui.recentRemoveItem": ["Remove from list","一覧から外す","從清單移除","从列表移除","Quitar de la lista","Aus Liste entfernen","목록에서 제거","Remover da lista","Убрать из списка","Xóa khỏi danh sách","Retirer de la liste","Rimuovi dall’elenco","Hapus dari daftar"],
+        "ui.recentPickAgain": ["Choose again","選び直す","重新選擇","重新选择","Elegir de nuevo","Erneut auswählen","다시 선택","Escolher novamente","Выбрать снова","Chọn lại","Choisir à nouveau","Scegli di nuovo","Pilih lagi"],
         "ui.charCount": ["Chars {count}","文字数 {count}","字元數 {count}","字符数 {count}","Caracteres {count}","Zeichen {count}","글자 {count}","Caracteres {count}","Знаков {count}","Ký tự {count}","Caractères {count}","Caratteri {count}","Karakter {count}"],
         "ui.wordCount": ["Words {count}","単語数 {count}","字數 {count}","字数 {count}","Palabras {count}","Wörter {count}","단어 {count}","Palavras {count}","Слов {count}","Từ {count}","Mots {count}","Parole {count}","Kata {count}"],
         "ui.readingTime": ["~{min} min","読了 約 {min} 分","閱讀約 {min} 分鐘","阅读约 {min} 分钟","Lectura ~{min} min","Lesezeit ca. {min} Min.","읽기 약 {min}분","Leitura ~{min} min","Чтение ~{min} мин","Đọc khoảng {min} phút","Lecture ~{min} min","Lettura ~{min} min","Baca ~{min} menit"],
@@ -11768,9 +11810,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (options.statusMessage) {
           setStatus(options.statusMessage, false);
         }
-        // recent + outline after load (name may be set by caller via setAppDocumentTitle)
+        // outline after load
         window.setTimeout(() => {
-          rememberCurrentAsRecent();
           if (outlineVisible || safeLocalStorageGet(STORAGE_OUTLINE_VISIBLE_KEY) === "true") {
             setOutlineVisible(true);
           }
@@ -12661,7 +12702,6 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (wasDirty && !isDirty && fileState.hasContent) {
           // Saved or reloaded clean — refresh baseline for diff
           setBaselineText(source.value);
-          rememberCurrentAsRecent();
         }
         if (!fileState.hasContent) {
           saveBtn.disabled = true;
@@ -13544,6 +13584,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (existing) {
           updateDocumentDirectoryMetadata(existing, metadata);
           selectDocumentTab(existing.id, { focus: false });
+          if (typeof rememberDocumentAsRecent === "function") Promise.resolve(rememberDocumentAsRecent(existing)).catch(() => {});
           if (options.statusMessage) setStatus(options.statusMessage, options.statusIsError || false);
           return existing;
         }
@@ -13581,6 +13622,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           } else if (options.showLoadedStatus !== false) {
             setStatus(getLoadedStatus(options.fileHandle || null), false);
           }
+          if (typeof rememberDocumentAsRecent === "function") Promise.resolve(rememberDocumentAsRecent(state)).catch(() => {});
           return state;
         } catch (err) {
           if (getDocumentState(state.id)) closeDocumentState(state.id);
@@ -14488,6 +14530,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           target.baselineText = snapshot.text;
           target.unsaved = !isSaveSnapshotCurrent(target, snapshot);
           if (!target.unsaved) Object.assign(target, { encoding: snapshot.encoding, bom: snapshot.bom, lineEnding: snapshot.lineEnding });
+          if (typeof rememberDocumentAsRecent === "function") Promise.resolve(rememberDocumentAsRecent(target)).catch(() => {});
           if (activeDocumentId === saveDocumentId) {
             setAppDocumentTitle(target.name);
             if (!target.unsaved && !target.encodingChangeInProgress) setEncodingSelectValue(target.encoding);
@@ -16797,6 +16840,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const { newDisplayPath } = updateTauriMovedNode(entry, oldTauriPath, result.tauriPath);
           appendMovedTreeNode(targetEntry, entry);
           updateActiveMovedEntry(oldDisplayPath, newDisplayPath, oldTauriPath, result.tauriPath, null, null, entry.kind);
+          if (typeof applyStoredRecentMoveMatches === "function") {
+            await applyStoredRecentMoveMatches(
+              { isTauri: true, kind: entry.kind, oldTauriPath, oldDisplayPath },
+              { newTauriPath: result.tauriPath, newDisplayPath, newName: entry.name }
+            ).catch(() => {});
+          }
           renderFileList();
           setStatus(t("status", "moveDone"), false);
           return;
@@ -16826,6 +16875,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const movedMatches = entry.kind === "dir"
           ? await collectMovedBrowserDirMatches(entry)
           : (oldHandle ? await collectMovedBrowserFileMatches(oldHandle) : null);
+        const recentMoveMatches = typeof collectStoredRecentMoveMatches === "function"
+          ? await collectStoredRecentMoveMatches({
+              kind: entry.kind,
+              oldHandle,
+              oldDirHandle: entry.kind === "dir" ? entry.directoryHandle : null,
+              oldDisplayPath,
+            }).catch(() => null)
+          : null;
         const result = await fsMoveEntry(entry, targetEntry);
         removeFileNode(dirState.files, entry);
         updateWebMovedNode(entry, targetEntry, result.handle);
@@ -16834,6 +16891,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         await refreshMovedBrowserDocumentHandles(entry.path, result.handle);
         if (entry.kind === "dir") await applyMovedBrowserDirMatches(movedMatches, result.handle, entry.path);
         else applyMovedBrowserFileMatches(movedMatches, result.handle, entry.path, entry.name);
+        if (recentMoveMatches && typeof applyStoredRecentMoveMatches === "function") {
+          await applyStoredRecentMoveMatches(recentMoveMatches, {
+            newHandle: entry.kind === "file" ? result.handle : null,
+            newDirHandle: entry.kind === "dir" ? result.handle : null,
+            newDisplayPath: entry.path,
+            newName: entry.name,
+          }).catch(() => {});
+        }
         renderFileList();
         setStatus(t("status", "moveDone"), false);
       }
@@ -17217,6 +17282,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const oldDisplayPath = entry.path;
         const oldHandle = entry.fileHandle;
         const movedMatches = !isTauri ? await collectMovedBrowserFileMatches(oldHandle) : null;
+        const recentMoveMatches = (!isTauri && typeof collectStoredRecentMoveMatches === "function")
+          ? await collectStoredRecentMoveMatches({ kind: "file", oldHandle, oldDisplayPath }).catch(() => null)
+          : null;
         let result;
         try {
           result = await fsRenameEntry(entry, trimmedName);
@@ -17249,6 +17317,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               setAppDocumentTitle(trimmedName);
             }
           }
+          if (typeof applyStoredRecentMoveMatches === "function") {
+            await applyStoredRecentMoveMatches(
+              { isTauri: true, kind: entry.kind, oldTauriPath, oldDisplayPath },
+              { newTauriPath: result.tauriPath, newDisplayPath: entry.path, newName: trimmedName }
+            ).catch(() => {});
+          }
         } else {
           const basePath = oldDisplayPath.includes("/") ? oldDisplayPath.slice(0, oldDisplayPath.lastIndexOf("/") + 1) : "";
           entry.name = trimmedName;
@@ -17259,6 +17333,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           sortDirectoryFiles();
           updateActiveMovedEntry(oldDisplayPath, entry.path, "", "", oldHandle, result.handle, entry.kind);
           applyMovedBrowserFileMatches(movedMatches, result.handle, entry.path, trimmedName);
+          if (recentMoveMatches && typeof applyStoredRecentMoveMatches === "function") {
+            await applyStoredRecentMoveMatches(recentMoveMatches, {
+              newHandle: result.handle,
+              newDisplayPath: entry.path,
+              newName: trimmedName,
+            }).catch(() => {});
+          }
           if (fileState.handle === oldHandle || dirState.entryPath === oldDisplayPath) {
             fileState.handle = result.handle;
             dirState.entryPath = entry.path;
@@ -19434,50 +19515,246 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         fileState.baselineText = String(text ?? "");
       }
 
-      function loadRecentFiles() {
+      let legacyRecentMigrated = false;
+      let recentStoreQueue = Promise.resolve();
+      let recentListGeneration = 0;
+
+      function queueRecentStoreWork(work) {
+        const next = recentStoreQueue.catch(() => {}).then(work);
+        recentStoreQueue = next;
+        return next;
+      }
+
+      async function isSameStoredDocument(left, right) {
+        if (!left || !right) return false;
+        if (left.tauriPath && right.tauriPath) {
+          return normalizePathForCompare(left.tauriPath) === normalizePathForCompare(right.tauriPath);
+        }
+        if (!left.tauriPath && !right.tauriPath && left.fileHandle && right.fileHandle) {
+          return left.fileHandle === right.fileHandle || await isSameBrowserHandle(left.fileHandle, right.fileHandle);
+        }
+        return false;
+      }
+
+      function sortRecentRecords(rows) {
+        return (rows || []).slice().sort((a, b) =>
+          (Number(b?.openedAt || 0) - Number(a?.openedAt || 0))
+          || String(b?.id || "").localeCompare(String(a?.id || ""))
+        );
+      }
+
+      async function migrateLegacyRecentFiles() {
+        if (legacyRecentMigrated) return;
+        const raw = safeLocalStorageGet(STORAGE_RECENT_FILES_KEY);
+        if (!raw) {
+          legacyRecentMigrated = true;
+          return;
+        }
+        let parsed = [];
         try {
-          const raw = safeLocalStorageGet(STORAGE_RECENT_FILES_KEY);
-          const parsed = raw ? JSON.parse(raw) : [];
-          if (!Array.isArray(parsed)) return [];
-          return parsed
-            .filter((item) => item && typeof item === "object" && typeof item.name === "string")
-            .slice(0, RECENT_FILES_MAX);
+          const json = JSON.parse(raw);
+          if (Array.isArray(json)) parsed = json;
+        } catch (_err) {
+          safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
+          legacyRecentMigrated = true;
+          return;
+        }
+        const candidates = parsed
+          .filter((item) => item && typeof item === "object" && typeof item.tauriPath === "string" && item.tauriPath.trim())
+          .slice(0, RECENT_FILES_MAX);
+        if (candidates.length) {
+          const existing = await recoveryStoreReadAll("recent");
+          const seenPaths = new Set(existing.filter((r) => r.tauriPath).map((r) => normalizePathForCompare(r.tauriPath)));
+          const added = [];
+          for (const item of candidates) {
+            const norm = normalizePathForCompare(item.tauriPath);
+            if (!norm || seenPaths.has(norm)) continue;
+            seenPaths.add(norm);
+            const record = {
+              id: crypto.randomUUID(),
+              fileName: (typeof item.name === "string" && item.name) || getPathFileName(item.tauriPath) || item.tauriPath,
+              fileHandle: null,
+              tauriPath: item.tauriPath,
+              rootHandle: null,
+              rootPath: "",
+              rootName: "",
+              entryPath: typeof item.path === "string" ? item.path : "",
+              openedAt: Number(item.openedAt || Date.now()),
+            };
+            await recoveryStorePut("recent", record);
+            added.push(record);
+          }
+          const combined = sortRecentRecords([...existing, ...added]);
+          for (const overflow of combined.slice(RECENT_FILES_MAX)) {
+            await recoveryStoreDelete("recent", overflow.id);
+          }
+        }
+        safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
+        legacyRecentMigrated = true;
+      }
+
+      async function listRecentDocuments() {
+        try {
+          await queueRecentStoreWork(() => migrateLegacyRecentFiles());
+          const rows = await recoveryStoreReadAll("recent");
+          return sortRecentRecords(rows).slice(0, RECENT_FILES_MAX);
         } catch (_err) {
           return [];
         }
       }
 
-      function saveRecentFiles(list) {
-        safeLocalStorageSet(STORAGE_RECENT_FILES_KEY, JSON.stringify(list.slice(0, RECENT_FILES_MAX)));
-      }
-
-      function rememberRecentFile(entry) {
-        if (!entry || !entry.name) return;
-        const next = {
-          name: entry.name,
-          path: entry.path || "",
-          tauriPath: entry.tauriPath || "",
-          openedAt: Date.now()
-        };
-        if (!next.path && !next.tauriPath && !next.name) return;
-        const prev = loadRecentFiles().filter((item) => {
-          if (next.tauriPath && item.tauriPath) return item.tauriPath !== next.tauriPath;
-          if (next.path && item.path) return item.path !== next.path;
-          return !(item.name === next.name && !item.tauriPath && !item.path);
+      async function rememberDocumentAsRecent(state) {
+        if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) return false;
+        if (!state || state.closed || !state.handle) return false;
+        const base = buildStoredDocumentRecord(state);
+        if (!base || (!base.tauriPath && !base.fileHandle)) return false;
+        const openedAt = Date.now();
+        return await queueRecentStoreWork(async () => {
+          await migrateLegacyRecentFiles();
+          const rows = await recoveryStoreReadAll("recent");
+          const matches = [];
+          const others = [];
+          for (const row of rows) {
+            if (await isSameStoredDocument(row, base)) matches.push(row);
+            else others.push(row);
+          }
+          const id = matches[0]?.id || crypto.randomUUID();
+          for (const dup of matches.slice(1)) {
+            await recoveryStoreDelete("recent", dup.id);
+          }
+          const next = { ...base, id, openedAt };
+          await recoveryStorePut("recent", next);
+          const sorted = sortRecentRecords([next, ...others]);
+          for (const overflow of sorted.slice(RECENT_FILES_MAX)) {
+            await recoveryStoreDelete("recent", overflow.id);
+          }
+          return true;
         });
-        prev.unshift(next);
-        saveRecentFiles(prev);
       }
 
-      function rememberCurrentAsRecent() {
-        const state = getDocumentState();
-        const name = (state && (state.name || (state.handle && state.handle.name))) || currentFileName.textContent || "";
-        if (!name) return;
-        const tauriPath = (state && state.handle && state.handle.tauriPath)
-          || (state && state.directoryEntryTauriPath)
-          || "";
-        const path = (state && state.directoryEntryPath) || "";
-        rememberRecentFile({ name, path, tauriPath });
+      async function removeRecentDocument(id) {
+        if (!id) return;
+        await queueRecentStoreWork(async () => {
+          await recoveryStoreDelete("recent", id);
+        });
+      }
+
+      async function clearRecentDocuments() {
+        await queueRecentStoreWork(async () => {
+          safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
+          legacyRecentMigrated = true;
+          await clearRecoveryStores(["recent"]);
+        });
+      }
+
+      async function collectStoredRecentMoveMatches(info = {}) {
+        if (isTauri) {
+          return {
+            isTauri: true,
+            kind: info.kind || "file",
+            oldTauriPath: info.oldTauriPath || "",
+            oldDisplayPath: info.oldDisplayPath || "",
+          };
+        }
+        const rows = await recoveryStoreReadAll("recent").catch(() => []);
+        if (!rows.length) return null;
+        const kind = info.kind || "file";
+        const matched = [];
+        for (const row of rows) {
+          if (!row || row.tauriPath || !row.fileHandle) continue;
+          const sameRoot = !!(row.rootHandle && dirState.handle
+            && await isSameBrowserHandle(row.rootHandle, dirState.handle));
+          if (kind === "file") {
+            const hit = (info.oldHandle && await isSameBrowserHandle(row.fileHandle, info.oldHandle))
+              || (sameRoot && info.oldDisplayPath && row.entryPath === info.oldDisplayPath);
+            if (hit) matched.push({ id: row.id, sameRoot });
+          } else if (kind === "dir") {
+            let relative = "";
+            if (sameRoot && row.entryPath && info.oldDisplayPath && isPathInsideDirectory(row.entryPath, info.oldDisplayPath)) {
+              relative = row.entryPath === info.oldDisplayPath ? "" : row.entryPath.slice(info.oldDisplayPath.length + 1);
+            }
+            if (!relative && info.oldDirHandle && typeof info.oldDirHandle.resolve === "function") {
+              try {
+                const parts = await info.oldDirHandle.resolve(row.fileHandle);
+                if (Array.isArray(parts) && parts.length) relative = parts.join("/");
+              } catch (_err) {
+                // Unrelated handle.
+              }
+            }
+            const rootMatchedMovedDir = !!(row.rootHandle && info.oldDirHandle
+              && await isSameBrowserHandle(row.rootHandle, info.oldDirHandle));
+            if (relative) matched.push({ id: row.id, relative, sameRoot, rootMatchedMovedDir });
+          }
+        }
+        return matched.length ? { isTauri: false, kind, matched } : null;
+      }
+
+      async function applyStoredRecentMoveMatches(matches, update = {}) {
+        if (!matches) return;
+        await queueRecentStoreWork(async () => {
+          const rows = await recoveryStoreReadAll("recent");
+          if (!rows.length) return;
+          if (matches.isTauri) {
+            const oldNorm = normalizePathForCompare(matches.oldTauriPath);
+            if (!oldNorm || !update.newTauriPath) return;
+            const replacePrefix = (path, oldPath, nextPath) => {
+              const val = String(path || "").replace(/\\/g, "/");
+              const oldVal = String(oldPath || "").replace(/\\/g, "/").replace(/\/+$/, "");
+              const nextVal = String(nextPath || "").replace(/\\/g, "/").replace(/\/+$/, "");
+              return `${nextVal}${val.slice(oldVal.length)}`;
+            };
+            const curRootNorm = typeof dirState.handle === "string" ? normalizePathForCompare(dirState.handle) : "";
+            for (const row of rows) {
+              if (!row.tauriPath) continue;
+              const rowNorm = normalizePathForCompare(row.tauriPath);
+              const sameRoot = !!(curRootNorm && row.rootPath && normalizePathForCompare(row.rootPath) === curRootNorm);
+              if (matches.kind === "file") {
+                if (rowNorm !== oldNorm) continue;
+                const next = { ...row, tauriPath: update.newTauriPath, fileName: update.newName || row.fileName };
+                if (sameRoot && update.newDisplayPath) next.entryPath = update.newDisplayPath;
+                await recoveryStorePut("recent", next);
+              } else if (matches.kind === "dir") {
+                if (rowNorm !== oldNorm && !rowNorm.startsWith(`${oldNorm}/`)) continue;
+                const next = { ...row, tauriPath: replacePrefix(row.tauriPath, matches.oldTauriPath, update.newTauriPath) };
+                if (sameRoot && matches.oldDisplayPath && update.newDisplayPath
+                  && row.entryPath && isPathInsideDirectory(row.entryPath, matches.oldDisplayPath)) {
+                  const suffix = row.entryPath.slice(matches.oldDisplayPath.length);
+                  next.entryPath = `${update.newDisplayPath}${suffix}`;
+                }
+                if (row.rootPath && normalizePathForCompare(row.rootPath) === oldNorm) {
+                  next.rootPath = update.newTauriPath;
+                  next.rootName = update.newName || row.rootName;
+                }
+                await recoveryStorePut("recent", next);
+              }
+            }
+            return;
+          }
+          const byId = new Map(rows.map((r) => [r.id, r]));
+          for (const item of matches.matched || []) {
+            const row = byId.get(item.id);
+            if (!row) continue;
+            if (matches.kind === "file" && update.newHandle) {
+              const next = { ...row, fileHandle: update.newHandle, fileName: update.newName || row.fileName };
+              if (item.sameRoot) {
+                next.rootHandle = dirState.handle;
+                if (update.newDisplayPath) next.entryPath = update.newDisplayPath;
+              }
+              await recoveryStorePut("recent", next);
+            } else if (matches.kind === "dir" && update.newDirHandle && item.relative) {
+              const nested = await getNestedFileHandle(update.newDirHandle, item.relative).catch(() => null);
+              if (!nested) continue;
+              const next = { ...row, fileHandle: nested };
+              if (item.sameRoot && update.newDisplayPath) {
+                next.rootHandle = dirState.handle;
+                next.entryPath = `${update.newDisplayPath}/${item.relative}`;
+              } else if (item.rootMatchedMovedDir) {
+                next.rootHandle = update.newDirHandle;
+              }
+              await recoveryStorePut("recent", next);
+            }
+          }
+        });
       }
 
       const readingSearchDialog = document.getElementById("readingSearch");
@@ -20327,68 +20604,110 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (diffOverlay) diffOverlay.hidden = true;
       }
 
-      function openRecentFiles() {
+      function renderRecentFileRowError(rowEl, item, err) {
+        if (!rowEl) return;
+        const errBox = rowEl.querySelector(".recent-row-error");
+        if (!errBox) return;
+        errBox.replaceChildren();
+        const isNotAuthorized = isTauri && typeof isWorkspaceNotAuthorizedError === "function" && isWorkspaceNotAuthorizedError(err);
+        const isPermDenied = typeof getSaveErrorCode === "function" && getSaveErrorCode(err) === "PERMISSION_DENIED";
+        const msgEl = document.createElement("span");
+        msgEl.className = "recent-row-error-text";
+        msgEl.textContent = isNotAuthorized
+          ? t("ui", "recentReopenNeeded")
+          : (isPermDenied ? t("ui", "recentPermissionDenied") : t("ui", "recentNotFound"));
+        errBox.appendChild(msgEl);
+        if (!isNotAuthorized) {
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.textContent = t("ui", "recentRemoveItem");
+          removeBtn.addEventListener("click", async () => {
+            await removeRecentDocument(item.id).catch(() => {});
+            await openRecentFiles();
+          });
+          errBox.appendChild(removeBtn);
+        }
+        const pickBtn = document.createElement("button");
+        pickBtn.type = "button";
+        pickBtn.textContent = t("ui", "recentPickAgain");
+        pickBtn.addEventListener("click", () => {
+          closeRecentFiles();
+          openBtn.click();
+        });
+        errBox.appendChild(pickBtn);
+        errBox.hidden = false;
+      }
+
+      async function openRecentFiles() {
         closeCommandPalette();
         closeDiffView();
         recentTitle.textContent = t("ui", "recentFiles");
         recentClearBtn.textContent = t("ui", "recentFilesClear");
+        recentOverlay.hidden = false;
+        const gen = ++recentListGeneration;
+        const items = await listRecentDocuments();
+        if (gen !== recentListGeneration || recentOverlay.hidden) return;
         recentList.replaceChildren();
-        const items = loadRecentFiles();
         if (!items.length) {
           const empty = document.createElement("div");
           empty.className = "recent-empty";
           empty.textContent = t("ui", "recentFilesEmpty");
           recentList.appendChild(empty);
-        } else {
-          items.forEach((item) => {
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "recent-item";
-            const nameEl = document.createElement("span");
-            nameEl.className = "recent-item-name";
-            nameEl.textContent = item.name;
-            const pathEl = document.createElement("span");
-            pathEl.className = "recent-item-path";
-            pathEl.textContent = item.tauriPath || item.path || item.name;
-            const metaEl = document.createElement("span");
-            metaEl.className = "recent-item-meta";
-            metaEl.textContent = item.openedAt ? new Date(item.openedAt).toLocaleString() : "";
-            btn.appendChild(nameEl);
-            btn.appendChild(pathEl);
-            btn.appendChild(metaEl);
-            btn.addEventListener("click", () => {
-              openRecentFileEntry(item).catch((err) => {
-                setStatus(t("ui", "recentOpenFailed") + (err && err.message ? " " + err.message : ""), true);
-              });
-            });
-            recentList.appendChild(btn);
-          });
+          return;
         }
-        recentOverlay.hidden = false;
+        items.forEach((item) => {
+          const row = document.createElement("div");
+          row.className = "recent-row";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "recent-item";
+          const nameEl = document.createElement("span");
+          nameEl.className = "recent-item-name";
+          nameEl.textContent = item.fileName || "";
+          const pathEl = document.createElement("span");
+          pathEl.className = "recent-item-path";
+          pathEl.textContent = item.tauriPath
+            || (item.rootName && item.entryPath ? `${item.rootName}/${item.entryPath}` : (item.entryPath || item.fileName || ""));
+          const metaEl = document.createElement("span");
+          metaEl.className = "recent-item-meta";
+          metaEl.textContent = item.openedAt ? new Date(item.openedAt).toLocaleString() : "";
+          btn.appendChild(nameEl);
+          btn.appendChild(pathEl);
+          btn.appendChild(metaEl);
+          const errBox = document.createElement("div");
+          errBox.className = "recent-row-error";
+          errBox.hidden = true;
+          btn.addEventListener("click", () => {
+            openRecentFileEntry(item, row).catch((err) => {
+              renderRecentFileRowError(row, item, err);
+            });
+          });
+          row.appendChild(btn);
+          row.appendChild(errBox);
+          recentList.appendChild(row);
+        });
       }
 
       function closeRecentFiles() {
+        recentListGeneration += 1;
         if (recentOverlay) recentOverlay.hidden = true;
       }
 
-      async function openRecentFileEntry(item) {
-        closeRecentFiles();
-        if (item.tauriPath && isTauri) {
-          await loadTauriFilePath(item.tauriPath, { statusMessage: t("status", "recentOpened") });
-          return;
-        }
-        if (item.path && dirState.handle) {
-          const flat = flattenTreeFiles(dirState.files);
-          const hit = flat.find((e) => e.path === item.path);
-          if (hit) {
-            await loadDirectoryEntry(hit);
-            setStatus(t("status", "recentOpened"), false);
-            return;
+      async function openRecentFileEntry(item, rowEl = null) {
+        const opened = await openStoredDocument(item, {
+          statusMessage: t("status", "recentOpened"),
+          permissionDeniedMessage: t("ui", "recentPermissionDenied"),
+        });
+        if (!opened) {
+          const err = Object.assign(new Error(t("ui", "recentNotFound")), { code: "FILE_NOT_FOUND" });
+          if (rowEl) {
+            renderRecentFileRowError(rowEl, item, err);
+            return false;
           }
+          throw err;
         }
-        // Fallback: open picker
-        setStatus(t("ui", "recentOpenFailed"), true);
-        await openWithFsAccess();
+        closeRecentFiles();
+        return true;
       }
 
       function getCommandPaletteCommands() {
@@ -20544,8 +20863,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       recentFilesBtn.addEventListener("click", () => openRecentFiles());
       recentCloseBtn.addEventListener("click", () => closeRecentFiles());
       recentClearBtn.addEventListener("click", () => {
-        saveRecentFiles([]);
-        openRecentFiles();
+        clearRecentDocuments().then(() => openRecentFiles()).catch(() => {});
       });
       commandPaletteOverlay.addEventListener("click", (e) => {
         if (e.target === commandPaletteOverlay) closeCommandPalette();

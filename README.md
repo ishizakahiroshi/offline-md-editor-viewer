@@ -251,7 +251,8 @@ The app remembers some preferences in your browser's local storage so you don't 
 - Math typesetting in the preview (on by default; turn it off to show TeX as text)
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
-- Recent files list and outline panel visibility
+- Outline panel visibility
+- Recent files list (stored in IndexedDB with file handles so items reopen directly)
 - Print settings (color, dark page, text size) and the preview reading layout
 - Heading bookmarks (stored in IndexedDB)
 - Earlier versions of the documents whose save history you turned on. This is the document text itself, stored in IndexedDB and removed after 7 days, when the app next starts; to delete it sooner, use "Delete this file’s history" in the save history window. Reset settings does not remove it.

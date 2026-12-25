@@ -452,6 +452,7 @@ const saveContext = {
   ensureWritableHandle: async () => ({ handle: saveHandleA, existing: true }),
   readSaveTarget: async () => new ArrayBuffer(0),
   rememberVersion: async () => {},
+  rememberDocumentAsRecent: () => {},
   setAppDocumentTitle: () => {},
   renderDocumentTabs: () => {},
   editingText: key => key,
@@ -1564,7 +1565,7 @@ for (const [encoding, text, lost] of [
   const labels = {};
   const buttons = vm.createContext({
     supportsFsAccess: false, saveBtn: {}, saveAsBtn: {}, fileState: { hasContent: true, readOnly: false, unsaved: false },
-    renderSaveState: () => {}, renderDocumentTabs: () => {}, setBaselineText: () => {}, rememberCurrentAsRecent: () => {}, source: {},
+    renderSaveState: () => {}, renderDocumentTabs: () => {}, setBaselineText: () => {}, source: {},
     setSaveBtnLabel: (key, dirty) => { labels.save = [key, dirty]; }, setSaveAsBtnLabel: dirty => { labels.saveAs = dirty; },
   });
   vm.runInContext(extractFunction("setDirtyState"), buttons);
@@ -3654,6 +3655,312 @@ assert.match(
     plainDoc.setNow(1_010_000);
     await plainDoc.ctx.checkActiveDocumentExternalChange();
     assert.equal(vm.runInContext("pendingExternalPreviewAnchor", plainDoc.ctx), null, "plain-text view does not leave unconsumed pendingExternalPreviewAnchor");
+  }
+}
+
+// Recent files in IndexedDB (offline-md-editor-recovery): recording, dedup/cap, legacy migration,
+// cross-folder handle fidelity, rename/move updates, and inline row error actions.
+{
+  const makeRecentHarness = ({ isTauri = false, legacyJson = null } = {}) => {
+    const stores = new Map();
+    const ls = new Map();
+    if (legacyJson !== null) ls.set("offline_md_editor_viewer_recent_files", legacyJson);
+    let now = 1_000_000;
+    let uuidSeq = 1;
+    const openedCalls = [];
+    let pickerClicks = 0;
+    const makeEl = (tag = "div") => ({
+      tag, className: "", hidden: false, textContent: "", children: [], listeners: {},
+      appendChild(child) { this.children.push(child); return child; },
+      replaceChildren(...items) { this.children = [...items]; },
+      addEventListener(type, fn) { this.listeners[type] = fn; },
+      querySelector(sel) {
+        const cls = sel.startsWith(".") ? sel.slice(1) : "";
+        const walk = list => {
+          for (const c of list) {
+            if (c.className === cls) return c;
+            const nested = walk(c.children || []);
+            if (nested) return nested;
+          }
+          return null;
+        };
+        return walk(this.children);
+      },
+      click() { return this.listeners.click?.(); },
+    });
+    const recentOverlay = makeEl("div");
+    recentOverlay.hidden = true;
+    const recentList = makeEl("div");
+    const recentTitle = makeEl("h2");
+    const recentClearBtn = makeEl("button");
+    const dirState = { handle: isTauri ? "C:/work" : null, name: "work", files: [] };
+    const documentStates = new Map();
+    const fakeIdb = {
+      open(_name, _version) {
+        const req = {};
+        queueMicrotask(() => {
+          const db = {
+            objectStoreNames: { contains: name => stores.has(name) },
+            createObjectStore: name => { stores.set(name, new Map()); },
+            transaction(storeNames) {
+              const list = Array.isArray(storeNames) ? storeNames : [storeNames];
+              const tx = {
+                objectStore(storeName) {
+                  assert.ok(list.includes(storeName));
+                  const map = stores.get(storeName);
+                  return {
+                    getAll() { const r = {}; queueMicrotask(() => { r.result = [...map.values()]; r.onsuccess?.(); }); return r; },
+                    get(key) { const r = {}; queueMicrotask(() => { r.result = map.get(key); r.onsuccess?.(); }); return r; },
+                    put(val) { map.set(val.id, val); },
+                    delete(key) { map.delete(key); },
+                    clear() { map.clear(); },
+                  };
+                },
+              };
+              queueMicrotask(() => tx.oncomplete?.());
+              return tx;
+            },
+            close() {},
+          };
+          req.result = db;
+          req.onupgradeneeded?.();
+          req.onsuccess?.();
+        });
+        return req;
+      },
+    };
+    const ctx = vm.createContext({
+      indexedDB: fakeIdb,
+      isTauri, dirState, documentStates, activeDocumentId: "",
+      RECENT_FILES_MAX: 15,
+      STORAGE_RECENT_FILES_KEY: "offline_md_editor_viewer_recent_files",
+      safeLocalStorageGet: key => ls.has(key) ? ls.get(key) : null,
+      safeLocalStorageRemove: key => { ls.delete(key); },
+      normalizePathForCompare: p => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase(),
+      isPathInsideDirectory: (path, dir) => {
+        const p = String(path || "").replace(/\\/g, "/");
+        const d = String(dir || "").replace(/\\/g, "/").replace(/\/+$/, "");
+        return !!d && (p === d || p.startsWith(d + "/"));
+      },
+      getPathFileName: p => String(p || "").split(/[\\/]/).pop() || "",
+      getTauriFileHandle: p => ({ name: String(p).split(/[\\/]/).pop(), tauriPath: p }),
+      readTauriMarkdownFile: async p => ({ text: "tauri:" + p, encoding: "utf-8", hasBom: false, buffer: new ArrayBuffer(0) }),
+      readMarkdownFile: async f => ({ text: f.text || "", encoding: "utf-8", hasBom: false, buffer: new ArrayBuffer(0) }),
+      openDocumentTab: async opts => {
+        if (typeof opts.load === "function") await opts.load();
+        openedCalls.push(opts);
+        return { id: "opened-" + openedCalls.length, name: opts.fileName, handle: opts.fileHandle };
+      },
+      selectDocumentTab: () => {},
+      closeCommandPalette: () => {}, closeDiffView: () => {},
+      document: { createElement: tag => makeEl(tag) },
+      recentOverlay, recentList, recentTitle, recentClearBtn,
+      openBtn: { click: () => { pickerClicks += 1; } },
+      t: (_g, key) => key,
+      crypto: { randomUUID: () => "uuid-" + (uuidSeq++) },
+      Date: class extends Date {
+        static now() { return now; }
+        toLocaleString() { return "2026-12-25"; }
+      },
+      Promise, Error, Array, Map, Set, Object, Number, String, JSON,
+    });
+    const tableStart = html.indexOf("const SAVE_ERROR_NAMES = {");
+    vm.runInContext(html.slice(tableStart, html.indexOf("function createSaveError(", tableStart)), ctx);
+    for (const name of [
+      "parseTauriErrorCode", "createSaveError", "getSaveErrorCode",
+      "isWorkspaceNotAuthorizedError", "isSameBrowserHandle", "getNestedFileHandle",
+      "findDocumentForIdentity",
+      "idbResult", "recoveryDb", "recoveryTransaction", "buildStoredDocumentRecord",
+      "recoveryStoreReadAll", "recoveryStoreGet", "recoveryStorePut", "recoveryStoreDelete", "clearRecoveryStores",
+      "openStoredDocument",
+      "queueRecentStoreWork", "isSameStoredDocument", "sortRecentRecords", "migrateLegacyRecentFiles",
+      "listRecentDocuments", "rememberDocumentAsRecent", "removeRecentDocument", "clearRecentDocuments",
+      "collectStoredRecentMoveMatches", "applyStoredRecentMoveMatches",
+      "renderRecentFileRowError", "openRecentFiles", "closeRecentFiles", "openRecentFileEntry",
+    ]) {
+      vm.runInContext(extractFunction(name), ctx);
+    }
+    vm.runInContext(`
+      const RECOVERY_DB_NAME = "offline-md-editor-recovery";
+      const RECOVERY_DB_VERSION = 1;
+      const RECOVERY_SCHEMA_VERSION = 1;
+      const RECOVERY_STORES = ["recent", "drafts", "sessions"];
+      let recoveryDatabase;
+      let legacyRecentMigrated = false;
+      let recentStoreQueue = Promise.resolve();
+      let recentListGeneration = 0;
+    `, ctx);
+    return {
+      ctx, stores, ls, dirState, documentStates, openedCalls, recentOverlay, recentList,
+      advanceNow: (ms = 1000) => { now += ms; },
+      getPickerClicks: () => pickerClicks,
+    };
+  };
+
+  // 1. Recording works for open, re-select, and save; untitled (no handle) is ignored; cap=15 drops oldest; duplicates collapse to top.
+  {
+    const h = makeRecentHarness({ isTauri: false });
+    const makeHandle = (id, name) => {
+      const fh = { kind: "file", name, _id: id, isSameEntry: async o => !!o && o._id === id,
+        queryPermission: async () => "granted", getFile: async () => ({ name, text: "body-" + id }) };
+      return fh;
+    };
+    assert.equal(await h.ctx.rememberDocumentAsRecent({ id: "u", closed: false, handle: null, name: "untitled.md" }), false);
+    for (let i = 1; i <= 16; i += 1) {
+      h.advanceNow();
+      await h.ctx.rememberDocumentAsRecent({
+        id: "d" + i, closed: false, handle: makeHandle("h" + i, `file-${i}.md`), name: `file-${i}.md`,
+        directoryRootHandle: null, directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+      });
+    }
+    let list = await h.ctx.listRecentDocuments();
+    assert.equal(list.length, 15, "caps recent list at 15 entries");
+    assert.equal(list[0].fileName, "file-16.md", "newest entry is first");
+    assert.equal(list.some(r => r.fileName === "file-1.md"), false, "oldest 1st entry dropped when 16th arrives");
+    // Re-opening file-5 via a distinct handle instance matching isSameEntry moves it to top without duplicating.
+    h.advanceNow();
+    await h.ctx.rememberDocumentAsRecent({
+      id: "d5-reopen", closed: false, handle: makeHandle("h5", "file-5.md"), name: "file-5.md",
+      directoryRootHandle: null, directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+    });
+    list = await h.ctx.listRecentDocuments();
+    assert.equal(list.length, 15, "deduplicates same browser handle");
+    assert.equal(list[0].fileName, "file-5.md", "re-selected entry moves to top");
+    // Verify call sites in openDocumentTab (existing + new) and saveFile.
+    assert.equal((extractFunction("openDocumentTab").match(/rememberDocumentAsRecent\(/g) || []).length, 2, "openDocumentTab records on both re-select and new open");
+    assert.equal((extractFunction("saveFile").match(/rememberDocumentAsRecent\(/g) || []).length, 1, "saveFile records on successful save");
+    assert.equal(html.includes("rememberCurrentAsRecent"), false, "old rememberCurrentAsRecent calls are removed");
+  }
+
+  // 2. Opening a recent file from Folder A opens Folder A's handle even when Folder B has a file at the same relative path.
+  {
+    const h = makeRecentHarness({ isTauri: false });
+    const folderA = { kind: "directory", name: "FolderA", isSameEntry: async o => o === folderA };
+    const folderB = { kind: "directory", name: "FolderB", isSameEntry: async o => o === folderB };
+    const fileInA = {
+      kind: "file", name: "todo.md", _tag: "A",
+      isSameEntry: async o => o === fileInA,
+      queryPermission: async () => "granted",
+      getFile: async () => ({ name: "todo.md", text: "from Folder A" }),
+    };
+    const fileInB = { kind: "file", name: "todo.md", _tag: "B", isSameEntry: async o => o === fileInB };
+    h.dirState.handle = folderB;
+    h.dirState.files = [{ kind: "file", name: "todo.md", path: "notes/todo.md", fileHandle: fileInB }];
+    await h.ctx.rememberDocumentAsRecent({
+      id: "a", closed: false, handle: fileInA, name: "todo.md",
+      directoryRootHandle: folderA, directoryRootPath: "", directoryRootName: "FolderA", directoryEntryPath: "notes/todo.md",
+    });
+    const [item] = await h.ctx.listRecentDocuments();
+    await h.ctx.openRecentFileEntry(item);
+    assert.equal(h.openedCalls.length, 1);
+    assert.strictEqual(h.openedCalls[0].fileHandle, fileInA, "reopens exact handle from Folder A, not Folder B's same-path file");
+  }
+
+  // 3. Legacy localStorage recent_files migrates full-path entries once and drops browser entries without tauriPath.
+  {
+    const legacy = JSON.stringify([
+      { name: "desktop.md", path: "sub/desktop.md", tauriPath: "C:\\work\\sub\\desktop.md", openedAt: 5000 },
+      { name: "web-only.md", path: "web-only.md", tauriPath: "", openedAt: 6000 },
+    ]);
+    const h = makeRecentHarness({ isTauri: true, legacyJson: legacy });
+    const first = await h.ctx.listRecentDocuments();
+    assert.deepEqual(first.map(r => r.tauriPath), ["C:\\work\\sub\\desktop.md"], "migrates only entries with full tauriPath");
+    assert.equal(h.ls.has("offline_md_editor_viewer_recent_files"), false, "removes legacy localStorage key after migration");
+    // Second call does not re-migrate even if cleared.
+    await h.ctx.clearRecentDocuments();
+    assert.deepEqual(await h.ctx.listRecentDocuments(), [], "migration happens once");
+  }
+
+  // 4. Rename & move update stored recent records in BOTH Desktop and Browser (including Browser folder move).
+  {
+    // Desktop file rename + folder rename
+    const dt = makeRecentHarness({ isTauri: true });
+    await dt.ctx.rememberDocumentAsRecent({
+      id: "t1", closed: false,
+      handle: { name: "old.md", tauriPath: "C:/work/dir/old.md" }, name: "old.md",
+      directoryRootHandle: "C:/work", directoryRootPath: "C:/work", directoryRootName: "C:/work", directoryEntryPath: "dir/old.md",
+    });
+    await dt.ctx.applyStoredRecentMoveMatches(
+      { isTauri: true, kind: "file", oldTauriPath: "C:/work/dir/old.md", oldDisplayPath: "dir/old.md" },
+      { newTauriPath: "C:/work/dir/new.md", newDisplayPath: "dir/new.md", newName: "new.md" }
+    );
+    let [rec] = await dt.ctx.listRecentDocuments();
+    assert.deepEqual([rec.fileName, rec.tauriPath, rec.entryPath], ["new.md", "C:/work/dir/new.md", "dir/new.md"]);
+    await dt.ctx.applyStoredRecentMoveMatches(
+      { isTauri: true, kind: "dir", oldTauriPath: "C:/work/dir", oldDisplayPath: "dir" },
+      { newTauriPath: "C:/work/renamed-dir", newDisplayPath: "renamed-dir", newName: "renamed-dir" }
+    );
+    [rec] = await dt.ctx.listRecentDocuments();
+    assert.deepEqual([rec.tauriPath, rec.entryPath], ["C:/work/renamed-dir/new.md", "renamed-dir/new.md"]);
+
+    // Browser file rename + folder move
+    const wb = makeRecentHarness({ isTauri: false });
+    const rootDir = { kind: "directory", name: "proj", isSameEntry: async o => o === rootDir };
+    const oldFile = { kind: "file", name: "a.md", isSameEntry: async o => o === oldFile };
+    const renamedFile = { kind: "file", name: "b.md", isSameEntry: async o => o === renamedFile };
+    const movedFile = { kind: "file", name: "b.md", isSameEntry: async o => o === movedFile };
+    const oldSubDir = { kind: "directory", name: "sub", isSameEntry: async o => o === oldSubDir, resolve: async h => h === renamedFile ? ["b.md"] : null };
+    const newSubDir = { kind: "directory", name: "sub", isSameEntry: async o => o === newSubDir, getFileHandle: async n => n === "b.md" ? movedFile : null };
+    wb.dirState.handle = rootDir;
+    await wb.ctx.rememberDocumentAsRecent({
+      id: "w1", closed: false, handle: oldFile, name: "a.md",
+      directoryRootHandle: rootDir, directoryRootPath: "", directoryRootName: "proj", directoryEntryPath: "sub/a.md",
+    });
+    const fileMatch = await wb.ctx.collectStoredRecentMoveMatches({ kind: "file", oldHandle: oldFile, oldDisplayPath: "sub/a.md" });
+    await wb.ctx.applyStoredRecentMoveMatches(fileMatch, { newHandle: renamedFile, newDisplayPath: "sub/b.md", newName: "b.md" });
+    let [wrec] = await wb.ctx.listRecentDocuments();
+    assert.strictEqual(wrec.fileHandle, renamedFile);
+    assert.deepEqual([wrec.fileName, wrec.entryPath], ["b.md", "sub/b.md"]);
+    const dirMatch = await wb.ctx.collectStoredRecentMoveMatches({ kind: "dir", oldDirHandle: oldSubDir, oldDisplayPath: "sub" });
+    await wb.ctx.applyStoredRecentMoveMatches(dirMatch, { newDirHandle: newSubDir, newDisplayPath: "archive/sub", newName: "sub" });
+    [wrec] = await wb.ctx.listRecentDocuments();
+    assert.strictEqual(wrec.fileHandle, movedFile);
+    assert.equal(wrec.entryPath, "archive/sub/b.md");
+  }
+
+  // 5. Missing file and Desktop NOT_AUTHORIZED keep overlay open, never auto-open picker, and render inline actions.
+  {
+    const h = makeRecentHarness({ isTauri: false });
+    const missingFile = {
+      kind: "file", name: "gone.md", isSameEntry: async o => o === missingFile,
+      queryPermission: async () => "granted",
+      getFile: async () => { const e = new Error("missing"); e.name = "NotFoundError"; throw e; },
+    };
+    await h.ctx.rememberDocumentAsRecent({
+      id: "m1", closed: false, handle: missingFile, name: "gone.md",
+      directoryRootHandle: null, directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+    });
+    await h.ctx.openRecentFiles();
+    assert.equal(h.recentOverlay.hidden, false);
+    const row = h.recentList.children[0];
+    row.children[0].click();
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(h.recentOverlay.hidden, false, "recent dialog stays open when file is missing");
+    assert.equal(h.getPickerClicks(), 0, "does not auto-open file picker on missing file");
+    const errBox = row.querySelector(".recent-row-error");
+    assert.equal(errBox.hidden, false);
+    assert.equal(errBox.children[0].textContent, "recentNotFound");
+    assert.deepEqual(errBox.children.slice(1).map(b => b.textContent), ["recentRemoveItem", "recentPickAgain"]);
+    await errBox.children[1].click(); // Remove from list
+    assert.deepEqual(await h.ctx.listRecentDocuments(), [], "Remove from list deletes entry from IndexedDB");
+
+    const dt = makeRecentHarness({ isTauri: true });
+    dt.ctx.readTauriMarkdownFile = async () => { throw new Error("NOT_AUTHORIZED: Path is outside the authorized workspace folders."); };
+    await dt.ctx.rememberDocumentAsRecent({
+      id: "na1", closed: false, handle: { name: "ext.md", tauriPath: "D:/other/ext.md" }, name: "ext.md",
+      directoryRootHandle: "", directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+    });
+    await dt.ctx.openRecentFiles();
+    const dtRow = dt.recentList.children[0];
+    dtRow.children[0].click();
+    await new Promise(r => setTimeout(r, 10));
+    const dtErr = dtRow.querySelector(".recent-row-error");
+    assert.equal(dtErr.hidden, false);
+    assert.equal(dtErr.children[0].textContent, "recentReopenNeeded");
+    assert.deepEqual(dtErr.children.slice(1).map(b => b.textContent), ["recentPickAgain"], "Desktop NOT_AUTHORIZED offers Choose again without removing");
+    dtErr.children[1].click();
+    assert.equal(dt.recentOverlay.hidden, true, "Choose again closes overlay");
+    assert.equal(dt.getPickerClicks(), 1, "Choose again opens file picker");
   }
 }
 

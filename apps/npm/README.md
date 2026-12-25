@@ -31,7 +31,7 @@ Requires Node.js 22+.
 
 ## What opens
 
-The **browser version** of Offline MD Editor & Viewer: a single HTML file that runs entirely offline (Content-Security-Policy enforces zero external connections). Editing, live preview, folder tree, and file saving (Chrome, via the File System Access API) all work locally.
+The **browser version** of Offline MD Editor & Viewer: a single HTML file that runs entirely offline (Content-Security-Policy enforces zero external connections). Editing, live preview, folder tree, and file saving (Chrome, via the File System Access API) all work locally. In browsers that cannot write to your files, such as Firefox and Safari, `Save` becomes `Download`: you get the edited document as a new file, and the original file stays as it is.
 
 - App repository / documentation: https://github.com/ishizakahiroshi/offline-md-editor-viewer
 - Downloads (browser ZIP / Windows desktop portable): https://github.com/ishizakahiroshi/offline-md-editor-viewer/releases
@@ -43,6 +43,7 @@ The **browser version** of Offline MD Editor & Viewer: a single HTML file that r
 - お試し: `npx offline-md-editor-viewer`
 - 常用: `npm i -g offline-md-editor-viewer`
 - `--path` で同梱 HTML のパス表示のみ（ブラウザは開きません）
+- Firefox や Safari など、元のファイルへ直接保存できないブラウザでは、`保存` が `ダウンロード` に替わります
 - Node.js 22 以上が必要です
 - アプリ本体・Windows デスクトップ版: https://github.com/ishizakahiroshi/offline-md-editor-viewer/releases
 

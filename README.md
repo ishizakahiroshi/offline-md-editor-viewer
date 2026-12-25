@@ -259,7 +259,8 @@ These values stay on the device and browser profile where you set them. They are
 
 - Tested browser edition target: latest stable Google Chrome
 - In Chrome, File System Access API is available by default, so `Save (Overwrite)`, folder picker, and overwrite access usually work without additional setup
-- Other browsers are not release-tested; viewing/editing/preview may work, but local overwrite save and folder access may be unavailable
+- Where the browser cannot write to your files (Firefox and Safari, or a page served over `http://` from another computer), `Save` becomes `Download`: the edited document is downloaded with the encoding, BOM and line endings you chose, and the original file stays as it is. The page cannot tell whether a download was received, so the document still counts as unsaved
+- Other browsers are not release-tested; viewing/editing/preview may work, but folder access may be unavailable
 - The Windows desktop app does not run in a regular browser; it runs on the Chromium-based Microsoft Edge WebView2 Runtime. Windows 11 usually includes it, but some environments may require installing WebView2 Runtime.
 
 ## Limitations

@@ -2165,7 +2165,6 @@
       color: var(--text);
       font-weight: 700;
       line-height: 22px;
-      white-space: nowrap;
     }
     .save-state.is-unsaved {
       color: var(--accent);
@@ -2183,6 +2182,7 @@
       font: inherit;
       font-weight: 400;
       line-height: 20px;
+      white-space: nowrap;
       cursor: pointer;
     }
     .save-state button[hidden] {
@@ -6076,7 +6076,8 @@ These values stay on the device and browser profile where you set them. They are
 
 - Tested browser edition target: latest stable Google Chrome
 - In Chrome, File System Access API is available by default, so \`Save (Overwrite)\`, folder picker, and overwrite access usually work without additional setup
-- Other browsers are not release-tested; viewing/editing/preview may work, but local overwrite save and folder access may be unavailable
+- Where the browser cannot write to your files (Firefox and Safari, or a page served over \`http://\` from another computer), \`Save\` becomes \`Download\`: the edited document is downloaded with the encoding, BOM and line endings you chose, and the original file stays as it is. The page cannot tell whether a download was received, so the document still counts as unsaved
+- Other browsers are not release-tested; viewing/editing/preview may work, but folder access may be unavailable
 - The Windows desktop app does not run in a regular browser; it runs on the Chromium-based Microsoft Edge WebView2 Runtime. Windows 11 usually includes it, but some environments may require installing WebView2 Runtime.
 
 ## Limitations
@@ -6322,7 +6323,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
 - ブラウザ版の動作確認対象: Google Chrome（最新安定版）
 - Chrome では File System Access API が標準で利用できるため、通常は追加設定なしで \`保存（上書き）\`、フォルダ選択、上書きアクセスを使えます
-- その他のブラウザはリリース時の動作確認対象外です。閲覧・編集・プレビューは動作する場合がありますが、ローカル上書き保存やフォルダアクセスは利用できない場合があります。
+- 元のファイルへ直接保存できない所（Firefox や Safari、別のコンピューターから \`http://\` で配信したページ）では、\`保存\` が \`ダウンロード\` に替わります。直した文書を、選んだ文字コード・BOM・改行のままダウンロードし、元のファイルは変えません。受け取れたかどうかはページからは分からないため、文書は未保存のまま扱います。
+- その他のブラウザはリリース時の動作確認対象外です。閲覧・編集・プレビューは動作する場合がありますが、フォルダアクセスは利用できない場合があります。
 - Windows デスクトップ版は、Chrome などの通常ブラウザではなく、Chromium ベースの Microsoft Edge WebView2 Runtime 上で動作します。Windows 11 では通常同梱されていますが、環境によっては WebView2 Runtime のインストールが必要です。
 
 ## Limitations
@@ -6462,6 +6464,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           emptiedByPicker: false,         // true while the save dialog has left the file on disk empty
           savedAt: null,                  // when this text was last saved (Date.now()), shown in the status bar
           lastSave: null,                 // what undoLastSave puts back: the file as it was before the last save
+          download: null,                 // the last download: its name, time, text and format
           viewMode: "markdown",           // 旧: currentFileViewMode（"markdown" | "plain"）
           previewAutoCollapsed: false,    // 旧: previewAutoCollapsed（true while a non-Markdown file is loaded）
           baselineText: "",               // last loaded/saved text for unsaved diff
@@ -6767,8 +6770,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.saveAgain": ["Save again", "もう一度保存", "再儲存一次", "再次保存", "Volver a guardar", "Erneut speichern", "다시 저장", "Salvar novamente", "Сохранить ещё раз", "Lưu lại", "Enregistrer à nouveau", "Salva di nuovo", "Simpan lagi"],
         "ui.savedAt": ["Saved {time}", "保存しました {time}", "已儲存 {time}", "已保存 {time}", "Guardado {time}", "Gespeichert {time}", "저장됨 {time}", "Salvo {time}", "Сохранено {time}", "Đã lưu {time}", "Enregistré {time}", "Salvato {time}", "Tersimpan {time}"],
         "ui.undoSave": ["Undo save", "保存前に戻す", "還原到儲存前", "恢复到保存前", "Deshacer el guardado", "Speichern rückgängig machen", "저장 전으로 되돌리기", "Desfazer o salvamento", "Вернуть до сохранения", "Hoàn tác lần lưu", "Revenir avant l’enregistrement", "Torna a prima del salvataggio", "Kembalikan ke sebelum disimpan"],
+        "ui.download": ["Download", "ダウンロード", "下載", "下载", "Descargar", "Herunterladen", "다운로드", "Baixar", "Скачать", "Tải xuống", "Télécharger", "Scarica", "Unduh"],
+        "ui.downloadedAt": ["Downloaded {time}", "ダウンロードしました {time}", "已下載 {time}", "已下载 {time}", "Descargado {time}", "Heruntergeladen {time}", "다운로드함 {time}", "Baixado {time}", "Скачано {time}", "Đã tải xuống {time}", "Téléchargé {time}", "Scaricato {time}", "Diunduh {time}"],
+        "ui.downloadedCopyAt": ["Downloaded {time} (the original file has not changed)", "ダウンロードしました {time}（元のファイルは変わっていません）", "已下載 {time}（原始檔案沒有變更）", "已下载 {time}（原文件没有变化）", "Descargado {time} (el archivo original no ha cambiado)", "Heruntergeladen {time} (die Originaldatei ist unverändert)", "다운로드함 {time} (원본 파일은 그대로입니다)", "Baixado {time} (o arquivo original não mudou)", "Скачано {time} (исходный файл не изменён)", "Đã tải xuống {time} (tệp gốc không thay đổi)", "Téléchargé {time} (le fichier d’origine n’a pas changé)", "Scaricato {time} (il file originale non è cambiato)", "Diunduh {time} (berkas asli tidak berubah)"],
         "ui.unsavedDocument": ["Unsaved", "未保存", "未儲存", "未保存", "Sin guardar", "Nicht gespeichert", "저장되지 않음", "Não salvo", "Не сохранено", "Chưa lưu", "Non enregistré", "Non salvato", "Belum disimpan"],
         "ui.saveAndClose": ["Save and close", "保存して閉じる", "儲存並關閉", "保存并关闭", "Guardar y cerrar", "Speichern und schließen", "저장하고 닫기", "Salvar e fechar", "Сохранить и закрыть", "Lưu và đóng", "Enregistrer et fermer", "Salva e chiudi", "Simpan dan tutup"],
+        "ui.downloadAndClose": ["Download and close", "ダウンロードして閉じる", "下載並關閉", "下载并关闭", "Descargar y cerrar", "Herunterladen und schließen", "다운로드하고 닫기", "Baixar e fechar", "Скачать и закрыть", "Tải xuống và đóng", "Télécharger et fermer", "Scarica e chiudi", "Unduh dan tutup"],
         "ui.discardAndClose": ["Discard and close", "破棄して閉じる", "捨棄並關閉", "放弃并关闭", "Descartar y cerrar", "Verwerfen und schließen", "저장하지 않고 닫기", "Descartar e fechar", "Закрыть без сохранения", "Bỏ thay đổi và đóng", "Fermer sans enregistrer", "Scarta e chiudi", "Buang dan tutup"],
         "ui.githubLink": ["Check for updates", "更新を確認", "檢查更新", "检查更新", "Buscar actualizaciones", "Nach Updates suchen", "업데이트 확인", "Verificar atualizacoes", "Проверить обновления", "Kiểm tra cập nhật", "Vérifier les mises à jour", "Verifica aggiornamenti", "Periksa pembaruan"],
         "ui.githubVersion": ["{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}"],
@@ -7287,21 +7294,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           "L'API di sovrascrittura non è disponibile in questo browser. Usa l'ultima versione di Chrome.",
           "API penimpaan tidak tersedia di browser ini. Gunakan Chrome versi terbaru.",
         ],
-        "status.noFsSave": [
-          "Overwrite API is not available in this browser.",
-          "この環境では上書き保存APIが使えません。",
-          "此瀏覽器不支援覆寫 API。",
-          "此浏览器不支持覆盖保存 API。",
-          "La API de sobrescritura no está disponible en este navegador.",
-          "Die Ueberschreib-API ist in diesem Browser nicht verfuegbar.",
-          "이 브라우저에서는 덮어쓰기 API를 사용할 수 없습니다.",
-          "A API de sobrescrita nao esta disponivel neste navegador.",
-          "API перезаписи недоступен в этом браузере.",
-          "API ghi đè không khả dụng trong trình duyệt này.",
-          "L'API d'écrasement n'est pas disponible dans ce navigateur.",
-          "L'API di sovrascrittura non è disponibile in questo browser.",
-          "API penimpaan tidak tersedia di browser ini.",
-        ],
+        "status.noFsSave": ["This browser, or the way this page was opened, does not allow saving directly to the original file.", "このブラウザ、またはこのページの開き方では、元のファイルへ直接保存できません。", "此瀏覽器或此頁面的開啟方式，無法直接儲存到原始檔案。", "此浏览器或此页面的打开方式，无法直接保存到原文件。", "Este navegador, o la forma en que se abrió la página, no permite guardar directamente en el archivo original.", "Dieser Browser oder die Art, wie die Seite geöffnet wurde, erlaubt kein direktes Speichern in die Originaldatei.", "이 브라우저 또는 이 페이지를 연 방식으로는 원본 파일에 직접 저장할 수 없습니다.", "Este navegador, ou a forma como a página foi aberta, não permite salvar diretamente no arquivo original.", "Этот браузер или способ открытия страницы не позволяет сохранять прямо в исходный файл.", "Trình duyệt này hoặc cách mở trang này không cho phép lưu trực tiếp vào tệp gốc.", "Ce navigateur, ou la façon dont la page a été ouverte, ne permet pas d’enregistrer directement dans le fichier d’origine.", "Questo browser, o il modo in cui è stata aperta la pagina, non consente di salvare direttamente nel file originale.", "Peramban ini, atau cara halaman ini dibuka, tidak memungkinkan penyimpanan langsung ke berkas asli."],
         "status.askPickTarget": [
           "Choose a target file to save. Select the original file if you want overwrite behavior.",
           "保存先ファイルを選択してください（元ファイルを選ぶと上書きになります）。",
@@ -7339,21 +7332,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.saveDone": ["Saved successfully (overwritten).", "保存しました（元ファイルを上書き）", "儲存成功（已覆寫）。", "保存成功（已覆盖）。", "Guardado correctamente (sobrescrito).", "Erfolgreich gespeichert (ueberschrieben).", "저장했습니다(덮어씀).", "Salvo com sucesso (sobrescrito).", "Успешно сохранено (перезаписано).", "Đã lưu thành công (đã ghi đè).", "Enregistré avec succès (écrasé).", "Salvato con successo (sovrascritto).", "Berhasil disimpan (ditimpa)."],
         "status.replaceAllDone": ["Replaced {count} matches.", "{count} 件置換しました。", "已取代 {count} 筆。", "已替换 {count} 处。", "Reemplazadas {count} coincidencias.", "{count} Treffer ersetzt.", "{count}개를 바꿨습니다.", "{count} ocorrencias substituidas.", "Заменено: {count}.", "Đã thay {count} kết quả.", "{count} occurrences remplacées.", "Sostituite {count} occorrenze.", "Mengganti {count} kecocokan."],
         "status.saveAsDone": ["Saved successfully as a new target.", "別名で保存しました。", "已另存新檔。", "已另存为。", "Guardado como nuevo destino.", "Unter neuem Ziel gespeichert.", "다른 이름으로 저장했습니다.", "Salvo como novo destino.", "Сохранено как новый файл.", "Đã lưu thành tệp mới.", "Enregistré sous un nouveau nom.", "Salvato con nuovo nome.", "Berhasil disimpan sebagai target baru."],
-        "status.noFsBrowseOnly": [
-          "Overwrite API is unavailable here. View/edit/preview still works.",
-          "この環境では上書き保存APIが使えません。通常の閲覧・編集のみ利用できます。",
-          "此環境不支援覆寫 API。仍可瀏覽、編輯及預覽。",
-          "此环境不支持覆盖保存 API。仍可正常查看、编辑和预览。",
-          "La API de sobrescritura no está disponible aquí. Ver/editar/previsualizar sigue funcionando.",
-          "Die Ueberschreib-API ist hier nicht verfuegbar. Anzeigen, Bearbeiten und Vorschau funktionieren weiterhin.",
-          "여기서는 덮어쓰기 API를 사용할 수 없습니다. 보기, 편집, 미리보기는 계속 작동합니다.",
-          "A API de sobrescrita nao esta disponivel aqui. Visualizar, editar e prever continuam funcionando.",
-          "API перезаписи здесь недоступен. Просмотр, редактирование и предпросмотр продолжают работать.",
-          "API ghi đè không khả dụng ở đây. Xem, sửa và xem trước vẫn hoạt động.",
-          "L'API d'écrasement n'est pas disponible ici. La consultation, l'édition et l'aperçu fonctionnent toujours.",
-          "L'API di sovrascrittura non è disponibile qui. Visualizzazione/modifica/anteprima funzionano comunque.",
-          "API penimpaan tidak tersedia di sini. Lihat/edit/pratinjau tetap berfungsi.",
-        ],
+        "status.noFsBrowseOnly": ["Press Download to get the edited document as a file. The original file stays as it is.", "「ダウンロード」を押すと、直した文書がファイルで手に入ります。元のファイルは変わりません。", "按「下載」即可取得編輯後的文件檔案。原始檔案不會變更。", "按“下载”即可获得编辑后的文档文件。原文件不会改变。", "Pulsa Descargar para obtener el documento editado como archivo. El archivo original no cambia.", "Mit „Herunterladen“ erhalten Sie das bearbeitete Dokument als Datei. Die Originaldatei bleibt unverändert.", "‘다운로드’를 누르면 편집한 문서를 파일로 받을 수 있습니다. 원본 파일은 바뀌지 않습니다.", "Clique em Baixar para receber o documento editado como arquivo. O arquivo original não muda.", "Нажмите «Скачать», чтобы получить изменённый документ файлом. Исходный файл не изменится.", "Nhấn Tải xuống để nhận tài liệu đã sửa dưới dạng tệp. Tệp gốc không thay đổi.", "Appuyez sur Télécharger pour obtenir le document modifié sous forme de fichier. Le fichier d’origine ne change pas.", "Premi Scarica per ottenere il documento modificato come file. Il file originale non cambia.", "Tekan Unduh untuk mendapatkan dokumen yang sudah diedit sebagai berkas. Berkas asli tidak berubah."],
         "status.fsOpenFailed": ["Failed to open with overwrite support: ", "上書き対応オープンに失敗: ", "開啟覆寫支援失敗：", "以覆盖模式打开失败: ", "Error al abrir con soporte de sobrescritura: ", "Oeffnen mit Ueberschreib-Unterstuetzung fehlgeschlagen: ", "덮어쓰기 지원으로 열기 실패: ", "Falha ao abrir com suporte a sobrescrita: ", "Не удалось открыть с поддержкой перезаписи: ", "Không mở được với hỗ trợ ghi đè: ", "Échec de l'ouverture avec prise en charge de l'écrasement : ", "Apertura con supporto alla sovrascrittura fallita: ", "Gagal membuka dengan dukungan penimpaan: "],
         "status.saveFailed": ["Save failed: ", "保存に失敗: ", "儲存失敗：", "保存失败: ", "Error al guardar: ", "Speichern fehlgeschlagen: ", "저장 실패: ", "Falha ao salvar: ", "Не удалось сохранить: ", "Lưu thất bại: ", "Échec de l'enregistrement : ", "Salvataggio fallito: ", "Penyimpanan gagal: "],
         "status.convertFailed": ["Markdown conversion failed: ", "Markdownの変換に失敗しました: ", "Markdown 轉換失敗：", "Markdown 转换失败: ", "Error en la conversión de Markdown: ", "Markdown-Konvertierung fehlgeschlagen: ", "Markdown 변환 실패: ", "Falha na conversao de Markdown: ", "Не удалось преобразовать Markdown: ", "Chuyển đổi Markdown thất bại: ", "Échec de la conversion Markdown : ", "Conversione Markdown fallita: ", "Konversi Markdown gagal: "],
@@ -7392,6 +7371,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.encodingLossWarning": ["Characters not supported by {encoding} will be replaced with '?'. Continue saving?", "{encoding} で表現できない文字は '?' に置き換わります。保存を続けますか？", "{encoding} 不支援的字元將被取代為 '?'。是否繼續儲存？", "{encoding} 不支持的字符将被替换为 '?'。是否继续保存?", "Los caracteres no compatibles con {encoding} se reemplazarán por '?'. ¿Continuar guardando?", "Zeichen, die von {encoding} nicht unterstuetzt werden, werden durch '?' ersetzt. Speichern fortsetzen?", "{encoding}에서 지원하지 않는 문자는 '?'로 대체됩니다. 저장을 계속할까요?", "Caracteres nao suportados por {encoding} serao substituidos por '?'. Continuar salvando?", "Символы, не поддерживаемые {encoding}, будут заменены на '?'. Продолжить сохранение?", "Các ký tự không được {encoding} hỗ trợ sẽ được thay thế bằng '?'. Tiếp tục lưu?", "Les caractères non pris en charge par {encoding} seront remplacés par '?'. Continuer l'enregistrement ?", "I caratteri non supportati da {encoding} verranno sostituiti con '?'. Continuare a salvare?", "Karakter yang tidak didukung oleh {encoding} akan diganti dengan '?'. Lanjutkan menyimpan?"],
         "status.unsavedNavigationConfirm": ["You have unsaved changes. Leave without saving?", "未保存の編集があります。保存せずに移動しますか？", "您有未儲存的變更，確定要離開嗎？", "存在未保存的更改。要不保存就离开吗?", "Tienes cambios sin guardar. ¿Salir sin guardar?", "Sie haben ungespeicherte Aenderungen. Ohne Speichern verlassen?", "저장하지 않은 변경 사항이 있습니다. 저장하지 않고 나갈까요?", "Voce tem alteracoes nao salvas. Sair sem salvar?", "Есть несохраненные изменения. Выйти без сохранения?", "Bạn có thay đổi chưa lưu. Rời đi mà không lưu?", "Vous avez des modifications non enregistrées. Quitter sans enregistrer ?", "Hai modifiche non salvate. Vuoi uscire senza salvare?", "Ada perubahan yang belum disimpan. Keluar tanpa menyimpan?"],
         "status.unsavedTabCloseMessage": ["{name} has unsaved changes. Save before closing?", "{name}には未保存の編集があります。閉じる前に保存しますか？", "「{name}」有未儲存的變更。要在關閉前儲存嗎？", "“{name}”有未保存的更改。要在关闭前保存吗？", "{name} tiene cambios sin guardar. ¿Guardar antes de cerrar?", "{name} enthält ungespeicherte Änderungen. Vor dem Schließen speichern?", "{name}에 저장하지 않은 변경 사항이 있습니다. 닫기 전에 저장할까요?", "{name} tem alterações não salvas. Salvar antes de fechar?", "В документе {name} есть несохранённые изменения. Сохранить перед закрытием?", "{name} có thay đổi chưa lưu. Lưu trước khi đóng?", "{name} contient des modifications non enregistrées. Enregistrer avant de fermer ?", "{name} contiene modifiche non salvate. Salvare prima di chiudere?", "{name} memiliki perubahan yang belum disimpan. Simpan sebelum menutup?"],
+        "status.downloadNamePrompt": ["Name of the file to download:", "ダウンロードするファイルの名前:", "要下載的檔案名稱：", "要下载的文件名：", "Nombre del archivo que se descargará:", "Name der Datei zum Herunterladen:", "다운로드할 파일 이름:", "Nome do arquivo a baixar:", "Имя скачиваемого файла:", "Tên tệp tải xuống:", "Nom du fichier à télécharger :", "Nome del file da scaricare:", "Nama berkas yang diunduh:"],
+        "status.downloadCheckBeforeClose": ["The download of {name} has started. Make sure you have received the file, then close the document.", "「{name}」のダウンロードを始めました。受け取れたことを確かめてから閉じてください。", "已開始下載「{name}」。請先確認已收到檔案，再關閉文件。", "已开始下载“{name}”。请先确认已收到文件，再关闭文档。", "Ha comenzado la descarga de {name}. Comprueba que has recibido el archivo antes de cerrar el documento.", "Das Herunterladen von {name} hat begonnen. Vergewissern Sie sich, dass Sie die Datei erhalten haben, bevor Sie das Dokument schließen.", "{name} 다운로드를 시작했습니다. 파일을 받았는지 확인한 뒤 문서를 닫으세요.", "O download de {name} começou. Confirme que recebeu o arquivo antes de fechar o documento.", "Началось скачивание {name}. Убедитесь, что файл получен, и только потом закройте документ.", "Đã bắt đầu tải xuống {name}. Hãy kiểm tra đã nhận được tệp rồi mới đóng tài liệu.", "Le téléchargement de {name} a commencé. Vérifiez que vous avez bien reçu le fichier avant de fermer le document.", "Il download di {name} è iniziato. Verifica di aver ricevuto il file prima di chiudere il documento.", "Unduhan {name} sudah dimulai. Pastikan berkas sudah diterima sebelum menutup dokumen."],
         "status.documentTabClosed": ["Document closed", "文書を閉じました", "已關閉文件", "已关闭文档", "Documento cerrado", "Dokument geschlossen", "문서를 닫았습니다", "Documento fechado", "Документ закрыт", "Đã đóng tài liệu", "Document fermé", "Documento chiuso", "Dokumen ditutup"],
         "status.unsavedCloseConfirm": ["You have unsaved changes. Closing now will discard them. Close anyway?", "未保存の編集があります。保存せずに閉じると変更は消えます。閉じますか？", "您有未儲存的變更。現在關閉會捨棄這些內容。仍要關閉嗎？", "存在未保存的更改。现在关闭会丢失这些内容。仍要关闭吗?", "Tienes cambios sin guardar. Si cierras ahora se descartaran. ¿Cerrar igualmente?", "Sie haben ungespeicherte Aenderungen. Beim Schliessen werden sie verworfen. Trotzdem schliessen?", "저장하지 않은 변경 사항이 있습니다. 지금 닫으면 내용이 사라집니다. 그래도 닫을까요?", "Voce tem alteracoes nao salvas. Ao fechar agora, elas serao descartadas. Fechar mesmo assim?", "Есть несохраненные изменения. Если закрыть сейчас, они будут потеряны. Все равно закрыть?", "Bạn có thay đổi chưa lưu. Đóng bây giờ sẽ làm mất chúng. Vẫn đóng?", "Vous avez des modifications non enregistrées. Fermer maintenant les supprimera. Fermer quand même ?", "Hai modifiche non salvate. Chiudendo ora verranno scartate. Chiudere comunque?", "Ada perubahan yang belum disimpan. Menutup sekarang akan membuangnya. Tetap tutup?"],
         "status.closeFailed": ["Close failed: ", "終了に失敗: ", "關閉失敗：", "关闭失败: ", "Error al cerrar: ", "Schliessen fehlgeschlagen: ", "닫기 실패: ", "Falha ao fechar: ", "Не удалось закрыть: ", "Đóng thất bại: ", "Échec de la fermeture : ", "Chiusura non riuscita: ", "Gagal menutup: "],
@@ -11511,6 +11492,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         fileState.unsaved = false;
         fileState.savedAt = null;
         fileState.lastSave = null;
+        fileState.download = null;
         removeNotice("saveFailed", activeDocumentId);
         removeNotice("undoFailed", activeDocumentId);
         setBaselineText(text);
@@ -12117,7 +12099,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       // 閉じるまで残る知らせ（タブの下の帯）。すぐ消えてよい知らせは setStatus を使う。
       // 上から出す順。ここに無い種類は使わない。
-      const NOTICE_KINDS = ["saveFailed", "undoFailed", "fileChanged", "saved", "recovery", "lastSession"];
+      const NOTICE_KINDS = ["saveFailed", "undoFailed", "fileChanged", "saved", "recovery", "lastSession", "downloadOnly"];
 
       // documentId を付けると、その文書が前にあるときだけ出る。付けなければ、いつも出る。
       // title・text・actions[].label は文を返す関数で渡す（言語を替えたときに読み直す）。
@@ -12261,7 +12243,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function setSaveBtnLabel(labelKey, isDirty) {
-        const label = t("ui", labelKey);
+        const label = isDirty ? tDirty(labelKey) : t("ui", labelKey);
         const labelSpan = saveBtn.querySelector(".btn-label");
         if (labelSpan) {
           labelSpan.textContent = label;
@@ -12284,16 +12266,27 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setUiTooltip(saveAsBtn, titleText);
       }
 
+      function formatClockTime(when) {
+        return new Date(when).toLocaleTimeString(currentLang, { hour: "2-digit", minute: "2-digit" });
+      }
+
       function getSavedAtLabel(savedAt) {
-        const time = new Date(savedAt).toLocaleTimeString(currentLang, { hour: "2-digit", minute: "2-digit" });
-        return `✓ ${t("ui", "savedAt").replace("{time}", time)}`;
+        return `✓ ${t("ui", "savedAt").replace("{time}", formatClockTime(savedAt))}`;
+      }
+
+      // 開いたファイルがある文書では、そのファイルは変わっていないことも伝える。
+      function getDownloadedAtLabel(state) {
+        return t("ui", state.buffer ? "downloadedCopyAt" : "downloadedAt").replace("{time}", formatClockTime(state.download.at));
       }
 
       // 下の帯の左端。保存した時刻は、次に直すまで出す。「保存前に戻す」は、続きを打っても残す。
       function renderSaveState() {
         const { unsaved, savedAt } = fileState;
+        const downloaded = isDownloadCurrent(getDocumentState());
         let text = "";
-        if (unsaved) {
+        if (downloaded) {
+          text = getDownloadedAtLabel(getDocumentState());
+        } else if (unsaved) {
           text = `● ${t("ui", "unsavedDocument")}`;
         } else if (savedAt) {
           text = getSavedAtLabel(savedAt);
@@ -12302,7 +12295,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         undoSaveBtn.hidden = !canUndo;
         if (!canUndo) removeNotice("saved", activeDocumentId);
         saveStateText.textContent = text;
-        saveStateGroup.classList.toggle("is-unsaved", !!unsaved);
+        saveStateGroup.classList.toggle("is-unsaved", !!unsaved && !downloaded);
         saveStateGroup.hidden = !text;
       }
 
@@ -12319,27 +12312,24 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!fileState.hasContent) {
           saveBtn.disabled = true;
           saveAsBtn.disabled = true;
-          setSaveBtnLabel(supportsFsAccess ? "savePick" : "saveOverwrite", false);
+          setSaveBtnLabel(supportsFsAccess ? "savePick" : "download", false);
           setSaveAsBtnLabel(false);
           return;
         }
         if (fileState.readOnly) {
           saveBtn.disabled = true;
           saveAsBtn.disabled = true;
-          setSaveBtnLabel("saveOverwrite", false);
-          setSaveAsBtnLabel(false);
-          return;
-        }
-        if (!supportsFsAccess) {
-          saveBtn.disabled = true;
-          saveAsBtn.disabled = true;
-          setSaveBtnLabel("saveOverwrite", false);
+          setSaveBtnLabel(supportsFsAccess ? "saveOverwrite" : "download", false);
           setSaveAsBtnLabel(false);
           return;
         }
         saveBtn.disabled = !isDirty;
         saveAsBtn.disabled = false;
         setSaveAsBtnLabel(isDirty);
+        if (!supportsFsAccess) {
+          setSaveBtnLabel("download", isDirty);
+          return;
+        }
         if (fileState.handle) {
           if (isDirty) {
             const l = tDirty("saveOverwrite");
@@ -12427,7 +12417,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         documentCloseMessage.textContent = t("status", "unsavedTabCloseMessage").replace("{name}", name);
         documentCloseCancelBtn.textContent = t("ui", "cancel");
         documentCloseDiscardBtn.textContent = t("ui", "discardAndClose");
-        documentCloseSaveBtn.textContent = t("ui", "saveAndClose");
+        documentCloseSaveBtn.textContent = t("ui", supportsFsAccess ? "saveAndClose" : "downloadAndClose");
         documentCloseOverlay.hidden = false;
         window.setTimeout(() => documentCloseCancelBtn.focus(), 0);
         return new Promise((resolve) => {
@@ -12443,9 +12433,18 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const choice = await openDocumentCloseDialog(state);
           if (choice === "cancel") return false;
           if (choice === "save") {
-            await runSave({ documentId, showDocumentOnFailure: true });
+            const result = await runSave({ documentId, showDocumentOnFailure: true });
             const savedState = getDocumentState(documentId);
-            if (!savedState || savedState.unsaved) return false;
+            if (!savedState) return false;
+            if (result === "downloaded") {
+              // 受け取れたかは、ページからは分からない。閉じてよいかは、使う人に確かめてもらう。
+              const title = t("ui", "closeDocumentTab").replace("{name}", () => getDocumentTabLabel(savedState));
+              const message = t("status", "downloadCheckBeforeClose").replace("{name}", () => savedState.download.name);
+              if (!await openConfirmDialog(title, message, t("ui", "readingClose"))) return false;
+              if (!getDocumentState(documentId)) return false;
+              // 聞いている間に続きを打っていたら、その分はまだ受け取っていない。初めから聞き直す。
+              if (!isDownloadCurrent(savedState)) return requestCloseDocument(documentId);
+            } else if (savedState.unsaved) return false;
           }
         }
         const wasActive = activeDocumentId === documentId;
@@ -13328,7 +13327,6 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const state = getDocumentState(documentId);
         if (!state || state.closed) return null;
         if (state.handle && !options.forcePick) return { handle: state.handle, existing: true };
-        if (!supportsFsAccess) { setStatus(t("status", "noFsSave"), true); return null; }
         const original = state.handle;
         const suggestedName = getSuggestedSaveName(state);
         try {
@@ -13719,14 +13717,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       // 保存を始める所（ボタン・キー・閉じるとき・知らせの帯）は、どれもここを通す。
-      // 失敗は、その文書の帯に残す。保存できたときだけ true を返す。
+      // 失敗は、その文書の帯に残す。保存できたときは true、直接保存できないブラウザでダウンロードを
+      // 始めたときは "downloaded" を返す（文書は未保存のまま）。
       async function runSave(options = {}) {
         const documentId = options.documentId || activeDocumentId;
         try {
-          if (!await saveFile({ documentId, forcePick: !!options.forcePick })) return false;
+          const result = await saveFile({ documentId, forcePick: !!options.forcePick });
+          if (!result) return false;
           removeNotice("saveFailed", documentId);
           removeNotice("undoFailed", documentId);
-          return true;
+          return result;
         } catch (err) {
           if (options.showDocumentOnFailure) selectDocumentTab(documentId);
           reportSaveFailure(err, documentId);
@@ -13822,6 +13822,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               return;
             }
           }
+          if (!supportsFsAccess) return await downloadDocument(state, snapshot, forcePick);
           const handleState = await ensureWritableHandle({ forcePick, documentId: saveDocumentId });
           if (!handleState) {
             return;
@@ -13898,6 +13899,50 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           } else renderDocumentTabs();
           return true;
         } finally { state.saveInProgress = false; }
+      }
+
+      // 直接保存できないブラウザの「保存」。取り消されてもページからは分からないので、保存済みとは
+      // 扱わない。「別名で保存」で付けた名前は、次のダウンロードでも使う。
+      async function downloadDocument(state, snapshot, askName) {
+        let name = state.download?.name || getSuggestedSaveName(state);
+        if (askName) {
+          const answer = await openTextPrompt(t("status", "downloadNamePrompt"), name, t("ui", "download"));
+          if (answer === null) {
+            if (state.id === activeDocumentId) setStatus(t("status", "saveCanceled"), false);
+            return;
+          }
+          name = answer.trim() || name;
+        }
+        if (!getDocumentState(state.id)) return;
+        const bytes = encodeFileContent(snapshot.text, snapshot.encoding, snapshot.bom, snapshot.lineEnding);
+        // 種類を text/markdown などにすると、拡張子を付け替えるブラウザがある。
+        const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = name;
+        link.click();
+        // すぐに消すと、受け取りが終わらないブラウザがある。
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        state.download = { ...snapshot, name, at: Date.now() };
+        if (state.id === activeDocumentId) {
+          renderSaveState();
+          setStatus(isSaveStateVisible() ? "" : getDownloadedAtLabel(state), false);
+        }
+        return "downloaded";
+      }
+
+      // 最後にダウンロードした物が、今の文章・文字コード・BOM・改行と同じか。打つたびに呼ばれるので、
+      // 本文を取り出すのは、長さが同じときだけにする。
+      function isDownloadCurrent(state) {
+        const download = state?.download;
+        if (!download) return false;
+        const front = state.id === activeDocumentId;
+        const encoding = front ? encodingSelect.value : state.encoding;
+        return (front ? source.textLength : state.text.length) === download.text.length &&
+          (encoding === "auto" ? "utf-8" : encoding) === download.encoding &&
+          (front ? bomCheckbox.checked : state.bom) === download.bom &&
+          (front ? lineEndingSelect.value : state.lineEnding) === download.lineEnding &&
+          (front ? source.value : state.text) === download.text;
       }
 
       // 「保存前に戻す」が戻す物。直前の保存 1 回分だけ持つ。保存前が無いか空のときは、戻す物が無い。
@@ -17529,15 +17574,20 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
       });
 
+      // 比べる相手のファイルがある文書か。直接保存できないブラウザでは、開いた文書に handle が無い。
+      function hasSavedFormat() {
+        return !!fileState.handle || (!supportsFsAccess && !!(fileState.buffer || fileState.download));
+      }
+
       bomCheckbox.addEventListener("change", () => {
         // BOM 切替は保存バイト列を変えるため未保存状態として扱う（読込時の代入は change を発火しない）
-        if (fileState.handle) setDirtyState(true);
+        if (hasSavedFormat()) setDirtyState(true);
         updateByteCountStatus();
       });
 
       lineEndingSelect.addEventListener("change", () => {
         // 改行コード切替も保存バイト列を変えるため未保存状態として扱う
-        if (fileState.handle) setDirtyState(true);
+        if (hasSavedFormat()) setDirtyState(true);
         updateByteCountStatus();
       });
 
@@ -18428,7 +18478,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           { id: "new", label: t("ui", "cmdNew"), shortcut: "", run: () => newBtn.click() },
           { id: "open", label: t("ui", "cmdOpen"), shortcut: "", run: () => openBtn.click() },
           { id: "folder", label: t("ui", "cmdFolder"), shortcut: "", run: () => folderBtn.click() },
-          { id: "save", label: t("ui", "cmdSave"), shortcut: "Ctrl+S", run: () => { if (!saveBtn.disabled) saveBtn.click(); } },
+          { id: "save", label: t("ui", supportsFsAccess ? "cmdSave" : "download"), shortcut: "Ctrl+S", run: () => { if (!saveBtn.disabled) saveBtn.click(); } },
           { id: "saveAs", label: t("ui", "cmdSaveAs"), shortcut: "Ctrl+Shift+S", run: () => { if (!saveAsBtn.disabled) saveAsBtn.click(); } },
           ...(canUndoLastSave() ? [{ id: "undoSave", label: t("ui", "undoSave"), shortcut: "", run: () => undoLastSave() }] : []),
           { id: "find", label: t("ui", "cmdFind"), shortcut: "Ctrl+F", run: () => openFindBar(false) },
@@ -19603,7 +19653,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       })();
 
       if (!supportsFsAccess) {
-        setStatus(t("status", "noFsBrowseOnly"), false);
+        // ボタンの名前が見えない幅でも「ダウンロード」と分かるように、絵も替える。
+        saveBtn.querySelector("svg").innerHTML = '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>';
+        showNotice({ kind: "downloadOnly", title: () => t("status", "noFsSave"), text: () => t("status", "noFsBrowseOnly") });
       }
     })();
   </script>

@@ -442,6 +442,8 @@ const saveContext = {
   bomCheckbox: { checked: false },
   lineEndingSelect: { value: "lf" },
   isTauri: false,
+  supportsFsAccess: true,
+  downloadDocument: () => assert.fail("a browser that can save directly must not download"),
   openConfirmDialog: async () => true,
   t: (_group, key) => key,
   setStatus: () => {},
@@ -554,7 +556,6 @@ b.handle.requestPermission = grantB;
 const pickerClone = { requestPermission: async () => "granted" };
 b.handle.isSameEntry = async candidate => candidate === pickerClone;
 saveContext.window = { showSaveFilePicker: async () => pickerClone };
-saveContext.supportsFsAccess = true;
 saveContext.getSuggestedSaveName = () => "fixture.md";
 saveContext.refillPickedFile = async () => {};
 vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
@@ -610,6 +611,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
     };
     const context = vm.createContext({
       TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, Error, Promise, isTauri,
+      downloadDocument: () => assert.fail("a browser that can save directly must not download"),
       MAX_FILE_BYTES: 64 * 1024 * 1024, supportsFsAccess: true, activeDocumentId: "doc",
       source: { value: state.text }, encodingSelect: { value: "utf-8" },
       bomCheckbox: { checked: false }, lineEndingSelect: { value: "lf" },
@@ -1039,7 +1041,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
     document: { createElement: tag => new FakeElement(tag), activeElement: null, body: new FakeElement("body") },
     t: (_group, key) => key, editingText: key => key,
     getDocumentState: (id = page.activeDocumentId) => docs.get(id) || null,
-    getDocumentTabLabel: state => state.id + ".md",
+    getDocumentTabLabel: state => state.id + ".md", isDownloadCurrent: () => page.downloadCurrent,
     setUiTooltip: (element, text) => { element.tooltip = text; },
     setStatus: (text, level) => { toasts.push({ text, level }); },
     saveFile: async options => { saves.push({ ...options }); if (failWith) throw failWith; return true; },
@@ -1050,7 +1052,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   vm.runInContext(html.slice(tables, html.indexOf("function createSaveError(", tables)), page);
   vm.runInContext(/const NOTICE_KINDS = \[.*\];/.exec(html)[0], page);
   for (const name of ["showNotice", "removeNotice", "getNoticeList", "createNoticeElement", "renderNotices",
-    "getSavedAtLabel", "showSavedNotice", "canUndoLastSave", "undoLastSave", "readSaveTarget",
+    "formatClockTime", "getSavedAtLabel", "showSavedNotice", "canUndoLastSave", "undoLastSave", "readSaveTarget",
     "parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
     "reportSaveFailure", "focusSourceAfterSave", "runSave", "requestCloseDocument"]) {
     vm.runInContext(extractFunction(name), page);
@@ -1129,6 +1131,35 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   assert.deepEqual(toasts, []);
   button("noticeClose").click();
   assert.equal(area.children.length, 0, "the notice can be dismissed");
+
+  // Where saving is a download, the page cannot tell whether the file arrived: ask before closing.
+  const closed = [];
+  const questions = [];
+  let answer = false;
+  Object.assign(page, {
+    documentStates: docs, renderDocumentTabs: () => {}, downloadCurrent: true,
+    closeDocumentState: id => { closed.push(id); docs.delete(id); },
+    openConfirmDialog: async (...args) => { questions.push(args); return answer; },
+    saveFile: async options => { docs.get(options.documentId).download = { name: "copy.md" }; return "downloaded"; },
+  });
+  docs.set("c", { id: "c", notices: [], closed: false, unsaved: true });
+  assert.equal(await page.requestCloseDocument("c"), false);
+  assert.deepEqual(questions.splice(0), [["closeDocumentTab", "downloadCheckBeforeClose", "readingClose"]]);
+  assert.deepEqual([closed.length, docs.get("c").unsaved], [0, true], "declining keeps the document open and unsaved");
+  // Typed while the question was open: that part has not been downloaded, so the whole question starts again.
+  answer = true;
+  let closeQuestions = 0;
+  page.downloadCurrent = false;
+  page.openDocumentCloseDialog = async () => { closeQuestions += 1; return closeQuestions === 1 ? "save" : "cancel"; };
+  assert.equal(await page.requestCloseDocument("c"), false);
+  assert.deepEqual([closeQuestions, closed.length], [2, 0]);
+  page.openDocumentCloseDialog = async () => "save";
+  page.downloadCurrent = true;
+  assert.equal(await page.requestCloseDocument("c"), true);
+  assert.deepEqual(closed, ["c"]);
+  assert.match(extractFunction("openDocumentCloseDialog"), /t\("ui", supportsFsAccess \? "saveAndClose" : "downloadAndClose"\)/);
+  toasts.length = 0;
+  page.saveFile = async options => { saves.push({ ...options }); if (failWith) throw failWith; return true; };
 
   // The tab was left, or closed, while the save was still running.
   await page.runSave({ documentId: "a" });
@@ -1260,6 +1291,79 @@ for (const [encoding, bytes, unreadable] of [
   assert.deepEqual(questions, ["unreadableBytesWarning", "encodingLossWarning"]);
 }
 
+// Where the browser cannot write to the file, saving downloads the same bytes and the document stays unsaved.
+{
+  const blobs = [];
+  const links = [];
+  const statuses = [];
+  const prompts = [];
+  let answer = null;
+  const doc = { ...sjisDoc, name: "memo.txt", handle: null, buffer: null, download: null, unsaved: true, text: "昨日\n今日" };
+  Object.assign(legacySave, {
+    supportsFsAccess: false, getDocumentState: () => doc.closed ? null : doc, activeDocumentId: "legacy",
+    source: { value: doc.text, get textLength() { return this.value.length; } },
+    encodingSelect: { value: "shift_jis" }, lineEndingSelect: { value: "crlf" }, bomCheckbox: { checked: false },
+    openConfirmDialog: async (_title, question) => { prompts.push(question); return false; },
+    openTextPrompt: async (title, name) => { prompts.push([title, name]); return answer; },
+    ensureWritableHandle: () => assert.fail("no save dialog"), readSaveTarget: () => assert.fail("no file is read"),
+    writeFileHandleBytes: () => assert.fail("no file is written"),
+    Blob: class { constructor(parts, options) { blobs.push({ bytes: parts[0], type: options.type }); } },
+    URL: { createObjectURL: () => "blob:" + blobs.length, revokeObjectURL: () => {} },
+    document: { createElement: tag => { const link = { tag, click: () => links.push({ href: link.href, download: link.download }) }; return link; } },
+    window: { setTimeout: () => {} }, renderSaveState: () => {}, isSaveStateVisible: () => false,
+    getDownloadedAtLabel: () => "downloaded", setStatus: status => { statuses.push(status); },
+    encodeFileContent: undefined,
+  });
+  for (const name of ["encodeFileContent", "getSuggestedSaveName", "downloadDocument", "isDownloadCurrent", "saveFile"]) {
+    vm.runInContext(extractFunction(name), legacySave);
+  }
+  assert.equal(await legacySave.saveFile(), "downloaded");
+  assert.deepEqual([...blobs[0].bytes], [0x8d, 0xf0, 0x93, 0xfa, 0x0d, 0x0a, 0x8d, 0xa1, 0x93, 0xfa], "Shift_JIS with CRLF, as in a usual save");
+  assert.deepEqual(links, [{ href: "blob:1", download: "memo.txt" }]);
+  assert.equal(doc.unsaved, true, "a canceled download cannot be seen, so the document stays unsaved");
+  assert.equal(legacySave.isDownloadCurrent(doc), true);
+  assert.equal(statuses.at(-1), "downloaded", "without the status bar on screen, a message says it");
+  assert.equal(doc.saveInProgress, false);
+  assert.deepEqual(prompts, [], "nothing is asked");
+
+  // Save As asks for a name, and the next download keeps it.
+  assert.equal(await legacySave.saveFile({ forcePick: true }), undefined);
+  assert.deepEqual([prompts.pop(), links.length, statuses.at(-1)], [["downloadNamePrompt", "memo.txt"], 1, "saveCanceled"]);
+  answer = " copy.txt ";
+  await legacySave.saveFile({ forcePick: true });
+  answer = " ";
+  await legacySave.saveFile({ forcePick: true });
+  await legacySave.saveFile();
+  assert.deepEqual(links.slice(1).map(link => link.download), ["copy.txt", "copy.txt", "copy.txt"]);
+  assert.equal(doc.name, "memo.txt");
+
+  // The questions about lost characters come first here, too.
+  prompts.length = 0;
+  legacySave.source.value = "😀";
+  assert.equal(await legacySave.saveFile(), undefined);
+  assert.deepEqual([prompts, links.length], [["encodingLossWarning"], 4]);
+  assert.equal(legacySave.isDownloadCurrent(doc), false);
+
+  // The buttons: Download is ready as soon as something is unsaved, under its own name.
+  const labels = {};
+  const buttons = vm.createContext({
+    supportsFsAccess: false, saveBtn: {}, saveAsBtn: {}, fileState: { hasContent: true, readOnly: false, unsaved: false },
+    renderSaveState: () => {}, renderDocumentTabs: () => {}, setBaselineText: () => {}, rememberCurrentAsRecent: () => {}, source: {},
+    setSaveBtnLabel: (key, dirty) => { labels.save = [key, dirty]; }, setSaveAsBtnLabel: dirty => { labels.saveAs = dirty; },
+  });
+  vm.runInContext(extractFunction("setDirtyState"), buttons);
+  const state = dirty => { buttons.setDirtyState(dirty); return [buttons.saveBtn.disabled, buttons.saveAsBtn.disabled, ...labels.save, labels.saveAs]; };
+  assert.deepEqual(state(false), [true, false, "download", false, false]);
+  assert.deepEqual(state(true), [false, false, "download", true, true]);
+  buttons.fileState.readOnly = true;
+  assert.deepEqual(state(true), [true, true, "download", false, false]);
+  Object.assign(buttons.fileState, { readOnly: false, hasContent: false });
+  assert.deepEqual(state(false), [true, true, "download", false, false]);
+
+  // The reason is on screen from the start and stays until it is dismissed.
+  assert.match(html.slice(html.lastIndexOf("      if (!supportsFsAccess) {")), /showNotice\(\{ kind: "downloadOnly"/);
+}
+
 // The left end of the status bar: unsaved, or the time of the last save.
 {
   const group = { hidden: false, classes: new Set() };
@@ -1268,11 +1372,15 @@ for (const [encoding, bytes, unreadable] of [
     Date, currentLang: "en", saveStateGroup: group, saveStateText: { textContent: "" },
     undoSaveBtn: { hidden: false }, activeDocumentId: "doc", removed: [],
     removeNotice: (kind, id) => { bar.removed.push(kind + " " + id); },
-    fileState: { unsaved: false, savedAt: null },
+    fileState: { id: "doc", unsaved: false, savedAt: null },
     getDocumentState: () => bar.fileState,
-    t: (_group, key) => key === "savedAt" ? "Saved {time}" : key,
+    t: (_group, key) => ({ savedAt: "Saved {time}", downloadedAt: "Downloaded {time}", downloadedCopyAt: "Copy {time}" })[key] || key,
+    source: { value: "text", get textLength() { return this.value.length; } },
+    encodingSelect: { value: "auto" }, bomCheckbox: { checked: false }, lineEndingSelect: { value: "lf" },
   });
-  for (const name of ["getSavedAtLabel", "canUndoLastSave", "renderSaveState"]) vm.runInContext(extractFunction(name), bar);
+  for (const name of ["formatClockTime", "getSavedAtLabel", "getDownloadedAtLabel", "isDownloadCurrent", "canUndoLastSave", "renderSaveState"]) {
+    vm.runInContext(extractFunction(name), bar);
+  }
   const shown = () => { bar.renderSaveState(); return [group.hidden, bar.saveStateText.textContent, group.classes.has("is-unsaved")]; };
   assert.deepEqual(shown(), [true, "", false], "a file that was only opened shows nothing");
   bar.fileState.unsaved = true;
@@ -1296,8 +1404,23 @@ for (const [encoding, bytes, unreadable] of [
     assert.equal(bar.undoSaveBtn.hidden, true, JSON.stringify(state));
     assert.equal(bar.removed.pop(), "saved doc", "the notice with the same button goes, too");
   }
-  assert.match(extractFunction("setLoadedMarkdown"), /fileState\.lastSave = null;/, "another text has no save to undo");
+  assert.match(extractFunction("setLoadedMarkdown"), /fileState\.lastSave = null;\s*fileState\.download = null;/, "another text has no save to undo");
   assert.match(extractFunction("markDocumentsDeleted"), /state\.handle = null;\s*state\.lastSave = null;/);
+  // A download is shown until the text or its format changes. The original file is named only where there is one.
+  Object.assign(bar.fileState, { unsaved: true, buffer: new ArrayBuffer(1),
+    download: { text: "text", encoding: "utf-8", bom: false, lineEnding: "lf", at: new Date(2026, 0, 2, 14, 5).getTime() } });
+  assert.match(shown()[1], /^Copy 0?2:05\sPM$/);
+  assert.equal(shown()[2], false);
+  bar.fileState.buffer = null;
+  assert.match(shown()[1], /^Downloaded 0?2:05\sPM$/);
+  for (const [part, key, changed] of [[bar.source, "value", "texts"], [bar.source, "value", "next"], [bar.bomCheckbox, "checked", true],
+    [bar.lineEndingSelect, "value", "crlf"], [bar.encodingSelect, "value", "shift_jis"]]) {
+    const downloadedValue = part[key];
+    part[key] = changed;
+    assert.deepEqual(shown(), [false, "● unsavedDocument", true], `${key} ${changed}`);
+    part[key] = downloadedValue;
+    assert.match(shown()[1], /^Downloaded /);
+  }
   assert.match(extractFunction("setDirtyState"), /fileState\.unsaved = isDirty;\s*renderSaveState\(\);/,
     "every change of the unsaved mark, tab and language redraws it");
 }

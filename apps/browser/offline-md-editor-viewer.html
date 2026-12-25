@@ -6923,7 +6923,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setReadOnlyMode(next.readOnly);
         updateCardLayout();
         updateEditorMetrics();
-        renderContent(next.text, { preservePreviewAnchor: false });
+        renderContent(next.text, { preservePreviewAnchor: false, skipFindRefresh: true });
         preview.scrollTop = next.previewScrollTop;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         if (isFindBarOpen()) {
@@ -9253,10 +9253,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         sourceModeEditMenuBtn.disabled = disabled;
       }
 
-      function closeSourceHeaderMoreMenu() {
+      function closeSourceHeaderMoreMenu(restoreFocus = false) {
         if (!sourceHeaderMoreMenu || sourceHeaderMoreMenu.classList.contains("hidden")) return;
         sourceHeaderMoreMenu.classList.add("hidden");
-        if (sourceHeaderMoreBtn) sourceHeaderMoreBtn.setAttribute("aria-expanded", "false");
+        if (sourceHeaderMoreBtn) {
+          sourceHeaderMoreBtn.setAttribute("aria-expanded", "false");
+          if (restoreFocus && !sourceHeaderMoreBtn.hidden && typeof sourceHeaderMoreBtn.focus === "function") {
+            sourceHeaderMoreBtn.focus({ preventScroll: true });
+          }
+        }
       }
 
       function openSourceHeaderMoreMenu() {
@@ -9301,6 +9306,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function updateModeLabelLayout() {
         if (!sourceHeaderLeft || !modeToggleWrap) return;
+        const restoreMoreBtnFocus = typeof document !== "undefined" && sourceHeaderMoreBtn && document.activeElement === sourceHeaderMoreBtn;
         readModeLabel.textContent = t("ui", "readMode");
         editModeLabel.textContent = t("ui", "editMode");
         wrapOffLabel.textContent = t("ui", "wrapOff");
@@ -9316,6 +9322,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           modeToggleWrap.classList.add("is-overflowed");
           sourceHeaderMoreBtn.hidden = false;
           updateSourceHeaderMoreMenuState();
+          if (restoreMoreBtnFocus && typeof sourceHeaderMoreBtn.focus === "function") {
+            sourceHeaderMoreBtn.focus({ preventScroll: true });
+          }
+          if (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden")) {
+            positionAnchoredPopover(sourceHeaderMoreMenu, sourceHeaderMoreBtn, { align: "right", gap: 6, margin: 8 });
+          }
         } else {
           closeSourceHeaderMoreMenu();
         }
@@ -10031,30 +10043,54 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const margin = Number.isFinite(options.margin) ? options.margin : 8;
         const gap = Number.isFinite(options.gap) ? options.gap : 8;
         const align = options.align === "left" ? "left" : "right";
+        const allowFlipAbove = options.allowFlipAbove !== false;
         const vw = Math.max(0, window.innerWidth || document.documentElement.clientWidth || 0);
         const vh = Math.max(0, window.innerHeight || document.documentElement.clientHeight || 0);
         const rect = anchorEl.getBoundingClientRect();
 
+        const maxViewportHeight = Math.max(80, Math.floor(vh - margin * 2));
         popoverEl.style.right = "auto";
         popoverEl.style.maxWidth = `${Math.max(120, Math.floor(vw - margin * 2))}px`;
-        popoverEl.style.maxHeight = `${Math.max(80, Math.floor(vh - margin * 2))}px`;
+        popoverEl.style.maxHeight = `${maxViewportHeight}px`;
         popoverEl.style.overflowY = "auto";
 
         const popWidth = popoverEl.offsetWidth || popoverEl.getBoundingClientRect().width || 0;
+        const naturalHeight = Math.max(popoverEl.scrollHeight || 0, popoverEl.offsetHeight || 0);
 
         const rawLeft = align === "right" ? rect.right - popWidth : rect.left;
         const maxLeft = Math.max(margin, vw - popWidth - margin);
         const left = Math.max(margin, Math.min(rawLeft, maxLeft));
 
-        const top = Math.max(margin, Math.round(rect.bottom + gap));
-        const maxHeight = Math.max(80, Math.floor(vh - top - margin));
+        const spaceBelow = Math.floor(vh - rect.bottom - gap - margin);
+        const spaceAbove = Math.floor(rect.top - gap - margin);
+        let top;
+        let maxHeight;
+        if (allowFlipAbove && naturalHeight > spaceBelow && spaceAbove > spaceBelow) {
+          maxHeight = Math.max(40, Math.min(spaceAbove, maxViewportHeight));
+          const usedHeight = Math.min(naturalHeight, maxHeight);
+          top = Math.max(margin, Math.round(rect.top - gap - usedHeight));
+          maxHeight = Math.max(40, Math.min(maxHeight, Math.floor(vh - top - margin)));
+        } else if (allowFlipAbove) {
+          top = Math.max(margin, Math.round(rect.bottom + gap));
+          const availBelow = Math.floor(vh - top - margin);
+          if (availBelow < Math.min(naturalHeight || 80, 80)) {
+            const desiredHeight = Math.min(maxViewportHeight, Math.max(40, naturalHeight || 80));
+            top = Math.max(margin, Math.floor(vh - margin - desiredHeight));
+            maxHeight = Math.max(40, Math.floor(vh - top - margin));
+          } else {
+            maxHeight = availBelow;
+          }
+        } else {
+          top = Math.max(margin, Math.round(rect.bottom + gap));
+          maxHeight = Math.max(80, Math.floor(vh - top - margin));
+        }
         popoverEl.style.left = `${Math.round(left)}px`;
         popoverEl.style.top = `${top}px`;
         popoverEl.style.maxHeight = `${maxHeight}px`;
       }
 
       function positionPrintSettingsPopover() {
-        positionAnchoredPopover(printSettingsPopover, printSettingsButton, { align: "right", gap: 8, margin: 8 });
+        positionAnchoredPopover(printSettingsPopover, printSettingsButton, { align: "right", gap: 8, margin: 8, allowFlipAbove: false });
       }
 
       function closePrintSettings(restoreFocus = false) {
@@ -10640,13 +10676,18 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function getTextNodePosition(nodes, offset, preferEnd = false) {
+        let prev = null;
         for (const entry of nodes) {
+          if (preferEnd && prev && offset <= entry.start) {
+            return { node: prev.node, offset: prev.node.nodeValue.length };
+          }
           if (offset < entry.end || (!preferEnd && offset === entry.start) || (preferEnd && offset === entry.end)) {
             return {
               node: entry.node,
               offset: Math.max(0, Math.min(entry.node.nodeValue.length, offset - entry.start))
             };
           }
+          prev = entry;
         }
         const last = nodes[nodes.length - 1];
         if (!last) return null;
@@ -11548,10 +11589,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!preview || preview.classList.contains("hint") || preview.classList.contains("error")) {
           return { nodes: [], text: "" };
         }
+        if (typeof clearPreviewSelectionMirror === "function") {
+          clearPreviewSelectionMirror();
+        }
         return getPreviewTextNodes({
           excludeSelector: PREVIEW_FIND_EXCLUDE_SELECTOR,
           separateBlocks: true
         });
+      }
+
+      function hideReplaceRowSafely() {
+        if (!replaceRow) return;
+        const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+        const focusWasInReplace = activeEl && typeof replaceRow.contains === "function" && replaceRow.contains(activeEl);
+        replaceRow.classList.add("hidden");
+        if (focusWasInReplace && typeof findInput !== "undefined" && findInput && typeof findInput.focus === "function") {
+          findInput.focus({ preventScroll: true });
+        }
       }
 
       function clearPreviewFindHighlights() {
@@ -11664,9 +11718,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!match || !preview) return;
         const range = createPreviewMatchRange(findState.previewNodes, match);
         if (!range) return;
-        const rect = range.getBoundingClientRect();
+        let rect = range.getBoundingClientRect();
+        if (!rect || (rect.width === 0 && rect.height === 0)) {
+          const fallbackEl = range.startContainer && (range.startContainer.nodeType === 1
+            ? range.startContainer
+            : range.startContainer.parentElement);
+          rect = fallbackEl && typeof fallbackEl.getBoundingClientRect === "function"
+            ? fallbackEl.getBoundingClientRect()
+            : null;
+        }
         const previewRect = preview.getBoundingClientRect();
-        if (!rect || !previewRect || previewRect.height <= 0) return;
+        if (!rect || (rect.width === 0 && rect.height === 0) || !previewRect || previewRect.height <= 0) return;
         if (rect.top < previewRect.top + 8 || rect.bottom > previewRect.bottom - 8) {
           const matchOffsetTop = preview.scrollTop + (rect.top - previewRect.top);
           preview.scrollTop = Math.max(0, matchOffsetTop - (preview.clientHeight - Math.max(rect.height, 20)) / 2);
@@ -11702,22 +11764,27 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (isFindBarOpen()) closeFindBar();
           return;
         }
+        const activeBefore = typeof document !== "undefined" ? document.activeElement : null;
+        const focusWasInReplace = activeBefore && replaceRow && typeof replaceRow.contains === "function" && replaceRow.contains(activeBefore);
         const host = nextTarget === "source" ? editorBody : previewBody;
         if (host && findReplaceBar.parentElement !== host) {
-          const activeEl = document.activeElement;
-          const restoreFocus = activeEl && findReplaceBar.contains(activeEl);
-          const selStart = restoreFocus && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
-          const selEnd = restoreFocus && typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : null;
+          const restoreFocus = activeBefore && findReplaceBar.contains(activeBefore);
+          const selStart = restoreFocus && typeof activeBefore.selectionStart === "number" ? activeBefore.selectionStart : null;
+          const selEnd = restoreFocus && typeof activeBefore.selectionEnd === "number" ? activeBefore.selectionEnd : null;
           host.insertBefore(findReplaceBar, host.firstChild);
-          if (restoreFocus && typeof activeEl.focus === "function") {
-            activeEl.focus({ preventScroll: true });
-            if (selStart !== null && selEnd !== null && typeof activeEl.setSelectionRange === "function") {
-              activeEl.setSelectionRange(selStart, selEnd);
+          if (restoreFocus && !(nextTarget !== "source" && focusWasInReplace) && typeof activeBefore.focus === "function") {
+            activeBefore.focus({ preventScroll: true });
+            if (selStart !== null && selEnd !== null && typeof activeBefore.setSelectionRange === "function") {
+              activeBefore.setSelectionRange(selStart, selEnd);
             }
           }
         }
         if (nextTarget !== "source" && isReplaceVisible()) {
-          replaceRow.classList.add("hidden");
+          if (typeof hideReplaceRowSafely === "function") hideReplaceRowSafely();
+          else replaceRow.classList.add("hidden");
+          if (focusWasInReplace && typeof findInput !== "undefined" && findInput && typeof findInput.focus === "function") {
+            findInput.focus({ preventScroll: true });
+          }
         }
         if (prevTarget !== nextTarget) {
           clearPreviewFindHighlights();
@@ -11745,9 +11812,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function placeOutlinePanel() {
         if (typeof outlinePanel === "undefined" || !outlinePanel) return;
         const target = getVisibleFindTarget();
+        const shouldShow = typeof outlineVisible !== "undefined" && outlineVisible && !!target && !!(fileState && fileState.hasContent);
         if (!target) {
-          if (typeof outlineVisible !== "undefined" && outlineVisible && typeof setOutlineVisible === "function") {
-            setOutlineVisible(false, { persist: false });
+          outlinePanel.classList.add("hidden");
+          if (typeof outlineToggleBtn !== "undefined" && outlineToggleBtn) {
+            outlineToggleBtn.setAttribute("aria-pressed", "false");
+            outlineToggleBtn.classList.remove("active");
           }
           return;
         }
@@ -11759,6 +11829,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (restoreFocus && typeof activeEl.focus === "function") {
             activeEl.focus({ preventScroll: true });
           }
+        }
+        const wasHidden = outlinePanel.classList.contains("hidden");
+        outlinePanel.classList.toggle("hidden", !shouldShow);
+        if (typeof outlineToggleBtn !== "undefined" && outlineToggleBtn) {
+          outlineToggleBtn.setAttribute("aria-pressed", shouldShow ? "true" : "false");
+          outlineToggleBtn.classList.toggle("active", shouldShow);
+        }
+        if (shouldShow && wasHidden && typeof renderOutline === "function") {
+          renderOutline();
         }
       }
 
@@ -11899,7 +11978,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         showReplaceBtn.hidden = !canReplace;
         showReplaceBtn.disabled = !canReplace || isReplaceVisible();
         if (!canReplace && isReplaceVisible()) {
-          replaceRow.classList.add("hidden");
+          if (typeof hideReplaceRowSafely === "function") hideReplaceRowSafely();
+          else replaceRow.classList.add("hidden");
         }
         replaceOneBtn.disabled = !hasMatch || !canReplace;
         replaceAllBtn.disabled = !hasMatch || !canReplace || findState.capped || findState.pending;
@@ -12067,6 +12147,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function applySelectedTextToFindInput(target = "source") {
         if (target === "preview") {
+          if (findState.usingPreviewSelectionFallback) return undefined;
           const sel = typeof window !== "undefined" && typeof window.getSelection === "function"
             ? window.getSelection()
             : null;
@@ -12422,7 +12503,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const current = getDocumentState(documentId);
           if (!current || current.closed || activeDocumentId !== documentId || current.metricsGeneration !== generation) return;
           const liveText = source.value;
-          if (isFindBarOpen()) refreshFindMatches(source.selectionStart, true);
+          if (isFindBarOpen() && (typeof findState === "undefined" || !findState || findState.target !== "preview")) {
+            refreshFindMatches(source.selectionStart, true);
+          }
           updateByteCountStatus(liveText);
           updateTextMetrics(liveText);
           scheduleOutlineRefresh();
@@ -12892,7 +12975,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         modeToggleWrap.classList.toggle("disabled-toggle", modeToggle.disabled);
         updateModeToggleLabels();
         if (fileState.readOnly && isFindBarOpen()) {
-          replaceRow.classList.add("hidden");
+          if (typeof hideReplaceRowSafely === "function") hideReplaceRowSafely();
+          else replaceRow.classList.add("hidden");
           updateFindButtons();
           updateFindHighlight();
           if (typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
@@ -12967,10 +13051,22 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         if (typeof clearLineSelection === "function") clearLineSelection();
+        if (typeof findGeneration !== "undefined") findGeneration += 1;
+        if (typeof regexFindRequestId !== "undefined") regexFindRequestId += 1;
+        if (typeof disposeRegexFindWorker === "function") disposeRegexFindWorker();
+        if (typeof clearPreviewFindHighlights === "function") clearPreviewFindHighlights();
+        if (typeof findState !== "undefined" && findState) {
+          findState.matches = [];
+          findState.previewNodes = [];
+          findState.currentIndex = -1;
+          findState.error = "";
+          findState.capped = false;
+          findState.pending = false;
+        }
         // BUG-MD-001: 新ファイルの lineRanges を先に確定してから renderMarkdown を呼ぶ。
         // updateScrollSyncAnchors が前ファイルの lineRanges を読まないように順序を入れ替える。
         updateEditorMetrics();
-        renderContent(text, { preservePreviewAnchor: false });
+        renderContent(text, { preservePreviewAnchor: false, skipFindRefresh: true });
         preview.scrollTop = 0;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         setEncodingSelectValue(encoding);
@@ -12988,6 +13084,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setBaselineText(text);
         setReadOnlyMode(false);
         setDirtyState(false);
+        if (typeof isFindBarOpen === "function" && isFindBarOpen() && typeof refreshFindMatches === "function") {
+          refreshFindMatches(typeof findState !== "undefined" && findState && findState.target === "preview" ? undefined : 0);
+        }
         if (options.statusMessage) {
           setStatus(options.statusMessage, false);
         }
@@ -13125,7 +13224,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         if (typeof clearLineSelection === "function") clearLineSelection();
-        renderMarkdown("", { preservePreviewAnchor: false });
+        if (typeof isFindBarOpen === "function" && isFindBarOpen() && typeof closeFindBar === "function") {
+          closeFindBar();
+        }
+        renderMarkdown("", { preservePreviewAnchor: false, skipFindRefresh: true });
         preview.scrollTop = 0;
         updateEditorMetrics();
         fileState.unsaved = false;
@@ -13138,7 +13240,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function renderContent(text, options = {}) {
         if (fileState.viewMode === "plain") {
           lastPreviewRenderMs = 0;
-          renderPlainTextNotice();
+          renderPlainTextNotice(options);
           return;
         }
         const startedAt = typeof performance !== "undefined" ? performance.now() : 0;
@@ -13339,7 +13441,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             preview.classList.remove("error");
             preview.classList.add("hint");
             preview.textContent = t("preview", "largeFilePaused");
-            if (typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
+            if (!options.skipFindRefresh && typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
               refreshFindMatches(undefined, true);
             }
             return;
@@ -13383,7 +13485,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
           }
           scheduleMirroredSelectionUpdate();
-          if (typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
+          if (!options.skipFindRefresh && typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
             refreshFindMatches(undefined, true);
           }
         } catch (err) {
@@ -13393,20 +13495,20 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           preview.classList.remove("hint");
           preview.classList.add("error");
           preview.textContent = t("status", "convertFailed") + (err && err.message ? err.message : String(err));
-          if (typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
+          if (!options.skipFindRefresh && typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
             refreshFindMatches(undefined, true);
           }
         }
       }
 
-      function renderPlainTextNotice() {
+      function renderPlainTextNotice(options = {}) {
         if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         preview.classList.remove("error");
         preview.classList.add("hint");
         setPreviewHint(t("preview", "noPreviewForType"));
         clearSourceSelectionMirror();
-        if (typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
+        if (!options.skipFindRefresh && typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
           refreshFindMatches(undefined, true);
         }
       }
@@ -18192,7 +18294,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           updateScrollSyncAnchors();
           syncScroll(source, preview);
         }
-        if (isFindBarOpen()) refreshFindMatches(source.selectionStart, true);
+        if (isFindBarOpen() && (typeof findState === "undefined" || !findState || findState.target !== "preview")) {
+          refreshFindMatches(source.selectionStart, true);
+        }
         if (outlineVisible) renderOutline();
         renderDocumentTabs();
         return true;
@@ -24262,7 +24366,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (hasEscapeTarget) sourceTabLeavesEditor = false;
           if (!printSettingsPopover.classList.contains("hidden")) { closePrintSettings(true); return; }
           if (!paneZoomMenu.hidden) { closePaneZoomMenu(true); return; }
-          if (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden")) { closeSourceHeaderMoreMenu(); return; }
+          if (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden")) { closeSourceHeaderMoreMenu(true); return; }
           if (!documentCloseOverlay.hidden) { closeDocumentCloseDialog("cancel"); return; }
           if (!confirmOverlay.hidden) { closeConfirmDialog(false); return; }
           if (!promptOverlay.hidden) { closeTextPrompt(null); return; }

@@ -202,6 +202,96 @@ console.log("OK static preview/read-only find contracts");
   console.log("OK replace safety guard and target switch");
 }
 
+// --- 2b. Adversarial review regression guards ---
+{
+  // Synthetic block gap in getTextNodePosition(nodes, offset, preferEnd=true) clamps to previous node end.
+  const gapCtx = vm.createContext({ Math });
+  vm.runInContext(extractFunction("getTextNodePosition"), gapCtx);
+  const n1 = { nodeValue: "abc" };
+  const n2 = { nodeValue: "def" };
+  const nodes = [{ node: n1, start: 0, end: 3 }, { node: n2, start: 4, end: 7 }];
+  const endPos = gapCtx.getTextNodePosition(nodes, 4, true);
+  assert.equal(endPos.node, n1, "preferEnd at synthetic gap clamps to previous node");
+  assert.equal(endPos.offset, 3, "preferEnd at synthetic gap uses previous node end offset");
+
+  // applySelectedTextToFindInput preserves regex query when selection came from preview fallback.
+  const selCtx = vm.createContext({
+    window: { getSelection: () => ({ isCollapsed: false, anchorNode: {}, focusNode: {}, toString: () => "item-42" }) },
+    preview: { contains: () => true },
+    findState: { usingPreviewSelectionFallback: true },
+    findInput: { value: "item-\\d+", scrollTop: 0, scrollLeft: 0 },
+    findRegexToggle: { checked: true },
+    escapeRegExp: (s) => s,
+    mirroredSelectionSource: "",
+    source: { selectionStart: 0, selectionEnd: 0, value: "" },
+  });
+  vm.runInContext(extractFunction("applySelectedTextToFindInput"), selCtx);
+  selCtx.applySelectedTextToFindInput("preview");
+  assert.equal(selCtx.findInput.value, "item-\\d+", "repeated Ctrl+F in fallback selection preserves regex pattern");
+
+  // hideReplaceRowSafely moves focus from replaceInput to findInput.
+  let focused = null;
+  const replaceInputEl = { id: "replaceInput" };
+  const replaceClasses = new Set();
+  const focusCtx = vm.createContext({
+    document: { activeElement: replaceInputEl },
+    replaceRow: {
+      contains: (el) => el === replaceInputEl,
+      classList: { add: (c) => replaceClasses.add(c) },
+    },
+    findInput: { focus() { focused = "findInput"; } },
+  });
+  vm.runInContext(extractFunction("hideReplaceRowSafely"), focusCtx);
+  focusCtx.hideReplaceRowSafely();
+  assert.equal(replaceClasses.has("hidden"), true);
+  assert.equal(focused, "findInput", "hiding focused replaceRow moves focus to findInput");
+
+  // placeOutlinePanel hides outline temporarily when content/target disappears without clearing outlineVisible.
+  const outlineClasses = new Set();
+  const editorMainRow = { firstChild: null, insertBefore(el) { el.parentElement = this; } };
+  const previewMainRow = { firstChild: null, insertBefore(el) { el.parentElement = this; } };
+  let renderCount = 0;
+  let visibleTarget = "";
+  const outlineCtx = vm.createContext({
+    document: { activeElement: null },
+    outlineVisible: true,
+    fileState: { hasContent: true },
+    outlinePanel: {
+      parentElement: editorMainRow,
+      contains: () => false,
+      classList: {
+        add: (c) => outlineClasses.add(c),
+        contains: (c) => outlineClasses.has(c),
+        toggle: (c, f) => (f ? outlineClasses.add(c) : outlineClasses.delete(c)),
+      },
+    },
+    outlineToggleBtn: { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, classList: { remove() {}, toggle() {} } },
+    editorMainRow,
+    previewMainRow,
+    getVisibleFindTarget: () => visibleTarget,
+    renderOutline: () => { renderCount += 1; },
+  });
+  vm.runInContext(extractFunction("placeOutlinePanel"), outlineCtx);
+  outlineCtx.placeOutlinePanel();
+  assert.equal(outlineClasses.has("hidden"), true, "outline hides when neither source nor preview is visible");
+  assert.equal(outlineCtx.outlineVisible, true, "user outlineVisible preference is preserved");
+  visibleTarget = "preview";
+  outlineCtx.placeOutlinePanel();
+  assert.equal(outlineClasses.has("hidden"), false, "outline reappears when preview becomes visible again");
+  assert.equal(outlineCtx.outlinePanel.parentElement, previewMainRow, "outline docks into previewMainRow");
+  assert.equal(renderCount, 1, "outline re-renders when restored from temporary hide");
+
+  // Static contract checks for setLoadedMarkdown find reset and clearLoadedContent find close.
+  const setLoadedSrc = extractFunction("setLoadedMarkdown");
+  assert.match(setLoadedSrc, /disposeRegexFindWorker\(\)/, "setLoadedMarkdown disposes in-flight regex worker");
+  assert.match(setLoadedSrc, /skipFindRefresh:\s*true/, "setLoadedMarkdown avoids premature find refresh before scrollTop reset");
+  assert.match(setLoadedSrc, /refreshFindMatches\(/, "setLoadedMarkdown refreshes find bar cleanly after load");
+  const clearLoadedSrc = extractFunction("clearLoadedContent");
+  assert.match(clearLoadedSrc, /closeFindBar\(\)/, "clearLoadedContent closes open find bar on empty document");
+
+  console.log("OK adversarial review regression guards");
+}
+
 // --- 3. Real headless Chromium tests (--chromium /path/to/chrome) ---
 if (process.argv[2] === "--chromium") {
   assert.ok(process.argv[3], "missing chromium path after --chromium");

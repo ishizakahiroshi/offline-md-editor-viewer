@@ -56,6 +56,22 @@ assert.ok(!html.includes('document.getElementById("versionHistoryBtn").textConte
       assert.equal(pop.style.overflowY, "auto", `scrollable at ${vw}x${vh}`);
     }
   }
+  // Bottom-anchored popover on a short 325px viewport flips above instead of clipping below.
+  ctx.window.innerWidth = 390;
+  ctx.window.innerHeight = 325;
+  const bottomPop = {
+    style: {},
+    offsetWidth: 180,
+    offsetHeight: 90,
+    scrollHeight: 90,
+    getBoundingClientRect() { return { width: 180, height: 90 }; },
+  };
+  ctx.positionAnchoredPopover(bottomPop, { getBoundingClientRect: () => ({ left: 320, right: 356, top: 256, bottom: 290 }) }, { align: "right", gap: 6, margin: 8 });
+  const bTop = parseFloat(bottomPop.style.top);
+  const bMaxH = parseFloat(bottomPop.style.maxHeight);
+  assert.ok(bTop >= 8, `bottom-anchor top >= 8 (got ${bTop})`);
+  assert.ok(bTop + Math.min(90, bMaxH) <= 325 - 8 + 1, `bottom-anchor stays inside 325px viewport (top=${bTop})`);
+  assert.ok(bTop + 90 <= 256, "bottom-anchor flips above its trigger button");
 }
 console.log("OK UI layout structure");
 

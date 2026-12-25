@@ -2037,4 +2037,106 @@ assert.match(
   assert.ok(otherNotes.children.get("notes").children.has("drafts"));
 }
 
+// F2, Ctrl+C and Ctrl+V in the folder tree act on the row with the keyboard focus. That need not be
+// the row of the open document, and the dialog and the message say which one it is.
+{
+  const file = (path) => ({ kind: "file", name: path.split("/").pop(), path, fileHandle: {}, parentDirectoryHandle: { requestPermission: async () => "granted" } });
+  const plan = file("notes/plan.md"), openedFile = file("opened.md"), todo = file("todo $& list.txt");
+  const notes = { kind: "dir", name: "notes", path: "notes", directoryHandle: { name: "notes" }, children: [plan] };
+  const makeRow = (path, isDir) => {
+    const row = { dataset: path ? { path } : {}, classList: { contains: (name) => name === (isDir ? "file-list-dir" : "file-list-item") } };
+    row.closest = () => row;
+    row.focus = (options) => { assert.equal(options.preventScroll, true, "the list does not scroll"); tree.document.activeElement = row; };
+    return row;
+  };
+  const rows = [makeRow("notes", true), makeRow(plan.path), makeRow("opened.md"), makeRow(todo.path)];
+  const favorite = makeRow("", true);
+  const outside = { tagName: "BUTTON", closest: () => null };
+  const isListed = (node) => rows.includes(node) || node === favorite;
+  const acted = [];
+  const tree = vm.createContext({
+    isTauri: false, CSS: { escape: (value) => value }, document: { activeElement: null },
+    dirState: { handle: {}, files: [notes, openedFile, todo], entryPath: "opened.md", clipboardEntry: null },
+    fileListPanel: { contains: (node) => node === outside || isListed(node) },
+    fileList: {
+      contains: isListed,
+      querySelector: (selector) => {
+        const [, rowClass, path] = /^\.([\w-]+)\[data-path="(.*)"\]$/.exec(selector);
+        return rows.find((row) => row.classList.contains(rowClass) && row.dataset.path === path) || null;
+      },
+    },
+    t: (_group, key) => ({ renamePrompt: "rename {name}", copyEntryDone: "copied {name}" })[key] || key,
+    setStatus: (text, level) => { acted.push(["status", text, level]); },
+    openTextPrompt: async (title, value) => { acted.push(["prompt", title, value]); return null; },
+    pasteClipboardEntry: async (entry) => { acted.push(["paste", tree.resolvePasteTargetEntry(entry)]); },
+    hideFileContextMenu: () => {}, handleError: (err) => { throw err; },
+  });
+  for (const name of ["flattenTreeFiles", "getNodeParentPath", "findDirectoryNode", "resolveNodeByPath", "getFocusedFileListRow",
+    "focusFileListRow", "resolveFocusedDirectoryEntry", "shouldHandleFileListShortcut", "resolvePasteTargetEntry",
+    "resolveCreateFolderParent", "copyEntryToClipboard", "renameDirectoryEntry"]) {
+    vm.runInContext(extractFunction(name), tree);
+  }
+  const keysStart = html.indexOf("        // --- F2: rename the focused file");
+  const keysEnd = html.indexOf("\n      });\n", keysStart);
+  assert.ok(keysStart !== -1 && keysEnd !== -1, "the shortcuts of the folder tree");
+  vm.runInContext(`function pressInTree(e) {\n${html.slice(keysStart, keysEnd)}\n}`, tree);
+  const press = async (key, focus, { ctrlKey = false } = {}) => {
+    acted.length = 0;
+    tree.document.activeElement = focus;
+    let prevented = false;
+    tree.pressInTree({ key, ctrlKey, metaKey: false, altKey: false, shiftKey: false, preventDefault: () => { prevented = true; } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return prevented;
+  };
+
+  assert.equal(await press("F2", rows[3]), true);
+  assert.deepEqual(acted, [["prompt", "rename todo $& list.txt", "todo $& list.txt"]], "the focused file, by name, not the open one");
+  for (const focus of [outside, favorite, null]) {
+    assert.equal(await press("F2", focus), false);
+    assert.deepEqual(acted, [], "F2 does nothing without a focused row");
+  }
+  await press("F2", rows[0]);
+  assert.deepEqual(acted, [], "a browser cannot rename a folder");
+  Object.assign(tree, { isTauri: true });
+  notes.tauriPath = "C:/root/notes";
+  await press("F2", rows[0]);
+  assert.deepEqual(acted, [["prompt", "rename notes", "notes"]], "the desktop edition can");
+  tree.isTauri = false;
+  await press("F2", { tagName: "INPUT", closest: () => null });
+  assert.deepEqual(acted, []);
+
+  assert.equal(await press("c", rows[3], { ctrlKey: true }), true);
+  assert.equal(tree.dirState.clipboardEntry, todo);
+  assert.deepEqual(acted, [["status", "copied todo $& list.txt", false]]);
+  assert.equal(await press("c", outside, { ctrlKey: true }), false, "without a focused row, the browser copies the selected text");
+  assert.equal(tree.dirState.clipboardEntry, todo);
+
+  // Paste goes to the focused folder, or to the folder of the focused file; null is the opened folder itself.
+  for (const [focus, target] of [[rows[0], notes], [rows[1], notes], [rows[3], null]]) {
+    tree.dirState.entryPath = target ? "opened.md" : plan.path;
+    assert.equal(await press("v", focus, { ctrlKey: true }), true);
+    assert.deepEqual(acted, [["paste", target]], "paste next to " + focus.dataset.path);
+  }
+  await press("v", favorite, { ctrlKey: true });
+  assert.deepEqual(acted, [], "a favorite is not a place to paste to");
+  // Without a target (the context menu, or a focused button of the panel) it stays next to the open document.
+  await press("v", outside, { ctrlKey: true });
+  assert.deepEqual(acted, [["paste", notes]]);
+  assert.match(extractFunction("pasteClipboardEntry"), /const targetEntry = resolvePasteTargetEntry\(entry\);/);
+
+  // Building the list again keeps the focus on the same row: a file is not mistaken for a folder of that path.
+  assert.match(extractFunction("renderFileList"), /const focusedRow = getFocusedFileListRow\(\);\s*fileList\.innerHTML = "";[\s\S]*renderTreeNode\(entry, 0\)\);\s*if \(focusedRow\) focusFileListRow\(focusedRow\);/);
+  rows.push(makeRow("opened.md", true));
+  tree.document.activeElement = rows[4];
+  const kept = tree.getFocusedFileListRow();
+  tree.document.activeElement = null;
+  tree.focusFileListRow(kept);
+  assert.equal(tree.document.activeElement, rows[4]);
+  tree.document.activeElement = null;
+  tree.focusFileListRow({ path: "gone.md", kind: "file" });
+  assert.equal(tree.document.activeElement, null, "a row that is gone gives the focus to nothing else");
+  tree.document.activeElement = favorite;
+  assert.equal(tree.getFocusedFileListRow(), null, "a favorite has no place in the tree to come back to");
+}
+
 console.log("OK browser file operation contracts");

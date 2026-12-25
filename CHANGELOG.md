@@ -47,6 +47,7 @@
 - Saving while the app asks whether to read the file again with another encoding now keeps the document's own encoding. Before, the file was written in the encoding you were only considering.
 - Desktop edition: when the open file has been deleted, choosing the same place in `Save As` now creates it again instead of being refused.
 - In the eleven languages other than English and Japanese, the dialog shown when closing an unsaved tab, the command palette, recent files, unsaved changes, the outline, focus mode, the character, word and reading-time counts, and the license window are translated. They were shown in English before. The three theme commands in the palette are still in English.
+- In the folder tree, `F2`, `Ctrl/Cmd+C` and `Ctrl/Cmd+V` now act on the row that has the keyboard focus, and the rename dialog and the copy message show its name. Before, they acted on the open document, so pressing `F2` on another file renamed the document you were editing. Opening a folder with `Enter` keeps the focus on that folder.
 
 ## 0.5.0 - 2026-11-25
 

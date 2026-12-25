@@ -1539,6 +1539,7 @@
 
     .prompt-title {
       margin: 0;
+      overflow-wrap: anywhere;
       color: var(--text);
       font-size: calc(0.94rem * var(--app-font-scale));
       font-weight: 800;
@@ -7631,7 +7632,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           "La rinomina è disponibile solo per gli elementi in una cartella con accesso in scrittura.",
           "Ganti nama hanya tersedia untuk item dalam folder dengan akses tulis.",
         ],
-        "status.renamePrompt": ["New name:", "新しい名前:", "新名稱：", "新名称:", "Nuevo nombre:", "Neuer Name:", "새 이름:", "Novo nome:", "Новое имя:", "Tên mới:", "Nouveau nom :", "Nuovo nome:", "Nama baru:"],
+        "status.renamePrompt": ["New name for {name}:", "「{name}」の新しい名前:", "「{name}」的新名稱：", "“{name}”的新名称：", "Nuevo nombre para {name}:", "Neuer Name für {name}:", "{name}의 새 이름:", "Novo nome para {name}:", "Новое имя для {name}:", "Tên mới cho {name}:", "Nouveau nom pour {name} :", "Nuovo nome per {name}:", "Nama baru untuk {name}:"],
         "status.renameInvalid": [
           "Use a valid name without folder separators.",
           "有効な名前を入力してください（フォルダ区切りは使えません）。",
@@ -7745,7 +7746,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         ],
         "status.copyFileNameDone": ["File name copied.", "ファイル名をコピーしました。", "檔案名稱已複製。", "已复制文件名。", "Nombre de archivo copiado.", "Dateiname kopiert.", "파일 이름을 복사했습니다.", "Nome do arquivo copiado.", "Имя файла скопировано.", "Đã sao chép tên tệp.", "Nom du fichier copié.", "Nome file copiato.", "Nama file disalin."],
         "status.copyFileNameFailed": ["Copy failed: ", "コピーに失敗: ", "複製失敗：", "复制失败: ", "Error al copiar: ", "Kopieren fehlgeschlagen: ", "복사 실패: ", "Falha ao copiar: ", "Не удалось скопировать: ", "Sao chép thất bại: ", "Échec de la copie : ", "Copia fallita: ", "Penyalinan gagal: "],
-        "status.copyEntryDone": ["Copied to clipboard.", "クリップボードにコピーしました。", "已複製到剪貼簿。", "已复制到剪贴板。", "Copiado al portapapeles.", "In die Zwischenablage kopiert.", "클립보드에 복사했습니다.", "Copiado para a área de transferência.", "Скопировано в буфер обмена.", "Đã sao chép vào bộ nhớ tạm.", "Copié dans le presse-papiers.", "Copiato negli appunti.", "Disalin ke papan klip."],
+        "status.copyEntryDone": ["Copied {name} to the clipboard.", "「{name}」をクリップボードにコピーしました。", "已將「{name}」複製到剪貼簿。", "已将“{name}”复制到剪贴板。", "Se ha copiado {name} al portapapeles.", "{name} wurde in die Zwischenablage kopiert.", "{name} 항목을 클립보드에 복사했습니다.", "{name} foi copiado para a área de transferência.", "Скопировано в буфер обмена: {name}.", "Đã sao chép {name} vào bộ nhớ tạm.", "{name} a été copié dans le presse-papiers.", "{name} è stato copiato negli appunti.", "{name} disalin ke papan klip."],
         "status.pasteEntryDone": ["Pasted.", "貼り付けました。", "已貼上。", "已粘贴。", "Pegado.", "Eingefuegt.", "붙여넣었습니다.", "Colado.", "Вставлено.", "Đã dán.", "Collé.", "Incollato.", "Ditempel."],
         "status.pasteEntryFailed": ["Paste failed: ", "貼り付けに失敗: ", "貼上失敗：", "粘贴失败: ", "Error al pegar: ", "Einfuegen fehlgeschlagen: ", "붙여넣기 실패: ", "Falha ao colar: ", "Не удалось вставить: ", "Dán thất bại: ", "Échec du collage : ", "Incollaggio fallito: ", "Penempelan gagal: "],
         "status.externalDropCopyDone": ["Copied.", "コピーしました。", "已複製。", "已复制。", "Copiado.", "Kopiert.", "복사했습니다.", "Copiado.", "Скопировано.", "Đã sao chép.", "Copié.", "Copiato.", "Disalin."],
@@ -14306,6 +14307,24 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return null;
       }
 
+      // 一覧で枠（キーボードの位置）のある行。お気に入りの行は、場所を持たないので含めない。
+      function getFocusedFileListRow() {
+        const row = document.activeElement?.closest(".file-list-item, .file-list-dir");
+        if (!row?.dataset.path || !fileList.contains(row)) return null;
+        return { path: row.dataset.path, kind: row.classList.contains("file-list-dir") ? "dir" : "file" };
+      }
+
+      function focusFileListRow({ path, kind }) {
+        const rowClass = kind === "dir" ? "file-list-dir" : "file-list-item";
+        fileList.querySelector(`.${rowClass}[data-path="${CSS.escape(path)}"]`)?.focus({ preventScroll: true });
+      }
+
+      // キーで名前を変える・コピーする・貼る対象。開いている文書の行とは限らない。
+      function resolveFocusedDirectoryEntry() {
+        const row = getFocusedFileListRow();
+        return row && resolveNodeByPath(row.path, row.kind);
+      }
+
       /**
        * 全再描画なしで active / selected クラスを付け替える。
        * 高コストな全再描画の代替として、クラス変化だけでよい場面で使う。
@@ -14514,6 +14533,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         fileListTitle.classList.toggle("is-clickable", isTauri && typeof dirState.handle === "string" && !!dirState.handle);
         fileListTitle.setAttribute("role", isTauri && dirState.handle ? "button" : "text");
         fileListTitle.tabIndex = isTauri && dirState.handle ? 0 : -1;
+        const focusedRow = getFocusedFileListRow();
         fileList.innerHTML = "";
         expandAncestorsForPath(dirState.entryPath);
         const visibleNodes = getVisibleDirectoryNodes();
@@ -14673,6 +14693,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           parentElement.appendChild(button);
         };
         visibleNodes.forEach((entry) => renderTreeNode(entry, 0));
+        if (focusedRow) focusFileListRow(focusedRow);
         if (hasFilterNoMatch) {
           const empty = document.createElement("div");
           empty.className = "file-list-empty";
@@ -15343,19 +15364,20 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function copyEntryToClipboard(entry) {
         dirState.clipboardEntry = entry;
-        setStatus(t("status", "copyEntryDone"), false);
+        setStatus(t("status", "copyEntryDone").replace("{name}", () => entry.name), false);
       }
 
-      function resolvePasteTargetEntry() {
-        return resolveCreateFolderParent();
+      function resolvePasteTargetEntry(entry = null) {
+        return resolveCreateFolderParent(entry);
       }
 
-      async function pasteClipboardEntry() {
+      // entry は、枠のある行。その行のフォルダ（ファイルなら、入っているフォルダ）へ貼る。
+      async function pasteClipboardEntry(entry = null) {
         if (!dirState.clipboardEntry || !dirState.handle) {
           setStatus(t("status", "pasteEntryUnsupported"), true);
           return;
         }
-        const targetEntry = resolvePasteTargetEntry();
+        const targetEntry = resolvePasteTargetEntry(entry);
         const targetTauriPath = targetEntry && targetEntry.tauriPath ? targetEntry.tauriPath : (isTauri ? dirState.handle : null);
 
         if (isTauri) {
@@ -15680,7 +15702,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
         }
 
-        const newName = await openTextPrompt(t("status", "renamePrompt"), entry.name, t("ui", "renameFile"));
+        const newName = await openTextPrompt(t("status", "renamePrompt").replace("{name}", () => entry.name),
+          entry.name, t("ui", "renameFile"));
         if (newName === null) return;
         const trimmedName = newName.trim();
         if (trimmedName === entry.name) return;
@@ -17389,7 +17412,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
       });
 
-      function resolveCreateFolderParent() {
+      function resolveCreateFolderParent(entry = null) {
+        if (entry) return entry.kind === "dir" ? entry : findDirectoryNode(dirState.files, getNodeParentPath(entry));
         if (!dirState.entryPath) return null;
         if (isTauri && dirState.entryTauriPath) {
           const tauriNode = findNodeByTauriPath(dirState.files, dirState.entryTauriPath);
@@ -17405,17 +17429,6 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!fileNode) return null;
         const parentPath = getNodeParentPath(fileNode);
         return parentPath ? findDirectoryNode(dirState.files, parentPath) : null;
-      }
-
-      function resolveActiveDirectoryEntry() {
-        if (!dirState.entryPath) return null;
-        if (isTauri && dirState.entryTauriPath) {
-          const tauriNode = findNodeByTauriPath(dirState.files, dirState.entryTauriPath);
-          if (tauriNode) return tauriNode;
-        }
-        return findTreeNode(dirState.files, { path: dirState.entryPath }) ||
-          flattenTreeFiles(dirState.files).find((entry) => entry.path === dirState.entryPath) ||
-          findDirectoryNode(dirState.files, dirState.entryPath);
       }
 
       function shouldHandleFileListShortcut() {
@@ -19006,10 +19019,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
           }
         }
-        // --- F2: rename selected file (or Desktop directory) ---
+        // --- F2: rename the focused file (or Desktop directory) of the tree ---
         if (e.key === "F2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
           if (!dirState.handle || !shouldHandleFileListShortcut()) return;
-          const entry = resolveActiveDirectoryEntry();
+          const entry = resolveFocusedDirectoryEntry();
           if (!entry || (entry.kind === "dir" && !isTauri)) return;
           e.preventDefault();
           hideFileContextMenu();
@@ -19022,13 +19035,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if ((e.ctrlKey || e.metaKey) && !shouldHandleFileListShortcut()) return;
         if ((e.ctrlKey || e.metaKey) && dirState.handle) {
           const key = e.key.toLowerCase();
+          const entry = resolveFocusedDirectoryEntry();
           if (key === "c") {
+            if (!entry) return;
             e.preventDefault();
-            const entry = resolveActiveDirectoryEntry();
-            if (entry) copyEntryToClipboard(entry);
+            copyEntryToClipboard(entry);
           } else if (key === "v") {
             e.preventDefault();
-            pasteClipboardEntry().catch((err) => {
+            // お気に入りの行。貼る先が分からないので、開いている文書のフォルダへは貼らない。
+            if (!entry && fileList.contains(document.activeElement)) return;
+            pasteClipboardEntry(entry).catch((err) => {
               setStatus(t("status", "pasteEntryFailed") + (err && err.message ? err.message : String(err)), true);
             });
           }
@@ -19338,6 +19354,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           // 未展開かつ未取得 → 子を遅延取得
           if (entry.children === null) {
+            const hadFocus = document.activeElement === btn;
             btn.disabled = true;
             const iconEl = btn.querySelector(".file-list-dir-icon");
             if (iconEl) iconEl.textContent = "...";
@@ -19361,6 +19378,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               return;
             } finally {
               btn.disabled = false;
+              // 押せなくした間に、枠が行から外れる。ほかの所へ移していなければ戻す。
+              if (hadFocus && document.activeElement === document.body) focusFileListRow({ path: entry.path, kind });
             }
           }
           dirState.expandedDirs.add(entry.path);

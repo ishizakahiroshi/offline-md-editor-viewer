@@ -50,6 +50,7 @@
 - In the folder tree, `F2`, `Ctrl/Cmd+C` and `Ctrl/Cmd+V` now act on the row that has the keyboard focus, and the rename dialog and the copy message show its name. Before, they acted on the open document, so pressing `F2` on another file renamed the document you were editing. Opening a folder with `Enter` keeps the focus on that folder.
 - Browser edition: renaming or moving an open file in the folder tree keeps the document and `Undo save` linked to the new file even after rescanning the folder or when the file was opened with `Open File`, so `Ctrl/Cmd+S` continues to save without failing. Desktop edition: `Undo save` also follows a renamed or moved previous file.
 - In the table editor, pressing `Esc` or `Cancel` after editing a cell now asks inside the window before discarding changes, and pressing `Esc` again keeps the edits in place. The `OK` and `Cancel` buttons stay visible at the bottom while scrolling a large table.
+- The unsaved-changes diff window now compares edits past line 2,000 by trimming matching start and end lines first, reports how many lines were not compared when the remaining range exceeds 2,000 lines, treats CRLF files without edits as unchanged, and clears the "No differences" message when reopened after editing.
 
 ## 0.5.0 - 2026-11-25
 

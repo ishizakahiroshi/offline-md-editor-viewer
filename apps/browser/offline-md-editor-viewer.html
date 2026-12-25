@@ -4472,6 +4472,8 @@
     .diff-line-add { background: rgba(46, 125, 79, 0.18); }
     .diff-line-del { background: rgba(179, 38, 30, 0.16); }
     .diff-line-chg { background: rgba(184, 134, 11, 0.16); }
+    .diff-line-omitted { color: var(--muted); font-style: italic; }
+    .diff-body[hidden], .diff-empty[hidden] { display: none; }
     .diff-empty {
       padding: 24px;
       color: var(--muted);
@@ -5250,7 +5252,7 @@
             <pre id="diffEditedPre" class="diff-pre"></pre>
           </div>
         </div>
-        <div id="diffEmpty" class="diff-empty hidden"></div>
+        <div id="diffEmpty" class="diff-empty" hidden></div>
       </section>
     </div>
 
@@ -6962,6 +6964,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.diffNoChanges": ["No differences","差分はありません","沒有差異","没有差异","No hay diferencias","Keine Unterschiede","차이점이 없습니다","Nenhuma diferença","Различий нет","Không có khác biệt","Aucune différence","Nessuna differenza","Tidak ada perbedaan"],
         "ui.diffNoBaseline": ["No baseline to compare (new unsaved buffer).","比較元がありません（未保存の新規バッファ）。","沒有可比較的版本（尚未儲存的新文件）。","没有可比较的版本（尚未保存的新文档）。","No hay ninguna versión con la que comparar (documento nuevo sin guardar).","Keine Version zum Vergleichen vorhanden (neues, noch nicht gespeichertes Dokument).","비교할 이전 내용이 없습니다(아직 저장하지 않은 새 문서).","Não há versão para comparar (documento novo ainda não salvo).","Не с чем сравнивать (новый несохранённый документ).","Không có phiên bản để so sánh (tài liệu mới chưa lưu).","Aucune version à comparer (nouveau document non enregistré).","Nessuna versione da confrontare (nuovo documento non salvato).","Tidak ada versi pembanding (dokumen baru yang belum disimpan)."],
         "ui.diffSummary": ["+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}"],
+        "ui.diffOmittedLines": ["{count} more lines were not compared","ほか {count} 行は比べていません","另有 {count} 行未比較","另有 {count} 行未比较","No se compararon otras {count} líneas","{count} weitere Zeilen wurden nicht verglichen","다른 {count}줄은 비교하지 않았습니다","Outras {count} linhas não foram comparadas","Ещё {count} строк не сравнивались","Chưa so sánh thêm {count} dòng","{count} autres lignes n’ont pas été comparées","Altre {count} righe non sono state confrontate","{count} baris lainnya tidak dibandingkan"],
         "ui.recentFiles": ["Recent files","最近のファイル","最近使用的檔案","最近使用的文件","Archivos recientes","Zuletzt verwendete Dateien","최근 파일","Arquivos recentes","Недавние файлы","Tệp gần đây","Fichiers récents","File recenti","File terbaru"],
         "ui.recentFilesEmpty": ["No recent files yet","最近のファイルはまだありません","還沒有最近使用的檔案","还没有最近使用的文件","Aún no hay archivos recientes","Noch keine zuletzt verwendeten Dateien","아직 최근 파일이 없습니다","Ainda não há arquivos recentes","Недавних файлов пока нет","Chưa có tệp gần đây","Aucun fichier récent pour le moment","Ancora nessun file recente","Belum ada file terbaru"],
         "ui.recentFilesClear": ["Clear list","一覧をクリア","清除清單","清空列表","Borrar lista","Liste leeren","목록 지우기","Limpar lista","Очистить список","Xóa danh sách","Effacer la liste","Cancella elenco","Kosongkan daftar"],
@@ -18724,37 +18727,64 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         else enterZenMode();
       }
 
+      let currentDiffViewOptions = null;
+
       function lcsDiffLines(aLines, bLines) {
-        // Bounded LCS for readability; cap to avoid O(n*m) blowups on huge files.
+        // Trim matching prefix and suffix before bounded LCS so edits deep in long files still appear.
+        const aLen = aLines.length;
+        const bLen = bLines.length;
+        const minLen = Math.min(aLen, bLen);
+        let prefix = 0;
+        while (prefix < minLen && aLines[prefix] === bLines[prefix]) prefix++;
+        let suffix = 0;
+        while (suffix < minLen - prefix && aLines[aLen - 1 - suffix] === bLines[bLen - 1 - suffix]) suffix++;
+
+        const ops = [];
+        for (let p = 0; p < prefix; p++) {
+          ops.push({ type: "eq", left: aLines[p], right: bLines[p] });
+        }
+
+        const aMid = aLines.slice(prefix, aLen - suffix);
+        const bMid = bLines.slice(prefix, bLen - suffix);
         const MAX = 2000;
-        const a = aLines.length > MAX ? aLines.slice(0, MAX) : aLines;
-        const b = bLines.length > MAX ? bLines.slice(0, MAX) : bLines;
+        const a = aMid.length > MAX ? aMid.slice(0, MAX) : aMid;
+        const b = bMid.length > MAX ? bMid.slice(0, MAX) : bMid;
         const n = a.length;
         const m = b.length;
-        const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-        for (let i = 1; i <= n; i++) {
-          for (let j = 1; j <= m; j++) {
-            dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+        if (n > 0 || m > 0) {
+          const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+          for (let i = 1; i <= n; i++) {
+            for (let j = 1; j <= m; j++) {
+              dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+            }
           }
-        }
-        const ops = [];
-        let i = n;
-        let j = m;
-        while (i > 0 || j > 0) {
-          if (i > 0 && j > 0 && a[i - 1] === b[j - 1]) {
-            ops.push({ type: "eq", left: a[i - 1], right: b[j - 1] });
-            i--; j--;
-          } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
-            ops.push({ type: "add", left: "", right: b[j - 1] });
-            j--;
-          } else {
-            ops.push({ type: "del", left: a[i - 1], right: "" });
-            i--;
+          const midOps = [];
+          let i = n;
+          let j = m;
+          while (i > 0 || j > 0) {
+            if (i > 0 && j > 0 && a[i - 1] === b[j - 1]) {
+              midOps.push({ type: "eq", left: a[i - 1], right: b[j - 1] });
+              i--; j--;
+            } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+              midOps.push({ type: "add", left: "", right: b[j - 1] });
+              j--;
+            } else {
+              midOps.push({ type: "del", left: a[i - 1], right: "" });
+              i--;
+            }
           }
+          midOps.reverse();
+          for (const op of midOps) ops.push(op);
         }
-        ops.reverse();
-        if (aLines.length > MAX || bLines.length > MAX) {
-          ops.push({ type: "eq", left: "…", right: "…" });
+
+        const omitted = Math.max(0, aMid.length - MAX, bMid.length - MAX);
+        if (omitted > 0) {
+          ops.push({ type: "omitted", count: omitted });
+        }
+
+        for (let s = 0; s < suffix; s++) {
+          const line = aLines[aLen - suffix + s];
+          ops.push({ type: "eq", left: line, right: line });
         }
         return ops;
       }
@@ -18769,40 +18799,48 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
       }
 
-      function openDiffView() {
-        if (!fileState.hasContent) return;
+      function openDiffView(options = null) {
+        const custom = options && typeof options === "object" ? options : null;
+        if (!custom && !fileState.hasContent) return;
+        currentDiffViewOptions = custom;
         closeCommandPalette();
         closeRecentFiles();
-        diffTitle.textContent = t("ui", "diffTitle");
-        diffDiskLabel.textContent = t("ui", "diffDisk");
-        diffEditedLabel.textContent = t("ui", "diffEdited");
-        const baseline = fileState.baselineText;
-        const current = source.value;
+        const resolveLabel = (value, fallbackKey) => typeof value === "function" ? value() : (value ?? t("ui", fallbackKey));
+        diffTitle.textContent = resolveLabel(custom?.title, "diffTitle");
+        diffDiskLabel.textContent = resolveLabel(custom?.leftLabel, "diffDisk");
+        diffEditedLabel.textContent = resolveLabel(custom?.rightLabel, "diffEdited");
+        const normalize = (value) => String(value ?? "").replace(/\r\n?/g, "\n");
+        const baseline = normalize(custom && Object.prototype.hasOwnProperty.call(custom, "leftText") ? custom.leftText : fileState.baselineText);
+        const current = normalize(custom && Object.prototype.hasOwnProperty.call(custom, "rightText") ? custom.rightText : source.value);
         if (baseline === "" && current === "") {
-          diffBody.classList.add("hidden");
-          diffEmpty.classList.remove("hidden");
+          diffBody.hidden = true;
+          diffEmpty.hidden = false;
+          diffDiskPre.replaceChildren();
+          diffEditedPre.replaceChildren();
           diffEmpty.textContent = t("ui", "diffNoChanges");
           diffSummary.textContent = "";
           diffOverlay.hidden = false;
+          diffCloseBtn.focus();
           return;
         }
         if (baseline === current) {
-          diffBody.classList.add("hidden");
-          diffEmpty.classList.remove("hidden");
+          diffBody.hidden = true;
+          diffEmpty.hidden = false;
+          diffDiskPre.replaceChildren();
+          diffEditedPre.replaceChildren();
           diffEmpty.textContent = t("ui", "diffNoChanges");
           diffSummary.textContent = t("ui", "diffSummary").replace("{add}", "0").replace("{chg}", "0").replace("{del}", "0");
           diffOverlay.hidden = false;
+          diffCloseBtn.focus();
           return;
         }
-        if (baseline === "" && fileState.unsaved && !fileState.handle) {
-          // new buffer — still show vs empty
-        }
-        diffBody.classList.remove("hidden");
-        diffEmpty.classList.add("hidden");
-        const aLines = baseline.split(/\r\n|\r|\n/);
-        const bLines = current.split(/\r\n|\r|\n/);
+        diffBody.hidden = false;
+        diffEmpty.hidden = true;
+        diffEmpty.textContent = "";
+        const aLines = baseline.split("\n");
+        const bLines = current.split("\n");
         const ops = lcsDiffLines(aLines, bLines);
-        let add = 0, del = 0, chg = 0;
+        let add = 0, del = 0, chg = 0, omitted = 0;
         const left = [];
         const right = [];
         for (let k = 0; k < ops.length; k++) {
@@ -18810,6 +18848,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (op.type === "eq") {
             left.push({ text: op.left, cls: "" });
             right.push({ text: op.right, cls: "" });
+          } else if (op.type === "omitted") {
+            omitted += op.count;
+            const note = "… " + t("ui", "diffOmittedLines").replace("{count}", op.count.toLocaleString(currentLang));
+            left.push({ text: note, cls: "diff-line-omitted" });
+            right.push({ text: note, cls: "diff-line-omitted" });
           } else if (op.type === "add") {
             add++;
             left.push({ text: "", cls: "" });
@@ -18828,10 +18871,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
           }
         }
-        diffSummary.textContent = t("ui", "diffSummary")
-          .replace("{add}", String(add))
-          .replace("{chg}", String(chg))
-          .replace("{del}", String(del));
+        const summaryParts = [
+          t("ui", "diffSummary")
+            .replace("{add}", String(add))
+            .replace("{chg}", String(chg))
+            .replace("{del}", String(del))
+        ];
+        if (omitted > 0) {
+          summaryParts.push(t("ui", "diffOmittedLines").replace("{count}", omitted.toLocaleString(currentLang)));
+        }
+        diffSummary.textContent = summaryParts.join(" · ");
         renderDiffSide(diffDiskPre, left);
         renderDiffSide(diffEditedPre, right);
         diffOverlay.hidden = false;
@@ -18839,6 +18888,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function closeDiffView() {
+        currentDiffViewOptions = null;
         if (diffOverlay) diffOverlay.hidden = true;
       }
 
@@ -19022,7 +19072,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           commandPaletteInput.placeholder = t("ui", "commandPalettePlaceholder");
           renderCommandPaletteList();
         }
-        if (!diffOverlay.hidden) openDiffView();
+        if (!diffOverlay.hidden) openDiffView(currentDiffViewOptions);
         if (!recentOverlay.hidden) openRecentFiles();
         if (outlineVisible) renderOutline();
         updateTextMetrics();

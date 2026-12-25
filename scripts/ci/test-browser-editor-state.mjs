@@ -872,4 +872,131 @@ assert.match(html, /async function saveFile\((?:(?!await )[\s\S])*const document
 assert.match(html, /function getSaveSnapshot\(state\) \{\s*const front = state\.id === activeDocumentId;[\s\S]*?text: front \? source\.value : state\.text,/,
   "the document in front is read from the screen, any other from its own state");
 
+// Diff view: long documents, CRLF normalization, hidden toggling, omitted count, and custom inputs.
+{
+  class DiffEl {
+    constructor(tag) {
+      this.tag = tag;
+      this.children = [];
+      this.textContent = "";
+      this.className = "";
+      this.hidden = false;
+      this.focused = 0;
+      const set = new Set();
+      this.classList = {
+        add: (...names) => names.forEach(n => set.add(n)),
+        remove: (...names) => names.forEach(n => set.delete(n)),
+        contains: n => set.has(n),
+      };
+    }
+    replaceChildren(...items) { this.children = items; }
+    appendChild(item) { this.children.push(item); }
+    focus() { this.focused += 1; }
+  }
+  let lang = "en";
+  const diffCtx = {
+    Uint16Array, Math, Array, String,
+    get currentLang() { return lang; },
+    fileState: { hasContent: true, baselineText: "", unsaved: false, handle: {} },
+    source: { value: "" },
+    diffOverlay: new DiffEl("div"),
+    diffTitle: new DiffEl("h2"),
+    diffDiskLabel: new DiffEl("div"),
+    diffEditedLabel: new DiffEl("div"),
+    diffSummary: new DiffEl("div"),
+    diffBody: new DiffEl("div"),
+    diffDiskPre: new DiffEl("pre"),
+    diffEditedPre: new DiffEl("pre"),
+    diffEmpty: new DiffEl("div"),
+    diffCloseBtn: new DiffEl("button"),
+    document: { createElement: tag => new DiffEl(tag) },
+    closeCommandPalette: () => {},
+    closeRecentFiles: () => {},
+    t: (_g, key) => ({
+      diffTitle: lang === "ja" ? "未保存の変更" : "Unsaved changes",
+      diffDisk: lang === "ja" ? "保存時" : "Saved",
+      diffEdited: lang === "ja" ? "編集中" : "Current",
+      diffNoChanges: lang === "ja" ? "差分はありません" : "No differences",
+      diffSummary: "+{add} / ~{chg} / -{del}",
+      diffOmittedLines: lang === "ja" ? "ほか {count} 行は比べていません" : "{count} more lines were not compared",
+    })[key] || key,
+  };
+  diffCtx.diffOverlay.hidden = true;
+  const diffCode = ["lcsDiffLines", "renderDiffSide", "openDiffView", "closeDiffView"].map(extractFunction).join("\n");
+  vm.runInNewContext(`let currentDiffViewOptions = null;\n${diffCode}\nthis.api = { lcsDiffLines, openDiffView, closeDiffView, getOptions: () => currentDiffViewOptions };`, diffCtx);
+  const { lcsDiffLines, openDiffView, closeDiffView } = diffCtx.api;
+
+  // 1. 3,000-line document where only line 2,500 differs: that line must be highlighted.
+  const base3k = Array.from({ length: 3000 }, (_, i) => `line ${i + 1}`);
+  const edit3k = base3k.slice();
+  edit3k[2499] = "line 2500 edited";
+  diffCtx.fileState.baselineText = base3k.join("\n");
+  diffCtx.source.value = edit3k.join("\n");
+  openDiffView();
+  assert.equal(diffCtx.diffBody.hidden, false, "diff body is shown");
+  assert.equal(diffCtx.diffEmpty.hidden, true, "diff empty is hidden");
+  assert.equal(diffCtx.diffSummary.textContent, "+0 / ~1 / -0", "3,000-line doc detects edit at line 2,500");
+  assert.equal(diffCtx.diffDiskPre.children[2499].className, "diff-line-chg");
+  assert.equal(diffCtx.diffEditedPre.children[2499].className, "diff-line-chg");
+  assert.equal(diffCtx.diffEditedPre.children[2499].textContent, "line 2500 edited");
+
+  // 2. Opening with no differences, then editing 1 char and reopening must hide "No differences".
+  diffCtx.fileState.baselineText = "alpha\nbeta";
+  diffCtx.source.value = "alpha\nbeta";
+  openDiffView();
+  assert.equal(diffCtx.diffEmpty.hidden, false, "empty notice shown when identical");
+  assert.equal(diffCtx.diffBody.hidden, true, "diff body hidden when identical");
+  assert.equal(diffCtx.diffEmpty.textContent, "No differences");
+  diffCtx.source.value = "alpha\nbeta!";
+  openDiffView();
+  assert.equal(diffCtx.diffEmpty.hidden, true, "empty notice hidden once a difference exists");
+  assert.equal(diffCtx.diffBody.hidden, false, "diff body shown once a difference exists");
+  assert.equal(diffCtx.diffSummary.textContent, "+0 / ~1 / -0");
+
+  // 3. CRLF baseline vs LF source with identical text counts as no differences.
+  diffCtx.fileState.baselineText = "first\r\nsecond\r\nthird";
+  diffCtx.source.value = "first\nsecond\nthird";
+  openDiffView();
+  assert.equal(diffCtx.diffEmpty.hidden, false, "CRLF vs LF only is treated as no differences");
+  assert.equal(diffCtx.diffBody.hidden, true);
+  assert.equal(diffCtx.diffEmpty.textContent, "No differences");
+
+  // 4. More than 2,000 lines remaining after trimming prefix/suffix reports how many lines were not compared.
+  const leftWide = Array.from({ length: 2400 }, (_, i) => `L-${i}`);
+  const rightWide = Array.from({ length: 2400 }, (_, i) => `R-${i}`);
+  const wideOps = lcsDiffLines(leftWide, rightWide);
+  assert.ok(wideOps.some(op => op.type === "omitted" && op.count === 400), "reports 400 omitted lines");
+  diffCtx.fileState.baselineText = leftWide.join("\n");
+  diffCtx.source.value = rightWide.join("\n");
+  openDiffView();
+  assert.match(diffCtx.diffSummary.textContent, /400 more lines were not compared/);
+  assert.ok(diffCtx.diffDiskPre.children.some(el => el.textContent.includes("400 more lines were not compared")));
+
+  // 5. Custom left/right texts and labels stay intact when redrawn after a language change.
+  diffCtx.fileState.baselineText = "live baseline";
+  diffCtx.source.value = "live source";
+  const custom = {
+    leftText: "disk version\r\nline 2",
+    rightText: "my version\nline 2",
+    title: () => lang === "ja" ? "外部の変更との違い" : "External change diff",
+    leftLabel: () => lang === "ja" ? "ディスク" : "On disk",
+    rightLabel: () => lang === "ja" ? "自分" : "Yours",
+  };
+  openDiffView(custom);
+  assert.equal(diffCtx.diffTitle.textContent, "External change diff");
+  assert.equal(diffCtx.diffDiskLabel.textContent, "On disk");
+  assert.equal(diffCtx.diffEditedLabel.textContent, "Yours");
+  assert.equal(diffCtx.diffDiskPre.children[0].textContent, "disk version");
+  assert.equal(diffCtx.diffEditedPre.children[0].textContent, "my version");
+  lang = "ja";
+  openDiffView(diffCtx.api.getOptions());
+  assert.equal(diffCtx.diffTitle.textContent, "外部の変更との違い", "custom title follows language switch");
+  assert.equal(diffCtx.diffDiskLabel.textContent, "ディスク");
+  assert.equal(diffCtx.diffDiskPre.children[0].textContent, "disk version", "custom content is not replaced by live source");
+  closeDiffView();
+  assert.equal(diffCtx.api.getOptions(), null, "closing diff clears stored custom content");
+  assert.match(html, /\.diff-body\[hidden\],\s*\.diff-empty\[hidden\]\s*\{\s*display:\s*none;\s*\}/, "CSS hides [hidden] diff panels");
+  assert.match(html, /if \(!diffOverlay\.hidden\) openDiffView\(currentDiffViewOptions\);/, "language change keeps current diff view content");
+}
+
 console.log("OK browser editor state contracts");

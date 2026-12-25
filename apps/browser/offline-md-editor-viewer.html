@@ -13967,36 +13967,52 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const RECOVERY_SCHEMA_VERSION = 1;
       const RECOVERY_STORES = ["recent", "drafts", "sessions"];
       let recoveryDatabase;
+      let recentClearGeneration = 0;
 
       function recoveryDb() {
-        if (!recoveryDatabase) recoveryDatabase = new Promise((resolve, reject) => {
-          if (typeof indexedDB === "undefined") {
-            recoveryDatabase = null;
-            reject(new Error("IndexedDB is unavailable"));
-            return;
-          }
-          const req = indexedDB.open(RECOVERY_DB_NAME, RECOVERY_DB_VERSION);
-          let blocked = false;
-          req.onblocked = () => {
-            blocked = true;
-            recoveryDatabase = null;
-            reject(new Error("Recovery storage (IndexedDB: blocked)"));
-          };
-          req.onupgradeneeded = () => {
-            const db = req.result;
-            for (const storeName of RECOVERY_STORES) {
-              if (!db.objectStoreNames.contains(storeName)) {
-                db.createObjectStore(storeName, { keyPath: "id" });
+        if (!recoveryDatabase) {
+          let settledError = false;
+          let dbPromise;
+          dbPromise = new Promise((resolve, reject) => {
+            const clear = () => { if (recoveryDatabase === dbPromise) recoveryDatabase = null; };
+            try {
+              if (typeof indexedDB === "undefined") {
+                settledError = true;
+                clear();
+                reject(new Error("IndexedDB is unavailable"));
+                return;
               }
+              const req = indexedDB.open(RECOVERY_DB_NAME, RECOVERY_DB_VERSION);
+              let blocked = false;
+              req.onblocked = () => {
+                blocked = true;
+                clear();
+                reject(new Error("Recovery storage (IndexedDB: blocked)"));
+              };
+              req.onupgradeneeded = () => {
+                const db = req.result;
+                for (const storeName of RECOVERY_STORES) {
+                  if (!db.objectStoreNames.contains(storeName)) {
+                    db.createObjectStore(storeName, { keyPath: "id" });
+                  }
+                }
+              };
+              req.onsuccess = () => {
+                if (blocked) { req.result.close(); return; }
+                req.result.onversionchange = () => { req.result.close(); clear(); };
+                req.result.onclose = () => { clear(); };
+                resolve(req.result);
+              };
+              req.onerror = () => { if (!blocked) clear(); reject(req.error); };
+            } catch (err) {
+              settledError = true;
+              clear();
+              reject(err);
             }
-          };
-          req.onsuccess = () => {
-            if (blocked) { req.result.close(); return; }
-            req.result.onversionchange = () => { req.result.close(); recoveryDatabase = null; };
-            resolve(req.result);
-          };
-          req.onerror = () => { if (!blocked) recoveryDatabase = null; reject(req.error); };
-        });
+          });
+          if (!settledError) recoveryDatabase = dbPromise;
+          else return dbPromise;
+        }
         return recoveryDatabase;
       }
 
@@ -14053,6 +14069,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       async function clearRecoveryStores(storeNames = RECOVERY_STORES) {
         const names = Array.from(storeNames || []).filter((name) => RECOVERY_STORES.includes(name));
         if (!names.length) return;
+        if (names.includes("recent")) recentClearGeneration += 1;
         const db = await recoveryDb();
         const tx = db.transaction(names, "readwrite");
         const done = recoveryTransaction(tx);
@@ -17934,7 +17951,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         safeLocalStorageRemove(LEGACY_STORAGE_LAST_DIRECTORY_TAURI_KEY);
         await storeLastDirectoryHandle(null);
         if (typeof clearRecoveryStores === "function") {
-          await clearRecoveryStores(["recent", "sessions"]).catch(() => {});
+          const runClear = () => clearRecoveryStores(["recent", "sessions"]);
+          recentClearGeneration += 1;
+          await (typeof queueRecentStoreWork === "function" ? queueRecentStoreWork(runClear) : runClear()).catch(() => {});
         }
       }
 
@@ -19594,6 +19613,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       async function migrateLegacyRecentFiles() {
+        if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) {
+          safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
+          legacyRecentMigrated = true;
+          return;
+        }
         if (legacyRecentMigrated) return;
         const raw = safeLocalStorageGet(STORAGE_RECENT_FILES_KEY);
         if (!raw) {
@@ -19646,6 +19670,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       async function listRecentDocuments() {
         try {
           await queueRecentStoreWork(() => migrateLegacyRecentFiles());
+          if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) return [];
           const rows = await recoveryStoreReadAll("recent");
           return sortRecentRecords(rows).slice(0, RECENT_FILES_MAX);
         } catch (_err) {
@@ -19659,23 +19684,33 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const base = buildStoredDocumentRecord(state);
         if (!base || (!base.tauriPath && !base.fileHandle)) return false;
         const openedAt = Date.now();
+        const clearGen = recentClearGeneration;
+        const isStale = () => clearGen !== recentClearGeneration
+          || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled());
         return await queueRecentStoreWork(async () => {
+          if (isStale()) return false;
           await migrateLegacyRecentFiles();
+          if (isStale()) return false;
           const rows = await recoveryStoreReadAll("recent");
+          if (isStale()) return false;
           const matches = [];
           const others = [];
           for (const row of rows) {
             if (await isSameStoredDocument(row, base)) matches.push(row);
             else others.push(row);
           }
+          if (isStale()) return false;
           const id = matches[0]?.id || crypto.randomUUID();
           for (const dup of matches.slice(1)) {
+            if (isStale()) return false;
             await recoveryStoreDelete("recent", dup.id);
           }
+          if (isStale()) return false;
           const next = { ...base, id, openedAt };
           await recoveryStorePut("recent", next);
           const sorted = sortRecentRecords([next, ...others]);
           for (const overflow of sorted.slice(RECENT_FILES_MAX)) {
+            if (isStale()) return false;
             await recoveryStoreDelete("recent", overflow.id);
           }
           return true;
@@ -19690,6 +19725,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       async function clearRecentDocuments() {
+        recentClearGeneration += 1;
         await queueRecentStoreWork(async () => {
           safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
           legacyRecentMigrated = true;
@@ -19741,9 +19777,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       async function applyStoredRecentMoveMatches(matches, update = {}) {
         if (!matches) return;
+        const clearGen = recentClearGeneration;
+        const isStale = () => clearGen !== recentClearGeneration
+          || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled());
         await queueRecentStoreWork(async () => {
+          if (isStale()) return;
           const rows = await recoveryStoreReadAll("recent");
-          if (!rows.length) return;
+          if (!rows.length || isStale()) return;
           if (matches.isTauri) {
             const oldNorm = normalizePathForCompare(matches.oldTauriPath);
             if (!oldNorm || !update.newTauriPath) return;
@@ -19754,7 +19794,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               return `${nextVal}${val.slice(oldVal.length)}`;
             };
             const curRootNorm = typeof dirState.handle === "string" ? normalizePathForCompare(dirState.handle) : "";
+            const oldDispNorm = matches.oldDisplayPath ? normalizePathForCompare(matches.oldDisplayPath) : "";
+            const oldDispLen = matches.oldDisplayPath ? String(matches.oldDisplayPath).replace(/\\/g, "/").replace(/\/+$/, "").length : 0;
             for (const row of rows) {
+              if (isStale()) return;
               if (!row.tauriPath) continue;
               const rowNorm = normalizePathForCompare(row.tauriPath);
               const sameRoot = !!(curRootNorm && row.rootPath && normalizePathForCompare(row.rootPath) === curRootNorm);
@@ -19762,26 +19805,33 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                 if (rowNorm !== oldNorm) continue;
                 const next = { ...row, tauriPath: update.newTauriPath, fileName: update.newName || row.fileName };
                 if (sameRoot && update.newDisplayPath) next.entryPath = update.newDisplayPath;
-                await recoveryStorePut("recent", next);
+                if (!isStale()) await recoveryStorePut("recent", next);
               } else if (matches.kind === "dir") {
                 if (rowNorm !== oldNorm && !rowNorm.startsWith(`${oldNorm}/`)) continue;
                 const next = { ...row, tauriPath: replacePrefix(row.tauriPath, matches.oldTauriPath, update.newTauriPath) };
-                if (sameRoot && matches.oldDisplayPath && update.newDisplayPath
-                  && row.entryPath && isPathInsideDirectory(row.entryPath, matches.oldDisplayPath)) {
-                  const suffix = row.entryPath.slice(matches.oldDisplayPath.length);
-                  next.entryPath = `${update.newDisplayPath}${suffix}`;
+                if (sameRoot && oldDispNorm && update.newDisplayPath && row.entryPath) {
+                  const rowEntrySlash = String(row.entryPath).replace(/\\/g, "/");
+                  const rowEntryNorm = normalizePathForCompare(rowEntrySlash);
+                  if (rowEntryNorm === oldDispNorm || rowEntryNorm.startsWith(`${oldDispNorm}/`)) {
+                    const suffix = rowEntrySlash.slice(oldDispLen);
+                    next.entryPath = `${String(update.newDisplayPath).replace(/\\/g, "/").replace(/\/+$/, "")}${suffix}`;
+                  }
                 }
-                if (row.rootPath && normalizePathForCompare(row.rootPath) === oldNorm) {
-                  next.rootPath = update.newTauriPath;
-                  next.rootName = update.newName || row.rootName;
+                const rowRootNorm = row.rootPath ? normalizePathForCompare(row.rootPath) : "";
+                if (rowRootNorm && (rowRootNorm === oldNorm || rowRootNorm.startsWith(`${oldNorm}/`))) {
+                  const nextRoot = replacePrefix(row.rootPath, matches.oldTauriPath, update.newTauriPath);
+                  next.rootPath = nextRoot;
+                  next.rootHandle = nextRoot;
+                  if (rowRootNorm === oldNorm && update.newName) next.rootName = update.newName;
                 }
-                await recoveryStorePut("recent", next);
+                if (!isStale()) await recoveryStorePut("recent", next);
               }
             }
             return;
           }
           const byId = new Map(rows.map((r) => [r.id, r]));
           for (const item of matches.matched || []) {
+            if (isStale()) return;
             const row = byId.get(item.id);
             if (!row) continue;
             if (matches.kind === "file" && update.newHandle) {
@@ -19790,10 +19840,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                 next.rootHandle = dirState.handle;
                 if (update.newDisplayPath) next.entryPath = update.newDisplayPath;
               }
-              await recoveryStorePut("recent", next);
+              if (!isStale()) await recoveryStorePut("recent", next);
             } else if (matches.kind === "dir" && update.newDirHandle && item.relative) {
               const nested = await getNestedFileHandle(update.newDirHandle, item.relative).catch(() => null);
-              if (!nested) continue;
+              if (!nested || isStale()) continue;
               const next = { ...row, fileHandle: nested };
               if (item.sameRoot && update.newDisplayPath) {
                 next.rootHandle = dirState.handle;
@@ -19801,7 +19851,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               } else if (item.rootMatchedMovedDir) {
                 next.rootHandle = update.newDirHandle;
               }
-              await recoveryStorePut("recent", next);
+              if (!isStale()) await recoveryStorePut("recent", next);
             }
           }
         });
@@ -20138,7 +20188,18 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         let rootName = record.rootName || "";
         let rootPath = record.rootPath || "";
         let entryPath = record.entryPath || "";
-        if (!tauriPath && dirState && dirState.handle && typeof dirState.handle === "object") {
+        if (tauriPath && dirState && typeof dirState.handle === "string" && dirState.handle) {
+          const curRootNorm = normalizePathForCompare(dirState.handle);
+          const pathNorm = normalizePathForCompare(tauriPath);
+          if (curRootNorm && pathNorm && pathNorm.startsWith(`${curRootNorm}/`)) {
+            rootHandle = dirState.handle;
+            rootPath = dirState.handle;
+            rootName = dirState.name || dirState.handle;
+            entryPath = typeof getTauriDisplayPath === "function"
+              ? getTauriDisplayPath(tauriPath, dirState.handle)
+              : tauriPath.replace(/\\/g, "/").slice(dirState.handle.replace(/\\/g, "/").replace(/\/+$/, "").length + 1);
+          }
+        } else if (!tauriPath && dirState && dirState.handle && typeof dirState.handle === "object") {
           if (rootHandle && typeof dirState.handle.isSameEntry === "function") {
             try {
               if (rootHandle === dirState.handle || await dirState.handle.isSameEntry(rootHandle)) {
@@ -20147,7 +20208,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             } catch (_err) {
               // Keep stored handle if folder comparison fails.
             }
-          } else if (!rootHandle && fileHandle && typeof dirState.handle.resolve === "function") {
+          }
+          if (rootHandle !== dirState.handle && fileHandle && typeof dirState.handle.resolve === "function") {
             try {
               const rel = await dirState.handle.resolve(fileHandle);
               if (Array.isArray(rel) && rel.length) {
@@ -20169,11 +20231,26 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         };
         const existing = await findDocumentForIdentity({ tauriPath, fileHandle });
         if (existing) {
-          if (rootHandle && existing.directoryRootHandle !== rootHandle && rootHandle === dirState?.handle) {
-            existing.directoryRootHandle = rootHandle;
-            if (entryPath && !existing.directoryEntryPath) existing.directoryEntryPath = entryPath;
+          let metaChanged = false;
+          const matchesCurrentDir = !!rootHandle && rootHandle === dirState?.handle;
+          if (matchesCurrentDir) {
+            if (existing.directoryRootHandle !== rootHandle) { existing.directoryRootHandle = rootHandle; metaChanged = true; }
+            if (rootPath && existing.directoryRootPath !== rootPath) { existing.directoryRootPath = rootPath; metaChanged = true; }
+            if (rootName && existing.directoryRootName !== rootName) { existing.directoryRootName = rootName; metaChanged = true; }
+            if (entryPath && existing.directoryEntryPath !== entryPath) { existing.directoryEntryPath = entryPath; metaChanged = true; }
+            if (tauriPath && existing.directoryEntryTauriPath !== tauriPath) { existing.directoryEntryTauriPath = tauriPath; metaChanged = true; }
           }
-          if (options.activate !== false) selectDocumentTab(existing.id, { focus: false });
+          if (options.activate !== false) {
+            if (existing.id === activeDocumentId) {
+              if (metaChanged && typeof syncDirectorySelectionForDocument === "function") {
+                syncDirectorySelectionForDocument(existing);
+              }
+            } else {
+              selectDocumentTab(existing.id, { focus: false });
+            }
+          }
+          if (typeof rememberDocumentAsRecent === "function") Promise.resolve(rememberDocumentAsRecent(existing)).catch(() => {});
+          if (options.statusMessage) setStatus(options.statusMessage, options.statusIsError || false);
           return existing;
         }
         if (!tauriPath && fileHandle) {
@@ -20190,7 +20267,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               throw Object.assign(new Error(options.permissionDeniedMessage || t("ui", "readingFileNeeded")), { code: "PERMISSION_DENIED" });
             }
             if (typeof fileHandle.requestPermission === "function") {
-              if ((await fileHandle.requestPermission({ mode: "read" })) !== "granted") {
+              let perm = "denied";
+              try {
+                perm = await fileHandle.requestPermission({ mode: "read" });
+              } catch (permErr) {
+                throw Object.assign(new Error(options.permissionDeniedMessage || t("ui", "readingFileNeeded")), { code: "PERMISSION_DENIED", cause: permErr });
+              }
+              if (perm !== "granted") {
                 throw Object.assign(new Error(options.permissionDeniedMessage || t("ui", "readingFileNeeded")), { code: "PERMISSION_DENIED" });
               }
             }
@@ -20660,7 +20743,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!errBox) return;
         errBox.replaceChildren();
         const isNotAuthorized = isTauri && typeof isWorkspaceNotAuthorizedError === "function" && isWorkspaceNotAuthorizedError(err);
-        const isPermDenied = typeof getSaveErrorCode === "function" && getSaveErrorCode(err) === "PERMISSION_DENIED";
+        const isPermDenied = (typeof getSaveErrorCode === "function" && getSaveErrorCode(err) === "PERMISSION_DENIED")
+          || (err && err.name === "SecurityError");
         const msgEl = document.createElement("span");
         msgEl.className = "recent-row-error-text";
         msgEl.textContent = isNotAuthorized
@@ -20727,10 +20811,22 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const errBox = document.createElement("div");
           errBox.className = "recent-row-error";
           errBox.hidden = true;
+          let openingRow = false;
           btn.addEventListener("click", () => {
-            openRecentFileEntry(item, row).catch((err) => {
-              renderRecentFileRowError(row, item, err);
-            });
+            if (openingRow || recentEntryOpening) return;
+            openingRow = true;
+            recentEntryOpening = true;
+            btn.disabled = true;
+            errBox.hidden = true;
+            openRecentFileEntry(item, row)
+              .catch((err) => {
+                renderRecentFileRowError(row, item, err);
+              })
+              .finally(() => {
+                openingRow = false;
+                recentEntryOpening = false;
+                btn.disabled = false;
+              });
           });
           row.appendChild(btn);
           row.appendChild(errBox);
@@ -20738,6 +20834,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
       }
 
+      let recentEntryOpening = false;
       function closeRecentFiles() {
         recentListGeneration += 1;
         if (recentOverlay) recentOverlay.hidden = true;
@@ -21132,17 +21229,32 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         applyMathTypesettingEnabled(mathTypesettingToggle.checked);
       });
 
+      let keepWorkTransitionGen = 0;
+      let keepWorkConfirmOpen = false;
+
       async function applyKeepWorkEnabled(enabled, options = {}) {
+        const gen = ++keepWorkTransitionGen;
         const next = !!enabled;
+        if (!next && keepWorkConfirmOpen && options.persist === false && typeof closeConfirmDialog === "function") {
+          closeConfirmDialog(false);
+        }
         if (!next && keepWorkEnabled && options.confirmDrafts !== false) {
           const drafts = typeof recoveryStoreReadAll === "function"
             ? await recoveryStoreReadAll("drafts").catch(() => [])
             : [];
+          if (gen !== keepWorkTransitionGen) return false;
           if (drafts.length > 0) {
             if (typeof closeAppMenu === "function") closeAppMenu();
-            const confirmed = await openConfirmDialog(t("ui", "keepWorkLabel"), t("ui", "keepWorkTurnOffConfirm"));
+            keepWorkConfirmOpen = true;
+            let confirmed = false;
+            try {
+              confirmed = await openConfirmDialog(t("ui", "keepWorkLabel"), t("ui", "keepWorkTurnOffConfirm"));
+            } finally {
+              keepWorkConfirmOpen = false;
+            }
+            if (gen !== keepWorkTransitionGen) return false;
             if (!confirmed) {
-              if (typeof keepWorkToggle !== "undefined" && keepWorkToggle) keepWorkToggle.checked = true;
+              if (typeof keepWorkToggle !== "undefined" && keepWorkToggle) keepWorkToggle.checked = keepWorkEnabled;
               return false;
             }
           }
@@ -21153,12 +21265,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           safeLocalStorageSet(STORAGE_KEEP_WORK_KEY, keepWorkEnabled ? "true" : "false");
         }
         if (!keepWorkEnabled) {
+          recentClearGeneration += 1;
           if (typeof safeLocalStorageRemove === "function" && typeof STORAGE_RECENT_FILES_KEY === "string") {
             safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
           }
           if (typeof legacyRecentMigrated !== "undefined") legacyRecentMigrated = true;
           if (typeof clearRecoveryStores === "function") {
-            await clearRecoveryStores(["recent", "drafts", "sessions"]).catch(() => {});
+            const runClear = () => clearRecoveryStores(["recent", "drafts", "sessions"]);
+            await (typeof queueRecentStoreWork === "function" ? queueRecentStoreWork(runClear) : runClear()).catch(() => {});
           }
           if (typeof removeNotice === "function") {
             removeNotice("recovery");
@@ -21175,12 +21289,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (typeof closeAppMenu === "function") closeAppMenu();
         const confirmed = await openConfirmDialog(t("ui", "clearSavedWorkBtn"), t("ui", "clearSavedWorkConfirm"));
         if (!confirmed) return false;
+        recentClearGeneration += 1;
         if (typeof safeLocalStorageRemove === "function" && typeof STORAGE_RECENT_FILES_KEY === "string") {
           safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
         }
         if (typeof legacyRecentMigrated !== "undefined") legacyRecentMigrated = true;
         if (typeof clearRecoveryStores === "function") {
-          await clearRecoveryStores(["recent", "drafts", "sessions"]).catch(() => {});
+          const runClear = () => clearRecoveryStores(["recent", "drafts", "sessions"]);
+          await (typeof queueRecentStoreWork === "function" ? queueRecentStoreWork(runClear) : runClear()).catch(() => {});
         }
         if (typeof storeLastDirectoryHandle === "function") {
           await storeLastDirectoryHandle(null).catch(() => {});
@@ -21205,8 +21321,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       });
 
       window.addEventListener("storage", (event) => {
-        if (event && event.key === STORAGE_KEEP_WORK_KEY) {
-          applyKeepWorkEnabled(event.newValue !== "false", { persist: false, confirmDrafts: false }).catch(() => {});
+        if (event && (event.key === STORAGE_KEEP_WORK_KEY || event.key === null)) {
+          const next = event.key === null
+            ? safeLocalStorageGet(STORAGE_KEEP_WORK_KEY) !== "false"
+            : event.newValue !== "false";
+          applyKeepWorkEnabled(next, { persist: false, confirmDrafts: false }).catch(() => {});
         }
       });
 

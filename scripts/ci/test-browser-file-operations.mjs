@@ -3786,9 +3786,13 @@ assert.match(
       const RECOVERY_SCHEMA_VERSION = 1;
       const RECOVERY_STORES = ["recent", "drafts", "sessions"];
       let recoveryDatabase;
+      let recentClearGeneration = 0;
       let legacyRecentMigrated = false;
       let recentStoreQueue = Promise.resolve();
       let recentListGeneration = 0;
+      let recentEntryOpening = false;
+      let keepWorkTransitionGen = 0;
+      let keepWorkConfirmOpen = false;
     `, ctx);
     return {
       ctx, stores, ls, dirState, documentStates, openedCalls, recentOverlay, recentList,
@@ -4056,6 +4060,244 @@ assert.match(
     assert.ok(readmeJa.includes(jaPromise) && html.includes(jaPromise), "JA promise matches in README.ja.md and HTML");
     assert.ok(readmeEn.includes("30 days") && html.includes("30 days"), "EN 30-day rule in README.md and HTML");
     assert.ok(readmeJa.includes("30 日") && html.includes("30 日"), "JA 30-day rule in README.ja.md and HTML");
+  }
+
+  // 7. Batch 3 regression tests: in-flight write vs OFF/Clear, legacy migration while OFF, rapid OFF->ON & storage cancel,
+  // recoveryDb sync-throw & onclose recovery, openStoredDocument existing-tab sync & relinking, double-click guard,
+  // Desktop nested root/case move, SecurityError classification, and storage event key===null.
+  {
+    // B3-01: In-flight rememberDocumentAsRecent must not write after applyKeepWorkEnabled(false) or clearSavedWorkNow().
+    const h = makeRecentHarness({ isTauri: false });
+    Object.assign(h.ctx, {
+      STORAGE_KEY_PREFIX: "offline_md_editor_viewer_",
+      STORAGE_KEEP_WORK_KEY: "offline_md_editor_viewer_keep_work",
+      safeLocalStorageSet: (k, v) => { h.ls.set(k, v); },
+      keepWorkToggle: { checked: true },
+      closeAppMenu: () => {},
+      openConfirmDialog: async () => true,
+      storeLastDirectoryHandle: async () => {},
+      removeNotice: () => {},
+      setStatus: () => {},
+    });
+    vm.runInContext("let keepWorkEnabled = true; function isKeepWorkEnabled() { return keepWorkEnabled; }", h.ctx);
+    for (const name of ["applyKeepWorkEnabled", "clearSavedWorkNow"]) {
+      vm.runInContext(extractFunction(name), h.ctx);
+    }
+    let releaseSame;
+    const pausedSame = new Promise(r => { releaseSame = r; });
+    const seedHandle = { kind: "file", name: "seed.md", isSameEntry: async () => pausedSame };
+    await h.ctx.recoveryStorePut("recent", {
+      id: "seed", fileName: "seed.md", fileHandle: seedHandle, tauriPath: "",
+      rootHandle: null, rootPath: "", rootName: "", entryPath: "", openedAt: 1000,
+    });
+    const secretHandle = { kind: "file", name: "secret.md", isSameEntry: async () => false };
+    const inFlight = h.ctx.rememberDocumentAsRecent({
+      id: "sec", closed: false, handle: secretHandle, name: "secret.md",
+      directoryRootHandle: null, directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+    });
+    await new Promise(r => setTimeout(r, 10));
+    const turningOff = h.ctx.applyKeepWorkEnabled(false);
+    releaseSame(false);
+    await Promise.all([inFlight, turningOff]);
+    assert.equal(h.stores.get("recent").size, 0, "in-flight rememberDocumentAsRecent does not leak after Keep-work OFF");
+
+    // Same check against clearSavedWorkNow() while keepWork is ON.
+    await h.ctx.applyKeepWorkEnabled(true);
+    let releaseSame2;
+    const pausedSame2 = new Promise(r => { releaseSame2 = r; });
+    await h.ctx.recoveryStorePut("recent", {
+      id: "seed2", fileName: "seed2.md", fileHandle: { kind: "file", name: "seed2.md", isSameEntry: async () => pausedSame2 },
+      tauriPath: "", rootHandle: null, rootPath: "", rootName: "", entryPath: "", openedAt: 1000,
+    });
+    const inFlight2 = h.ctx.rememberDocumentAsRecent({
+      id: "sec2", closed: false, handle: { kind: "file", name: "leaked.md", isSameEntry: async () => false }, name: "leaked.md",
+      directoryRootHandle: null, directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+    });
+    await new Promise(r => setTimeout(r, 10));
+    const clearing = h.ctx.clearSavedWorkNow();
+    await new Promise(r => setTimeout(r, 10));
+    releaseSame2(false);
+    await Promise.all([inFlight2, clearing]);
+    assert.equal(h.stores.get("recent").size, 0, "in-flight rememberDocumentAsRecent does not leak after Clear now");
+
+    // B3-02: Legacy migration does not write to IndexedDB when Keep-work is OFF at startup.
+    const offLegacy = makeRecentHarness({
+      isTauri: true,
+      legacyJson: JSON.stringify([{ name: "private.md", path: "private.md", tauriPath: "C:\\secret\\private.md", openedAt: 5000 }]),
+    });
+    vm.runInContext("let keepWorkEnabled = false; function isKeepWorkEnabled() { return keepWorkEnabled; }", offLegacy.ctx);
+    assert.deepEqual(Array.from(await offLegacy.ctx.listRecentDocuments()), [], "Keep-work OFF returns empty recent list");
+    assert.equal(offLegacy.ls.has("offline_md_editor_viewer_recent_files"), false, "removes legacy key without migrating");
+    assert.equal((offLegacy.stores.get("recent")?.size || 0), 0, "no legacy record written to IndexedDB while Keep-work OFF");
+
+    // B3-03: Rapid OFF -> ON does not let earlier slow OFF overwrite ON; Cancel restores actual keepWorkEnabled.
+    const raceToggle = makeRecentHarness({ isTauri: false });
+    let releaseDraftRead;
+    const origReadAll = raceToggle.ctx.recoveryStoreReadAll;
+    raceToggle.ctx.recoveryStoreReadAll = store => store === "drafts"
+      ? new Promise(r => { releaseDraftRead = () => r([]); })
+      : origReadAll(store);
+    Object.assign(raceToggle.ctx, {
+      STORAGE_KEEP_WORK_KEY: "offline_md_editor_viewer_keep_work",
+      safeLocalStorageSet: (k, v) => { raceToggle.ls.set(k, v); },
+      keepWorkToggle: { checked: true },
+      closeAppMenu: () => {},
+      openConfirmDialog: async () => false,
+      removeNotice: () => {},
+    });
+    vm.runInContext("let keepWorkEnabled = true; function isKeepWorkEnabled() { return keepWorkEnabled; }", raceToggle.ctx);
+    vm.runInContext(extractFunction("applyKeepWorkEnabled"), raceToggle.ctx);
+    const slowOff = raceToggle.ctx.applyKeepWorkEnabled(false);
+    const fastOn = raceToggle.ctx.applyKeepWorkEnabled(true);
+    releaseDraftRead();
+    await Promise.all([slowOff, fastOn]);
+    assert.equal(raceToggle.ctx.isKeepWorkEnabled(), true, "later ON wins over earlier slow OFF");
+    assert.equal(raceToggle.ctx.keepWorkToggle.checked, true);
+
+    // B3-04: recoveryDb() recovers after a synchronous SecurityError throw and after unexpected db.onclose.
+    let openAttempts = 0;
+    let fakeDbObj = null;
+    const resilientCtx = vm.createContext({
+      Promise, Error, Array,
+      indexedDB: {
+        open() {
+          openAttempts += 1;
+          if (openAttempts === 1) throw new Error("SecurityError: sync blocked");
+          const req = {};
+          queueMicrotask(() => {
+            fakeDbObj = {
+              objectStoreNames: { contains: () => true },
+              createObjectStore: () => {},
+              transaction: () => {
+                const tx = { objectStore: () => ({ getAll: () => { const r = {}; queueMicrotask(() => { r.result = []; r.onsuccess?.(); }); return r; } }) };
+                queueMicrotask(() => tx.oncomplete?.());
+                return tx;
+              },
+              close() {},
+            };
+            req.result = fakeDbObj;
+            req.onsuccess?.();
+          });
+          return req;
+        },
+      },
+    });
+    vm.runInContext(`const RECOVERY_DB_NAME = "offline-md-editor-recovery"; const RECOVERY_DB_VERSION = 1; const RECOVERY_SCHEMA_VERSION = 1; const RECOVERY_STORES = ["recent", "drafts", "sessions"]; let recoveryDatabase; let recentClearGeneration = 0;`, resilientCtx);
+    for (const name of ["idbResult", "recoveryDb", "recoveryTransaction", "recoveryStoreReadAll"]) {
+      vm.runInContext(extractFunction(name), resilientCtx);
+    }
+    await assert.rejects(resilientCtx.recoveryStoreReadAll("recent"), /SecurityError/);
+    assert.deepEqual(Array.from(await resilientCtx.recoveryStoreReadAll("recent")), [], "recovers after sync open() throw");
+    assert.equal(openAttempts, 2);
+    fakeDbObj.onclose(); // simulate unexpected browser eviction
+    assert.deepEqual(Array.from(await resilientCtx.recoveryStoreReadAll("recent")), [], "reopens after db.onclose");
+    assert.equal(openAttempts, 3);
+
+    // B3-05: openStoredDocument syncs active tab highlight, bumps recent/status on existing, and relinks Desktop & Browser parent folders.
+    const relink = makeRecentHarness({ isTauri: false });
+    const synced = [];
+    const statuses = [];
+    relink.ctx.syncDirectorySelectionForDocument = s => { synced.push(s.id); };
+    relink.ctx.setStatus = msg => { statuses.push(msg); };
+    const parentDir = {
+      kind: "directory", name: "proj",
+      isSameEntry: async o => o === parentDir,
+      resolve: async fh => fh === subFile ? ["docs", "guide.md"] : null,
+    };
+    const oldSubRoot = { kind: "directory", name: "docs", isSameEntry: async () => false };
+    const subFile = { kind: "file", name: "guide.md", isSameEntry: async o => o === subFile, queryPermission: async () => "granted", getFile: async () => ({ name: "guide.md", text: "hi" }) };
+    relink.dirState.handle = parentDir;
+    relink.dirState.name = "proj";
+    const activeDoc = {
+      id: "doc-active", closed: false, name: "guide.md", handle: subFile,
+      directoryRootHandle: oldSubRoot, directoryRootPath: "", directoryRootName: "docs", directoryEntryPath: "guide.md",
+    };
+    relink.documentStates.set("doc-active", activeDoc);
+    relink.ctx.activeDocumentId = "doc-active";
+    await relink.ctx.openStoredDocument({
+      fileName: "guide.md", fileHandle: subFile, tauriPath: "",
+      rootHandle: oldSubRoot, rootPath: "", rootName: "docs", entryPath: "guide.md",
+    }, { statusMessage: "recentOpened" });
+    assert.strictEqual(activeDoc.directoryRootHandle, parentDir, "Browser parent-folder resolve relinks active tab");
+    assert.equal(activeDoc.directoryEntryPath, "docs/guide.md");
+    assert.deepEqual(synced, ["doc-active"], "syncDirectorySelectionForDocument runs for already-active tab");
+    assert.equal(statuses.at(-1), "recentOpened", "existing tab sets statusMessage");
+    assert.equal((await relink.ctx.listRecentDocuments())[0].fileName, "guide.md", "existing tab bumps recent list");
+
+    const dtRelink = makeRecentHarness({ isTauri: true });
+    dtRelink.dirState.handle = "C:\\work";
+    dtRelink.dirState.name = "C:\\work";
+    await dtRelink.ctx.openStoredDocument({
+      fileName: "migrated.md", fileHandle: null, tauriPath: "C:\\work\\sub\\migrated.md",
+      rootHandle: null, rootPath: "", rootName: "", entryPath: "",
+    });
+    assert.equal(dtRelink.openedCalls[0].metadata.directoryRootPath, "C:\\work", "Desktop links legacy/rootless record inside open folder");
+    assert.equal(dtRelink.openedCalls[0].metadata.directoryEntryPath, "sub/migrated.md");
+
+    // B3-06 & B3-08: Rapid double-click on a recent row invokes requestPermission only once; SecurityError shows permissionDenied.
+    const dbl = makeRecentHarness({ isTauri: false });
+    let permRequests = 0;
+    let releasePerm;
+    const slowFile = {
+      kind: "file", name: "slow.md",
+      isSameEntry: async o => o === slowFile,
+      queryPermission: async () => "prompt",
+      requestPermission: async () => { permRequests += 1; return await new Promise(r => { releasePerm = r; }); },
+      getFile: async () => ({ name: "slow.md", text: "ok" }),
+    };
+    await dbl.ctx.rememberDocumentAsRecent({
+      id: "s1", closed: false, handle: slowFile, name: "slow.md",
+      directoryRootHandle: null, directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+    });
+    await dbl.ctx.openRecentFiles();
+    const rowBtn = dbl.recentList.children[0].children[0];
+    rowBtn.click();
+    rowBtn.click(); // rapid 2nd click while awaiting requestPermission
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(permRequests, 1, "rapid double-click does not trigger duplicate permission prompt");
+    releasePerm("granted");
+    await new Promise(r => setTimeout(r, 15));
+    assert.equal(dbl.openedCalls.length, 1, "rapid double-click opens only one tab");
+
+    const secFile = {
+      kind: "file", name: "sec.md",
+      isSameEntry: async o => o === secFile,
+      queryPermission: async () => "prompt",
+      requestPermission: async () => { const e = new Error("User activation required"); e.name = "SecurityError"; throw e; },
+    };
+    await dbl.ctx.clearRecentDocuments();
+    await dbl.ctx.rememberDocumentAsRecent({
+      id: "sec1", closed: false, handle: secFile, name: "sec.md",
+      directoryRootHandle: null, directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+    });
+    await dbl.ctx.openRecentFiles();
+    const secRow = dbl.recentList.children[0];
+    secRow.children[0].click();
+    await new Promise(r => setTimeout(r, 15));
+    assert.equal(secRow.querySelector(".recent-row-error").children[0].textContent, "recentPermissionDenied", "SecurityError classifies as permissionDenied, not notFound");
+
+    // B3-07: Desktop folder move updates nested rootPath + rootHandle and case/backslash entryPath.
+    const dtMove = makeRecentHarness({ isTauri: true });
+    dtMove.dirState.handle = "C:\\work";
+    await dtMove.ctx.recoveryStorePut("recent", {
+      id: "m-root", fileName: "a.md", fileHandle: null, tauriPath: "C:\\work\\dir\\sub\\a.md",
+      rootHandle: "C:\\work\\dir\\sub", rootPath: "C:\\work\\dir\\sub", rootName: "sub", entryPath: "a.md", openedAt: 2000,
+    });
+    await dtMove.ctx.recoveryStorePut("recent", {
+      id: "m-case", fileName: "d.md", fileHandle: null, tauriPath: "C:\\work\\DIR\\d.md",
+      rootHandle: "C:\\work", rootPath: "C:\\work", rootName: "work", entryPath: "DIR\\d.md", openedAt: 3000,
+    });
+    await dtMove.ctx.applyStoredRecentMoveMatches(
+      { isTauri: true, kind: "dir", oldTauriPath: "C:\\work\\dir", oldDisplayPath: "dir" },
+      { newTauriPath: "C:\\work\\renamed-dir", newDisplayPath: "renamed-dir", newName: "renamed-dir" }
+    );
+    const movedRows = new Map((await dtMove.ctx.listRecentDocuments()).map(r => [r.id, r]));
+    assert.equal(movedRows.get("m-root").rootPath, "C:/work/renamed-dir/sub");
+    assert.equal(movedRows.get("m-root").rootHandle, "C:/work/renamed-dir/sub");
+    assert.equal(movedRows.get("m-case").entryPath, "renamed-dir/d.md");
+
+    // B3-09: Storage event listener handles localStorage.clear() (event.key === null).
+    assert.match(html, /event\.key === STORAGE_KEEP_WORK_KEY \|\| event\.key === null/, "storage listener handles localStorage.clear() key===null");
   }
 }
 

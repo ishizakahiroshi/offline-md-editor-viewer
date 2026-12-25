@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import vm from "node:vm";
 
 const htmlPath = new URL("../../apps/browser/offline-md-editor-viewer.html", import.meta.url);
 const html = fs.readFileSync(htmlPath, "utf8");
@@ -21,8 +22,28 @@ assert.match(html, /\.context-menu button\[hidden\]\s*\{\s*display:\s*none;/, "a
 assert.doesNotMatch(html, /setUiTooltip\(outlineCloseBtn,\s*t\("ui",\s*"closeSource"\)\)/, "outline close button must not say closeSource");
 assert.doesNotMatch(html, /setUiTooltip\(diffCloseBtn,\s*t\("ui",\s*"findClose"\)\)/, "diff close button must not say findClose");
 assert.doesNotMatch(html, /setUiTooltip\(recentCloseBtn,\s*t\("ui",\s*"findClose"\)\)/, "recent close button must not say findClose");
+assert.match(html, /id="statusLivePolite" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"/, "polite aria-live region exists");
+assert.match(html, /id="statusLiveAssertive" class="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true"/, "assertive aria-live region exists");
 
-console.log("OK static modal overlay, context menu & close label contracts");
+// VM unit test for length-based status duration
+{
+  const start = html.indexOf("      function computeStatusDuration(");
+  assert.notEqual(start, -1, "computeStatusDuration found");
+  const end = html.indexOf("\n      }\n", start);
+  const fnSrc = html.slice(start, end + "\n      }\n".length);
+  const ctx = vm.createContext({ Math, String });
+  vm.runInContext(`${fnSrc}\nthis.computeStatusDuration = computeStatusDuration;`, ctx);
+  assert.equal(ctx.computeStatusDuration("Saved", false), 4000, "short normal message floors at 4000ms");
+  const undoMsg = "The file is back to how it was before the save. The text on screen was kept.";
+  const undoMs = ctx.computeStatusDuration(undoMsg, false);
+  assert.ok(undoMs > 4000 && undoMs < 12000, `medium normal message scales by length (${undoMs}ms)`);
+  assert.equal(ctx.computeStatusDuration("x".repeat(150), false), 12000, "long normal message caps at 12000ms");
+  assert.equal(ctx.computeStatusDuration("Failed", true), 10000, "short error floors at 10000ms");
+  assert.equal(ctx.computeStatusDuration("Warning", "warning"), 10000, "short warning floors at 10000ms");
+  assert.equal(ctx.computeStatusDuration("x".repeat(120), true), 12000, "long error scales up to 12000ms");
+}
+
+console.log("OK static modal overlay, context menu, close label & status duration contracts");
 
 // --- 2. Optional headless Chromium behavioral tests ---
 function parseChromiumArg() {
@@ -817,6 +838,137 @@ try {
   assert.notEqual(menuAndCloseResults.closeLabelsByLang.ja.readmeClose, "Close", "ja readmeClose is localized");
   assert.notEqual(menuAndCloseResults.closeLabelsByLang.ja.statusClose, "Close", "ja statusClose is localized");
   console.log("OK context menu visual visibility (5 cases) and localized descriptive close labels (ja/en/de)");
+
+  // Scenario E: Status toast duration, positioning above #fileStatusBar, non-tabbable hidden close btn, typing dismissal, dual aria-live & notice isolation
+  const failingSaveHeadScript = `
+(() => {
+  try { Object.defineProperty(window, "indexedDB", { value: undefined, configurable: true }); } catch {}
+  const failingFileHandle = {
+    kind: "file",
+    name: "fail.md",
+    async isSameEntry(other) { return other === failingFileHandle; },
+    async queryPermission() { return "granted"; },
+    async requestPermission() { return "granted"; },
+    async getFile() { return new File(["# Fail\\n\\n[ext](https://example.com)\\n"], "fail.md", { type: "text/markdown", lastModified: Date.now() }); },
+    async createWritable() { throw new Error("Disk full"); },
+  };
+  window.showOpenFilePicker = async () => [failingFileHandle];
+  window.showSaveFilePicker = async () => failingFileHandle;
+})();
+`;
+  const statusResults = runChromiumScenario(
+    "status-toast-and-live-regions",
+    async () => {
+      const wait = (ms = 35) => new Promise((r) => setTimeout(r, ms));
+      const statusTextEl = document.getElementById("statusText");
+      const statusCloseEl = document.getElementById("statusCloseBtn");
+      const fileStatusBarEl = document.getElementById("fileStatusBar");
+      const politeEl = document.getElementById("statusLivePolite");
+      const assertiveEl = document.getElementById("statusLiveAssertive");
+      const src = document.getElementById("source");
+
+      const liveRegionsDirectUnderBody = politeEl.parentElement === document.body
+        && assertiveEl.parentElement === document.body
+        && politeEl.classList.contains("visually-hidden")
+        && assertiveEl.classList.contains("visually-hidden");
+
+      // Open file via mocked showOpenFilePicker -> shows normal status and makes #fileStatusBar visible
+      document.getElementById("openBtn").click();
+      for (let i = 0; i < 40; i++) {
+        if (src.value.includes("example.com")) break;
+        await wait(25);
+      }
+      await wait(40);
+
+      // Verify toast is shown, positioned above #fileStatusBar, and polite live region received message
+      const barRect = fileStatusBarEl.getBoundingClientRect();
+      const toastRect = statusTextEl.getBoundingClientRect();
+      const toastAboveBar = statusTextEl.classList.contains("show")
+        && barRect.height > 0
+        && toastRect.bottom <= barRect.top + 0.5;
+      const openDuration = Number(statusTextEl.dataset.lastDuration || "0");
+      const politeTextAfterOpen = politeEl.textContent.trim();
+
+      // Typing in #source immediately dismisses normal status and makes #statusCloseBtn untabbable
+      src.value += "typed";
+      src.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(30);
+      const normalDismissedOnTyping = !statusTextEl.classList.contains("show");
+      const closeUntabbableWhenHidden = statusCloseEl.tabIndex === -1
+        && statusTextEl.getAttribute("aria-hidden") === "true";
+
+      // Trigger the same error message twice via blocked external link in preview; observe assertive live region
+      const assertiveInsertions = [];
+      const observer = new MutationObserver(() => {
+        const txt = assertiveEl.textContent.trim();
+        if (txt) assertiveInsertions.push(txt);
+      });
+      observer.observe(assertiveEl, { childList: true, characterData: true, subtree: true });
+
+      const extLink = document.querySelector('#preview a[href="https://example.com"]');
+      if (!extLink) throw new Error("expected external link in preview");
+      extLink.click();
+      await wait(40);
+      const firstErrDuration = Number(statusTextEl.dataset.lastDuration || "0");
+      extLink.click();
+      await wait(40);
+      observer.disconnect();
+
+      // Typing into #source must NOT dismiss error status
+      src.value += " more";
+      src.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(30);
+      const errorKeptOnTyping = statusTextEl.classList.contains("show") && statusTextEl.classList.contains("error");
+
+      // Clear live regions, then trigger a save-failure notice (#noticeArea) and verify neither live region receives notice text
+      statusCloseEl.click();
+      await wait(25);
+      politeEl.textContent = "";
+      assertiveEl.textContent = "";
+      document.getElementById("saveBtn").click();
+      for (let i = 0; i < 40; i++) {
+        if (!document.getElementById("confirmOverlay").hidden) {
+          document.getElementById("confirmOkBtn").click();
+        }
+        if (document.querySelector("#noticeArea .notice.is-error")) break;
+        await wait(25);
+      }
+      await wait(40);
+      const noticeAppeared = !!document.querySelector("#noticeArea .notice.is-error");
+      const livePoliteEmptyOnNotice = politeEl.textContent.trim() === "";
+      const liveAssertiveEmptyOnNotice = assertiveEl.textContent.trim() === "";
+
+      return {
+        liveRegionsDirectUnderBody,
+        toastAboveBar,
+        openDuration,
+        politeTextAfterOpen,
+        normalDismissedOnTyping,
+        closeUntabbableWhenHidden,
+        firstErrDuration,
+        assertiveInsertionsCount: assertiveInsertions.length,
+        errorKeptOnTyping,
+        noticeAppeared,
+        livePoliteEmptyOnNotice,
+        liveAssertiveEmptyOnNotice,
+      };
+    },
+    { headScript: failingSaveHeadScript }
+  );
+
+  assert.equal(statusResults.liveRegionsDirectUnderBody, true, "live regions live directly under body with .visually-hidden");
+  assert.equal(statusResults.toastAboveBar, true, "status toast bottom sits above #fileStatusBar top");
+  assert.ok(statusResults.openDuration >= 4000 && statusResults.openDuration <= 12000, `open status duration in [4000,12000]: ${statusResults.openDuration}`);
+  assert.ok(statusResults.politeTextAfterOpen.length > 0, "normal status announced to polite live region");
+  assert.equal(statusResults.normalDismissedOnTyping, true, "normal status dismisses immediately when typing");
+  assert.equal(statusResults.closeUntabbableWhenHidden, true, "hidden status close button has tabindex=-1 and aria-hidden=true");
+  assert.ok(statusResults.firstErrDuration >= 10000, `error status duration >= 10000ms: ${statusResults.firstErrDuration}`);
+  assert.equal(statusResults.assertiveInsertionsCount, 2, "repeated error messages trigger two fresh assertive announcements");
+  assert.equal(statusResults.errorKeptOnTyping, true, "error status remains visible while typing");
+  assert.equal(statusResults.noticeAppeared, true, "save failure notice appeared");
+  assert.equal(statusResults.livePoliteEmptyOnNotice, true, "save failure notice does not duplicate into polite live region");
+  assert.equal(statusResults.liveAssertiveEmptyOnNotice, true, "save failure notice does not duplicate into assertive live region");
+  console.log("OK status toast duration, positioning, typing dismissal, aria-live & notice isolation");
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

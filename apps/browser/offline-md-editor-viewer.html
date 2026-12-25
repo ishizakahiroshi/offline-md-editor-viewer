@@ -760,9 +760,10 @@
       word-break: break-word;
       box-shadow: var(--shadow);
       opacity: 0;
+      visibility: hidden;
       transform: translate(-50%, 6px);
       pointer-events: none;
-      transition: opacity 0.25s ease, transform 0.25s ease;
+      transition: opacity 0.25s ease, transform 0.25s ease, visibility 0s linear 0.25s;
     }
 
     .status-close {
@@ -852,8 +853,10 @@
 
     #statusText.show {
       opacity: 1;
+      visibility: visible;
       transform: translate(-50%, 0);
       pointer-events: auto;
+      transition: opacity 0.25s ease, transform 0.25s ease, visibility 0s linear 0s;
     }
 
     /* === View Toggle === */
@@ -5038,7 +5041,7 @@
           </button>
         </div>
         <div class="save-status">
-          <small id="statusText">
+          <small id="statusText" aria-hidden="true">
             <span id="statusMessage"></span>
             <span id="statusActions" class="status-actions hidden" hidden>
               <label class="status-dont-show">
@@ -5047,7 +5050,7 @@
               </label>
               <button type="button" id="statusAckBtn" class="status-ack"></button>
             </span>
-            <button type="button" id="statusCloseBtn" class="status-close" aria-label="Close">
+            <button type="button" id="statusCloseBtn" class="status-close" aria-label="Close" tabindex="-1">
               <svg class="close-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="18" y1="6" x2="6" y2="18"/>
                 <line x1="6" y1="6" x2="18" y2="18"/>
@@ -5844,6 +5847,8 @@
     <button id="sharingCopyMarkdown" class="btn" type="button" role="menuitem"></button>
     <button id="sharingCopyRich" class="btn" type="button" role="menuitem"></button>
   </div>
+  <div id="statusLivePolite" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="statusLiveAssertive" class="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true"></div>
   <script src="lib/marked.min.js"></script>
   <script src="lib/purify.min.js"></script>
   <script src="lib/highlight.min.js"></script>
@@ -6101,6 +6106,8 @@
       const statusDontShowChk = document.getElementById("statusDontShowChk");
       const statusDontShowLabel = document.getElementById("statusDontShowLabel");
       const statusAckBtn = document.getElementById("statusAckBtn");
+      const statusLivePolite = document.getElementById("statusLivePolite");
+      const statusLiveAssertive = document.getElementById("statusLiveAssertive");
       // backdrop-filter のあるツールバー祖先がスタッキングコンテキストを作るため、body直下に移動して常に最前面で表示する
       document.body.appendChild(statusText);
 
@@ -12327,6 +12334,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function runSourceChangePipeline(options = {}) {
         const { defer = false } = options;
         if (!prepareSourceChange()) return false;
+        if (typeof dismissTransientStatusOnTyping === "function") dismissTransientStatusOnTyping();
         if (typeof renderSaveState === "function") renderSaveState();
         const activeDoc = typeof getDocumentState === "function" ? getDocumentState() : null;
         if (activeDoc && typeof scheduleDocumentDraftSave === "function") scheduleDocumentDraftSave(activeDoc);
@@ -13749,6 +13757,74 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       let statusHideTimer = null;
+      let statusCurrentKind = "none";
+      const statusLiveTimers = { polite: null, assertive: null };
+
+      function computeStatusDuration(message, level) {
+        const resolved = level === true ? "error" : (level || "info");
+        const text = String(message || "");
+        const lengthDuration = Math.max(4000, Math.min(12000, Math.round(text.length * 120)));
+        if (resolved === "error" || resolved === "warning") {
+          return Math.max(10000, lengthDuration);
+        }
+        return lengthDuration;
+      }
+
+      function announceStatusLive(message, assertive = false) {
+        const text = String(message || "").trim();
+        if (!text) return;
+        const key = assertive ? "assertive" : "polite";
+        const region = assertive
+          ? (typeof statusLiveAssertive !== "undefined" ? statusLiveAssertive : null)
+          : (typeof statusLivePolite !== "undefined" ? statusLivePolite : null);
+        if (!region) return;
+        if (statusLiveTimers[key]) {
+          clearTimeout(statusLiveTimers[key]);
+          statusLiveTimers[key] = null;
+        }
+        region.textContent = "";
+        statusLiveTimers[key] = setTimeout(() => {
+          statusLiveTimers[key] = null;
+          region.textContent = text;
+        }, 0);
+      }
+
+      function positionStatusToast() {
+        if (typeof statusText === "undefined" || !statusText || !statusText.style) return;
+        const bar = typeof fileStatusBar !== "undefined" ? fileStatusBar : null;
+        if (bar && !bar.classList.contains("hidden") && typeof bar.getBoundingClientRect === "function" && typeof window !== "undefined") {
+          const barRect = bar.getBoundingClientRect();
+          if (barRect.height > 0 && barRect.width > 0 && barRect.top < window.innerHeight && barRect.bottom > 0) {
+            const bottomOffset = Math.max(12, Math.ceil(window.innerHeight - barRect.top + 8));
+            statusText.style.bottom = `${bottomOffset}px`;
+            return;
+          }
+        }
+        statusText.style.bottom = "";
+      }
+
+      function hideStatusToast() {
+        if (statusHideTimer) {
+          clearTimeout(statusHideTimer);
+          statusHideTimer = null;
+        }
+        if (typeof statusText !== "undefined" && statusText) {
+          statusText.classList.remove("show");
+          if (typeof statusText.setAttribute === "function") statusText.setAttribute("aria-hidden", "true");
+        }
+        if (typeof statusCloseBtn !== "undefined" && statusCloseBtn) {
+          statusCloseBtn.tabIndex = -1;
+        }
+        statusCurrentKind = "none";
+      }
+
+      function dismissTransientStatusOnTyping() {
+        if (statusCurrentKind !== "info") return;
+        if (typeof statusText === "undefined" || !statusText || !statusText.classList.contains("show")) return;
+        if (typeof statusActions !== "undefined" && statusActions && !statusActions.hidden) return;
+        hideStatusToast();
+      }
+
       function setStatus(message, level) {
         const resolved = level === true ? "error" : (level || "info");
         const isError = resolved === "error";
@@ -13764,24 +13840,30 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           statusHideTimer = null;
         }
         if (!message) {
-          statusText.classList.remove("show");
+          hideStatusToast();
           return;
         }
+        statusCurrentKind = resolved;
+        positionStatusToast();
+        if (typeof statusText.setAttribute === "function") statusText.setAttribute("aria-hidden", "false");
+        if (typeof statusCloseBtn !== "undefined" && statusCloseBtn) statusCloseBtn.tabIndex = 0;
         statusText.classList.add("show");
+        announceStatusLive(message, isError || isWarning);
         if (isLoading) return;
-        const duration = isError ? 10000 : isWarning ? 10000 : 2000;
+        const duration = computeStatusDuration(message, resolved);
+        if (statusText.dataset) statusText.dataset.lastDuration = String(duration);
         statusHideTimer = setTimeout(() => {
-          statusText.classList.remove("show");
-          statusHideTimer = null;
+          hideStatusToast();
         }, duration);
       }
       statusCloseBtn.addEventListener("click", () => {
-        if (statusHideTimer) {
-          clearTimeout(statusHideTimer);
-          statusHideTimer = null;
-        }
-        statusText.classList.remove("show");
+        hideStatusToast();
       });
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("resize", () => {
+          if (statusText && statusText.classList.contains("show")) positionStatusToast();
+        });
+      }
 
       // 閉じるまで残る知らせ（タブの下の帯）。すぐ消えてよい知らせは setStatus を使う。
       // 上から出す順。ここに無い種類は使わない。
@@ -13945,14 +14027,20 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             clearTimeout(statusHideTimer);
             statusHideTimer = null;
           }
+          statusCurrentKind = "hint";
+          positionStatusToast();
+          if (typeof statusText.setAttribute === "function") statusText.setAttribute("aria-hidden", "false");
+          if (typeof statusCloseBtn !== "undefined" && statusCloseBtn) statusCloseBtn.tabIndex = 0;
           statusText.classList.add("show");
+          announceStatusLive(message, true);
 
           const cleanup = () => {
             statusAckBtn.removeEventListener("click", onAck);
             statusCloseBtn.removeEventListener("click", onClose);
             statusActions.classList.add("hidden");
             statusActions.hidden = true;
-            statusText.classList.remove("show", "warning");
+            statusText.classList.remove("warning");
+            hideStatusToast();
           };
           const onAck = () => {
             if (statusDontShowChk.checked) dismissHint(hintKey);

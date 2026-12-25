@@ -2794,6 +2794,21 @@
       background: transparent;
     }
 
+    .preview-body {
+      position: relative;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      min-height: 0;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .preview-body > #preview {
+      grid-row: 2;
+      min-height: 0;
+      min-width: 0;
+    }
+
     /* === Find / Replace === */
     .find-replace-bar {
       grid-row: 1;
@@ -2805,7 +2820,9 @@
     }
 
     .find-replace-bar.hidden,
-    .find-replace-row.hidden {
+    .find-replace-row.hidden,
+    .find-action-btn[hidden],
+    #openPreviewFindBtn[hidden] {
       display: none;
     }
 
@@ -3081,6 +3098,26 @@
     ::highlight(selection-sync) {
       background: var(--selection-sync-bg);
       color: var(--source-selection-text);
+    }
+
+    ::highlight(find-match) {
+      background-color: var(--find-match-bg);
+      color: var(--text);
+    }
+
+    ::highlight(find-match-current) {
+      background-color: var(--find-current-bg);
+      color: var(--text);
+    }
+
+    [data-theme="light"] ::highlight(find-match) {
+      background-color: rgba(255, 193, 64, 0.42);
+      color: var(--text);
+    }
+
+    [data-theme="light"] ::highlight(find-match-current) {
+      background-color: rgba(255, 193, 64, 0.65);
+      color: var(--text);
     }
 
     #preview mark.selection-sync-highlight {
@@ -5619,6 +5656,12 @@
         <div class="panel-header">
           <span id="previewHeader"></span>
           <div class="preview-header-actions">
+            <button id="openPreviewFindBtn" class="icon-btn" type="button" aria-label="Find" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+            </button>
             <button id="previewZoomIndicator" class="pane-zoom-indicator" type="button" aria-expanded="false" aria-controls="paneZoomMenu">100%</button>
             <div class="preview-print-group">
               <button id="printPreviewBtn" class="icon-btn print-preview-btn" type="button" aria-label="Print / PDF" title="Print / PDF">
@@ -5645,7 +5688,9 @@
             </svg>
           </button>
         </div>
-        <div id="preview" class="hint" tabindex="0"></div>
+        <div class="preview-body" id="previewBody">
+          <div id="preview" class="hint" tabindex="0"></div>
+        </div>
       </section>
     </div>
   </div>
@@ -5943,6 +5988,9 @@
       const replaceAllBtn = document.getElementById("replaceAllBtn");
       const openFindBtn = document.getElementById("openFindBtn");
       const openReplaceBtn = document.getElementById("openReplaceBtn");
+      const openPreviewFindBtn = document.getElementById("openPreviewFindBtn");
+      const editorBody = document.querySelector(".editor-body");
+      const previewBody = document.getElementById("previewBody");
       const source = document.getElementById("source");
       const sourceHighlight = document.getElementById("sourceHighlight");
       const sourceFindHighlight = document.getElementById("sourceFindHighlight");
@@ -6065,7 +6113,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 
 Edits on the left source pane update the right preview pane in real time. \`Save (Overwrite)\` writes back to the original file without asking, and the left end of the status bar shows \`● Unsaved\` or the time you saved. The app still stops and asks when saving would lose characters, and it does not overwrite a file that another app has changed. When you return to the app after another app changes a document you have not edited, the new content is loaded in place with a button to restore or view the previous text; if you also have unsaved edits, a notice lets you view the differences, use the new content, save yours as a copy, or (after trying to save) overwrite with your text. \`Undo save\` next to that time puts the file back to how it was before the last save and keeps the text on screen. You can also open a single file without choosing a folder.
 
-In edit mode, use \`Ctrl/Cmd+F\` to open the find bar at the top of the editor and \`Ctrl/Cmd+H\` or \`Ctrl/Cmd+R\` to expand replace controls. \`Enter\` moves to the next match, \`Shift+Enter\` moves to the previous match, and \`Esc\` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. \`(?<=foo)bar\`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
+Use \`Ctrl/Cmd+F\` (or the find button in the active pane header) to open the find bar at the top of the visible pane — whether in edit mode, read-only mode, or preview-only view. In edit mode with the source pane visible, \`Ctrl/Cmd+H\` or \`Ctrl/Cmd+R\` also expands replace controls. \`Enter\` moves to the next match, \`Shift+Enter\` moves to the previous match, and \`Esc\` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. \`(?<=foo)bar\`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
 
 In edit mode, \`Tab\` indents and \`Shift+Tab\` takes the indent back. On a list item, or with text selected, whole lines move by one level. Elsewhere \`Tab\` inserts two spaces, or a tab character in \`.tsv\` files and in files already indented with tabs. To leave the text with the keyboard, press \`Esc\` and then \`Tab\`.
 
@@ -6318,7 +6366,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 
 左側のソースを編集すると右側のプレビューに即時反映され、\`保存（上書き）\` を押すと、確認なしで元のファイルへ書き戻します。ステータスバーの左端に \`● 未保存\` か、保存した時刻が出ます。保存すると文字が失われるときは、止まって確認します。ほかのアプリが書き換えたファイルは、上書きしません。自分で直していない文書をほかのアプリが書き換えたときは、アプリに戻ると読んでいた場所のまま新しい内容になり、前の内容に戻す（読み取り中は見比べる）こともできます。自分も直しているときは、違いを見てから新しい内容にする・別名で保存する・保存時に上書きするかを選べます。時刻の横の \`保存前に戻す\` を押すと、ファイルだけが直前の保存の前に戻り、画面の文章は残ります。単体ファイルだけを開くこともできます。
 
-編集モードでは \`Ctrl/Cmd+F\` で上部に表示される検索バーを開き、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
+\`Ctrl/Cmd+F\`（または見えている欄の見出しにある検索ボタン）で、編集モード・読み取り専用・プレビューのみのどの表示でも、見えている欄の上部に検索バーを開けます。ソース欄が表示された編集モードでは、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
 
 編集モードでは、\`Tab\` で字下げし、\`Shift+Tab\` で 1 段戻します。箇条書きの行と、文字を選んでいるときは、行ごと 1 段動きます。ほかの場所の \`Tab\` は、空白 2 つを入れます（\`.tsv\` と、行頭をタブで字下げしているファイルでは、タブの文字）。キーボードで本文の外へ出るときは、\`Esc\` の後に \`Tab\` を押します。
 
@@ -6755,7 +6803,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         findGeneration += 1;
         regexFindRequestId += 1;
         disposeRegexFindWorker();
+        if (typeof clearPreviewFindHighlights === "function") clearPreviewFindHighlights();
         findState.matches = [];
+        findState.previewNodes = [];
         findState.currentIndex = -1;
         findState.error = "";
         findState.capped = false;
@@ -6779,7 +6829,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         renderContent(next.text, { preservePreviewAnchor: false });
         preview.scrollTop = next.previewScrollTop;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
-        if (isFindBarOpen()) refreshFindMatches(next.selectionStart);
+        if (isFindBarOpen()) {
+          if (!fileState.hasContent) {
+            if (typeof closeFindBar === "function") closeFindBar();
+          } else {
+            refreshFindMatches(findState.target === "preview" ? undefined : next.selectionStart);
+          }
+        }
         setDirtyState(next.unsaved);
         setAppDocumentTitle(next.name || (next.handle && next.handle.name) || null);
         if (typeof syncDirectorySelectionForDocument === "function") syncDirectorySelectionForDocument(next);
@@ -6837,7 +6893,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       let lineDragMoved = false;
       let mirroredSelectionSource = "";
       let mirroredSelectionRaf = 0;
-      const findState = { matches: [], currentIndex: -1, error: "", capped: false, pending: false };
+      const findState = { target: "source", matches: [], previewNodes: [], currentIndex: -1, error: "", capped: false, pending: false, usingPreviewSelectionFallback: false };
       let findGeneration = 0;
       let regexFindRequestId = 0;
       let regexFindWorker = null;
@@ -8587,6 +8643,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (visiblePanels > 1 && showSource && showPreview) {
           requestAnimationFrame(normalizeVisiblePanelWidths);
         }
+        if (typeof placeFindReplaceBar === "function") {
+          placeFindReplaceBar();
+        }
         if (showSource && typeof syncEditorGeometryOnResize === "function") {
           syncEditorGeometryOnResize();
         }
@@ -8954,6 +9013,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setUiTooltip(wrapToggle, wrapHoverLabel);
         setUiTooltip(openFindBtn, t("ui", "findButtonTitle"));
         setUiTooltip(openReplaceBtn, t("ui", "replaceButtonTitle"));
+        if (openPreviewFindBtn) setUiTooltip(openPreviewFindBtn, t("ui", "findButtonTitle"));
         enhanceCodeBlocks(preview);
         enhanceCodeBlocks(readmeBody);
         enhanceTables(preview);
@@ -10332,15 +10392,21 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
       }
 
-      function getPreviewTextNodes() {
+      const PREVIEW_FIND_EXCLUDE_SELECTOR = "script,style,button,.code-copy-btn,.markdown-math,mjx-container";
+      const PREVIEW_FIND_BLOCK_SELECTOR = "p,li,h1,h2,h3,h4,h5,h6,pre,blockquote,tr,td,th,div,dt,dd,figcaption";
+
+      function getPreviewTextNodes(options = {}) {
+        const excludeSelector = options.excludeSelector || "script,style";
+        const separateBlocks = !!options.separateBlocks;
         const nodes = [];
+        const parts = [];
         const walker = document.createTreeWalker(
           preview,
           NodeFilter.SHOW_TEXT,
           {
             acceptNode(node) {
               const parent = node.parentElement;
-              if (!parent || parent.closest("script,style")) {
+              if (!parent || parent.closest(excludeSelector)) {
                 return NodeFilter.FILTER_REJECT;
               }
               return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
@@ -10349,12 +10415,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         );
         let node;
         let offset = 0;
+        let prevBlock = null;
         while ((node = walker.nextNode())) {
           const text = node.nodeValue || "";
+          if (separateBlocks) {
+            const parent = node.parentElement;
+            const block = parent ? parent.closest(PREVIEW_FIND_BLOCK_SELECTOR) : null;
+            if (nodes.length && block !== prevBlock) {
+              parts.push("\n");
+              offset += 1;
+            }
+            prevBlock = block;
+          }
           nodes.push({ node, start: offset, end: offset + text.length });
+          parts.push(text);
           offset += text.length;
         }
-        return { nodes, text: nodes.map((entry) => entry.node.nodeValue || "").join("") };
+        return { nodes, text: parts.join("") };
       }
 
       function getTextNodePosition(nodes, offset, preferEnd = false) {
@@ -10951,6 +11028,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               syncScroll(source, preview);
             }
           }
+          if (typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
+            refreshFindMatches(undefined, true);
+          }
           if (firstError) throw firstError;
         }).catch((error) => {
           if (generation !== previewTypesetGeneration) return;
@@ -11238,9 +11318,229 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         regexFindWorkerUrl = "";
       }
 
+      function getVisibleFindTarget() {
+        const showSource = typeof editorPanel !== "undefined" && editorPanel && !editorPanel.classList.contains("panel-hidden");
+        if (showSource) return "source";
+        const showPreview = typeof previewPanel !== "undefined" && previewPanel && !previewPanel.classList.contains("panel-hidden");
+        if (showPreview) return "preview";
+        return "";
+      }
+
+      function canUseFindReplace() {
+        if (!fileState.hasContent || fileState.readOnly) return false;
+        const target = getVisibleFindTarget();
+        return target === "source";
+      }
+
+      function updatePreviewFindButtonVisibility() {
+        if (typeof openPreviewFindBtn === "undefined" || !openPreviewFindBtn) return;
+        const sourceHidden = typeof editorPanel !== "undefined" && editorPanel && editorPanel.classList.contains("panel-hidden");
+        const previewVisible = typeof previewPanel !== "undefined" && previewPanel && !previewPanel.classList.contains("panel-hidden");
+        openPreviewFindBtn.hidden = !(sourceHidden && previewVisible);
+      }
+
+      function getPreviewFindText() {
+        if (!preview || preview.classList.contains("hint") || preview.classList.contains("error")) {
+          return { nodes: [], text: "" };
+        }
+        return getPreviewTextNodes({
+          excludeSelector: PREVIEW_FIND_EXCLUDE_SELECTOR,
+          separateBlocks: true
+        });
+      }
+
+      function clearPreviewFindHighlights() {
+        if (typeof window !== "undefined" && window.CSS && CSS.highlights) {
+          CSS.highlights.delete("find-match");
+          CSS.highlights.delete("find-match-current");
+        }
+        if (findState.usingPreviewSelectionFallback) {
+          findState.usingPreviewSelectionFallback = false;
+          const sel = typeof window !== "undefined" && typeof window.getSelection === "function"
+            ? window.getSelection()
+            : null;
+          if (sel && sel.rangeCount > 0 && preview && preview.contains(sel.anchorNode)) {
+            sel.removeAllRanges();
+          }
+        }
+      }
+
+      function createPreviewMatchRange(nodes, match) {
+        if (!match || !Array.isArray(nodes) || !nodes.length) return null;
+        const startPos = getTextNodePosition(nodes, match.start, false);
+        const endPos = getTextNodePosition(nodes, match.end, true);
+        if (!startPos || !endPos || !startPos.node.isConnected || !endPos.node.isConnected) return null;
+        try {
+          const range = document.createRange();
+          range.setStart(startPos.node, startPos.offset);
+          range.setEnd(endPos.node, endPos.offset);
+          return range;
+        } catch (err) {
+          return null;
+        }
+      }
+
+      function updatePreviewFindHighlights() {
+        clearPreviewFindHighlights();
+        if (
+          !isFindBarOpen()
+          || findState.target !== "preview"
+          || !findInput.value
+          || findState.error
+          || findState.pending
+          || !findState.matches.length
+        ) {
+          return;
+        }
+        const nodes = findState.previewNodes || [];
+        if (typeof window !== "undefined" && window.CSS && CSS.highlights && typeof Highlight === "function") {
+          const allRanges = [];
+          const currentRanges = [];
+          for (let i = 0; i < findState.matches.length; i++) {
+            const range = createPreviewMatchRange(nodes, findState.matches[i]);
+            if (!range) continue;
+            if (i === findState.currentIndex) {
+              currentRanges.push(range);
+            } else {
+              allRanges.push(range);
+            }
+          }
+          if (allRanges.length) {
+            CSS.highlights.set("find-match", new Highlight(...allRanges));
+          }
+          if (currentRanges.length) {
+            const currentHighlight = new Highlight(...currentRanges);
+            currentHighlight.priority = 1;
+            CSS.highlights.set("find-match-current", currentHighlight);
+          }
+          return;
+        }
+        const currentMatch = findState.matches[findState.currentIndex];
+        const range = createPreviewMatchRange(nodes, currentMatch);
+        if (!range) return;
+        const sel = typeof window !== "undefined" && typeof window.getSelection === "function"
+          ? window.getSelection()
+          : null;
+        if (!sel) return;
+        const activeEl = document.activeElement;
+        const wasInFindBar = activeEl && findReplaceBar && findReplaceBar.contains(activeEl);
+        const selStart = wasInFindBar && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
+        const selEnd = wasInFindBar && typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : null;
+        sel.removeAllRanges();
+        sel.addRange(range);
+        findState.usingPreviewSelectionFallback = true;
+        if (wasInFindBar && document.activeElement !== activeEl && typeof activeEl.focus === "function") {
+          activeEl.focus({ preventScroll: true });
+          if (selStart !== null && selEnd !== null && typeof activeEl.setSelectionRange === "function") {
+            activeEl.setSelectionRange(selStart, selEnd);
+          }
+        }
+      }
+
+      function findFirstVisiblePreviewMatchIndex(matches, nodes) {
+        if (!matches.length) return -1;
+        if (!preview || !nodes || !nodes.length) return 0;
+        const previewRect = preview.getBoundingClientRect();
+        if (!previewRect || previewRect.height <= 0) return 0;
+        for (let i = 0; i < matches.length; i++) {
+          const range = createPreviewMatchRange(nodes, matches[i]);
+          if (!range) continue;
+          const rect = range.getBoundingClientRect();
+          if (rect && (rect.height > 0 || rect.width > 0)) {
+            if (rect.bottom >= previewRect.top + 1 && rect.top <= previewRect.bottom - 1) {
+              return i;
+            }
+          }
+        }
+        return 0;
+      }
+
+      function revealPreviewFindMatch(match) {
+        if (!match || !preview) return;
+        const range = createPreviewMatchRange(findState.previewNodes, match);
+        if (!range) return;
+        const rect = range.getBoundingClientRect();
+        const previewRect = preview.getBoundingClientRect();
+        if (!rect || !previewRect || previewRect.height <= 0) return;
+        if (rect.top < previewRect.top + 8 || rect.bottom > previewRect.bottom - 8) {
+          const matchOffsetTop = preview.scrollTop + (rect.top - previewRect.top);
+          preview.scrollTop = Math.max(0, matchOffsetTop - (preview.clientHeight - Math.max(rect.height, 20)) / 2);
+        }
+      }
+
+      function resolveFindMatchIndex(matches, target, options = {}) {
+        if (!matches.length) return -1;
+        if (target === "preview") {
+          if (options.preserveSourceSelection && Number.isInteger(options.prevCurrentIndex) && options.prevCurrentIndex >= 0) {
+            return Math.min(options.prevCurrentIndex, matches.length - 1);
+          }
+          if (Number.isFinite(options.preferredPosition)) {
+            const idx = matches.findIndex((match) => match.start >= options.preferredPosition);
+            return idx >= 0 ? idx : 0;
+          }
+          const visibleIndex = findFirstVisiblePreviewMatchIndex(matches, findState.previewNodes);
+          return visibleIndex >= 0 ? visibleIndex : 0;
+        }
+        const oldStart = Number.isFinite(options.preferredPosition)
+          ? options.preferredPosition
+          : source.selectionStart;
+        const nextIndex = matches.findIndex((match) => match.start >= oldStart);
+        return nextIndex >= 0 ? nextIndex : 0;
+      }
+
+      function placeFindReplaceBar() {
+        if (!findReplaceBar) return;
+        const nextTarget = getVisibleFindTarget();
+        const prevTarget = findState.target;
+        updatePreviewFindButtonVisibility();
+        if (!nextTarget) {
+          if (isFindBarOpen()) closeFindBar();
+          return;
+        }
+        const host = nextTarget === "source" ? editorBody : previewBody;
+        if (host && findReplaceBar.parentElement !== host) {
+          const activeEl = document.activeElement;
+          const restoreFocus = activeEl && findReplaceBar.contains(activeEl);
+          const selStart = restoreFocus && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
+          const selEnd = restoreFocus && typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : null;
+          host.insertBefore(findReplaceBar, host.firstChild);
+          if (restoreFocus && typeof activeEl.focus === "function") {
+            activeEl.focus({ preventScroll: true });
+            if (selStart !== null && selEnd !== null && typeof activeEl.setSelectionRange === "function") {
+              activeEl.setSelectionRange(selStart, selEnd);
+            }
+          }
+        }
+        if (nextTarget !== "source" && isReplaceVisible()) {
+          replaceRow.classList.add("hidden");
+        }
+        if (prevTarget !== nextTarget) {
+          clearPreviewFindHighlights();
+          findGeneration += 1;
+          regexFindRequestId += 1;
+          disposeRegexFindWorker();
+          findState.target = nextTarget;
+          findState.matches = [];
+          findState.previewNodes = [];
+          findState.currentIndex = -1;
+          findState.error = "";
+          findState.capped = false;
+          findState.pending = false;
+          if (isFindBarOpen()) {
+            refreshFindMatches(nextTarget === "source" ? source.selectionStart : undefined);
+          } else {
+            updateFindHighlight();
+            updateFindButtons();
+          }
+        } else if (isFindBarOpen()) {
+          updateFindButtons();
+        }
+      }
+
       function finishRegexFindRequest(documentId, generation, requestId, outcome) {
         if (documentId !== activeDocumentId || !getDocumentState(documentId)) return;
         if (generation !== findGeneration || requestId !== regexFindRequestId || !findState.pending) return;
+        if (outcome.target && outcome.target !== findState.target) return;
         disposeRegexFindWorker();
         findState.pending = false;
         findState.error = outcome.errorKey ? t("ui", outcome.errorKey) : "";
@@ -11251,19 +11551,28 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           updateFindCount();
           return;
         }
-        const oldStart = Number.isFinite(outcome.preferredPosition)
-          ? outcome.preferredPosition
-          : source.selectionStart;
-        const nextIndex = findState.matches.findIndex((match) => match.start >= oldStart);
+        const nextIndex = resolveFindMatchIndex(findState.matches, findState.target, {
+          preferredPosition: outcome.preferredPosition,
+          preserveSourceSelection: outcome.preserveSourceSelection,
+          prevCurrentIndex: outcome.prevCurrentIndex
+        });
         if (outcome.preserveSourceSelection) {
-          findState.currentIndex = nextIndex >= 0 ? nextIndex : 0;
+          findState.currentIndex = nextIndex;
           updateFindCount();
         } else {
-          selectFindMatch(nextIndex >= 0 ? nextIndex : 0);
+          selectFindMatch(nextIndex);
         }
       }
 
-      function startRegexFindWorker(preferredPosition, generation, documentId = activeDocumentId, preserveSourceSelection = false) {
+      function startRegexFindWorker(
+        preferredPosition,
+        generation,
+        documentId = activeDocumentId,
+        preserveSourceSelection = false,
+        searchText = source.value || "",
+        target = "source",
+        prevCurrentIndex = -1
+      ) {
         if (
           typeof Worker !== "function"
           || typeof Blob !== "function"
@@ -11285,44 +11594,46 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             const result = event && event.data ? event.data : {};
             if (result.requestId !== requestId || result.generation !== generation) return;
             if (result.type === "error") {
-              finishRegexFindRequest(documentId, generation, requestId, { errorKey: "findRegexError" });
+              finishRegexFindRequest(documentId, generation, requestId, { errorKey: "findRegexError", target });
               return;
             }
             if (result.type !== "result" || !Array.isArray(result.matches)) {
-              finishRegexFindRequest(documentId, generation, requestId, { errorKey: "findRegexUnavailable" });
+              finishRegexFindRequest(documentId, generation, requestId, { errorKey: "findRegexUnavailable", target });
               return;
             }
             finishRegexFindRequest(documentId, generation, requestId, {
               matches: result.matches,
               capped: result.capped,
               preferredPosition,
-              preserveSourceSelection
+              preserveSourceSelection,
+              target,
+              prevCurrentIndex
             });
           };
           worker.onerror = () => {
-            finishRegexFindRequest(documentId, generation, requestId, { errorKey: "findRegexUnavailable" });
+            finishRegexFindRequest(documentId, generation, requestId, { errorKey: "findRegexUnavailable", target });
           };
           regexFindWorkerTimer = window.setTimeout(() => {
-            finishRegexFindRequest(documentId, generation, requestId, { errorKey: "findRegexTimeout" });
+            finishRegexFindRequest(documentId, generation, requestId, { errorKey: "findRegexTimeout", target });
           }, REGEX_FIND_TIMEOUT_MS);
           worker.postMessage({
             requestId,
             generation,
             query: findInput.value,
-            text: source.value || "",
+            text: searchText,
             caseSensitive: findCaseToggle.checked,
             wholeWord: findWordToggle.checked,
             limit: FIND_MATCH_RENDER_LIMIT
           });
         } catch (err) {
-          finishRegexFindRequest(documentId, generation, requestId, { errorKey: "findRegexUnavailable" });
+          finishRegexFindRequest(documentId, generation, requestId, { errorKey: "findRegexUnavailable", target });
         }
       }
 
-      function collectLiteralFindMatches() {
+      function collectLiteralFindMatches(searchText = source.value || "") {
         findState.error = "";
         findState.capped = false;
-        const text = source.value || "";
+        const text = typeof searchText === "string" ? searchText : "";
         const query = findInput.value;
         const matches = [];
         if (!query) return matches;
@@ -11357,22 +11668,33 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function updateFindButtons() {
         const hasMatch = findState.matches.length > 0 && !findState.error && !findState.pending;
+        const canReplace = canUseFindReplace();
         findPrevBtn.disabled = !hasMatch;
         findNextBtn.disabled = !hasMatch;
-        showReplaceBtn.disabled = fileState.readOnly || isReplaceVisible();
-        replaceOneBtn.disabled = !hasMatch || fileState.readOnly;
-        replaceAllBtn.disabled = !hasMatch || fileState.readOnly || findState.capped || findState.pending;
+        showReplaceBtn.hidden = !canReplace;
+        showReplaceBtn.disabled = !canReplace || isReplaceVisible();
+        if (!canReplace && isReplaceVisible()) {
+          replaceRow.classList.add("hidden");
+        }
+        replaceOneBtn.disabled = !hasMatch || !canReplace;
+        replaceAllBtn.disabled = !hasMatch || !canReplace || findState.capped || findState.pending;
         replaceAllBtn.title = findState.capped ? t("ui", "replaceAllCapped") : "";
       }
 
       function syncFindHighlightState() {
-        const active = isFindBarOpen() && !!findInput.value;
+        const active = isFindBarOpen() && !!findInput.value && findState.target === "source";
         sourceScrollShell.classList.toggle("find-highlight-on", active);
         sourceScrollShell.classList.toggle("replace-preview-on", active && isReplaceVisible() && shouldShowFindDecorations());
       }
 
       function updateFindHighlight() {
         syncFindHighlightState();
+        if (findState.target === "preview") {
+          sourceFindHighlight.textContent = "";
+          updatePreviewFindHighlights();
+          return;
+        }
+        clearPreviewFindHighlights();
         if (!sourceScrollShell.classList.contains("find-highlight-on")) {
           sourceFindHighlight.textContent = "";
           return;
@@ -11405,9 +11727,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function updateFindLauncherButtons() {
-        const disabled = !fileState.hasContent || fileState.readOnly;
-        openFindBtn.disabled = disabled;
-        openReplaceBtn.disabled = disabled;
+        const noContent = !fileState.hasContent;
+        openFindBtn.disabled = noContent;
+        openReplaceBtn.disabled = noContent || fileState.readOnly;
+        if (typeof openPreviewFindBtn !== "undefined" && openPreviewFindBtn) {
+          openPreviewFindBtn.disabled = noContent;
+        }
       }
 
       function getLineIndexForOffset(offset) {
@@ -11458,42 +11783,78 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const total = findState.matches.length;
         findState.currentIndex = ((index % total) + total) % total;
         const match = findState.matches[findState.currentIndex];
-        source.setSelectionRange(match.start, match.end);
-        revealFindMatch(match);
+        if (findState.target === "preview") {
+          revealPreviewFindMatch(match);
+        } else {
+          source.setSelectionRange(match.start, match.end);
+          revealFindMatch(match);
+        }
         updateFindCount();
       }
 
-      function refreshFindMatches(preferredPosition = source.selectionStart, preserveSourceSelection = false) {
-        const oldStart = Number.isFinite(preferredPosition) ? preferredPosition : source.selectionStart;
+      function refreshFindMatches(preferredPosition = undefined, preserveSourceSelection = false) {
+        const target = getVisibleFindTarget() || "source";
+        const prevCurrentIndex = findState.target === target ? findState.currentIndex : -1;
+        const oldStart = target === "source"
+          ? (Number.isFinite(preferredPosition) ? preferredPosition : source.selectionStart)
+          : preferredPosition;
         findGeneration += 1;
         const generation = findGeneration;
         disposeRegexFindWorker();
+        findState.target = target;
         findState.pending = false;
         findState.error = "";
         findState.capped = false;
         findState.matches = [];
         findState.currentIndex = -1;
+        let searchText = "";
+        if (target === "preview") {
+          const previewData = getPreviewFindText();
+          findState.previewNodes = previewData.nodes;
+          searchText = previewData.text;
+        } else {
+          findState.previewNodes = [];
+          searchText = source.value || "";
+        }
         if (findRegexToggle.checked && findInput.value) {
           findState.pending = true;
           updateFindCount();
-          startRegexFindWorker(oldStart, generation, activeDocumentId, preserveSourceSelection);
+          startRegexFindWorker(oldStart, generation, activeDocumentId, preserveSourceSelection, searchText, target, prevCurrentIndex);
           return;
         }
-        findState.matches = collectLiteralFindMatches();
+        findState.matches = collectLiteralFindMatches(searchText);
         if (findState.error || !findState.matches.length) {
           updateFindCount();
           return;
         }
-        const nextIndex = findState.matches.findIndex((match) => match.start >= oldStart);
+        const nextIndex = resolveFindMatchIndex(findState.matches, target, {
+          preferredPosition: oldStart,
+          preserveSourceSelection,
+          prevCurrentIndex
+        });
         if (preserveSourceSelection) {
-          findState.currentIndex = nextIndex >= 0 ? nextIndex : 0;
+          findState.currentIndex = nextIndex;
           updateFindCount();
         } else {
-          selectFindMatch(nextIndex >= 0 ? nextIndex : 0);
+          selectFindMatch(nextIndex);
         }
       }
 
-      function applySelectedTextToFindInput() {
+      function applySelectedTextToFindInput(target = "source") {
+        if (target === "preview") {
+          const sel = typeof window !== "undefined" && typeof window.getSelection === "function"
+            ? window.getSelection()
+            : null;
+          if (sel && !sel.isCollapsed && preview && preview.contains(sel.anchorNode) && preview.contains(sel.focusNode)) {
+            const selectedText = sel.toString();
+            if (selectedText) {
+              findInput.value = findRegexToggle.checked ? escapeRegExp(selectedText) : selectedText;
+              findInput.scrollTop = 0;
+              findInput.scrollLeft = 0;
+            }
+          }
+          return undefined;
+        }
         if (mirroredSelectionSource !== "source") return source.selectionStart;
         if (source.selectionStart === source.selectionEnd) return source.selectionStart;
         const start = Math.min(source.selectionStart, source.selectionEnd);
@@ -11509,11 +11870,19 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function openFindBar(showReplace = false) {
-        if (!fileState.hasContent || fileState.readOnly) return false;
-        const preferredPosition = applySelectedTextToFindInput();
+        if (!fileState.hasContent) return false;
+        if (!getVisibleFindTarget()) {
+          cardVisibility.source = true;
+          updateCardLayout();
+        }
+        const target = getVisibleFindTarget();
+        if (!target) return false;
+        placeFindReplaceBar();
+        const preferredPosition = applySelectedTextToFindInput(target);
+        const wantReplace = !!showReplace && canUseFindReplace();
         findReplaceBar.classList.remove("hidden");
-        replaceRow.classList.toggle("hidden", !showReplace);
-        if (typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
+        replaceRow.classList.toggle("hidden", !wantReplace);
+        if (target === "source" && typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
         refreshFindMatches(preferredPosition);
         updateFindHighlight();
         window.setTimeout(() => {
@@ -11524,7 +11893,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function showReplaceControls() {
-        if (!fileState.hasContent || fileState.readOnly) return false;
+        if (!canUseFindReplace()) return false;
+        placeFindReplaceBar();
         findReplaceBar.classList.remove("hidden");
         replaceRow.classList.remove("hidden");
         if (typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
@@ -11546,24 +11916,41 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         replaceRow.classList.add("hidden");
         findState.error = "";
         findState.matches = [];
+        findState.previewNodes = [];
         findState.currentIndex = -1;
         findState.capped = false;
         findState.pending = false;
+        clearPreviewFindHighlights();
         updateFindHighlight();
-        if (typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
-        source.focus({ preventScroll: true });
+        const target = getVisibleFindTarget();
+        if (target === "source" && typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
+        if (target === "preview" && preview && typeof preview.focus === "function") {
+          preview.focus({ preventScroll: true });
+        } else if (target === "source" && source && typeof source.focus === "function") {
+          source.focus({ preventScroll: true });
+        }
         updateFindLauncherButtons();
       }
 
       function moveFindSelection(direction) {
         if (!isFindBarOpen()) return;
+        const isPreview = findState.target === "preview";
         if (!findState.matches.length && !findState.pending && !findState.error && findInput.value) {
-          refreshFindMatches(source.selectionStart, !findRegexToggle.checked);
+          refreshFindMatches(isPreview ? undefined : source.selectionStart, !findRegexToggle.checked);
           if (findState.pending) return;
         }
         if (findState.pending || findState.error || !findState.matches.length) {
           findState.currentIndex = -1;
           updateFindCount();
+          return;
+        }
+        if (isPreview) {
+          if (findState.currentIndex < 0) {
+            const firstVisible = findFirstVisiblePreviewMatchIndex(findState.matches, findState.previewNodes);
+            selectFindMatch(firstVisible >= 0 ? firstVisible : (direction > 0 ? 0 : findState.matches.length - 1));
+          } else {
+            selectFindMatch(findState.currentIndex + (direction > 0 ? 1 : -1));
+          }
           return;
         }
         if (direction > 0) {
@@ -11723,10 +12110,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function replaceCurrentMatch() {
         if (fileState.readOnly) return;
+        if (typeof isSourcePanelHidden === "function" && isSourcePanelHidden()) return;
+        if (typeof getVisibleFindTarget === "function" && getVisibleFindTarget() !== "source") return;
+        if (typeof findState.target === "string" && findState.target !== "source") return;
         if (findState.pending) return;
         if (!findState.matches.length || findState.currentIndex < 0) {
           refreshFindMatches(source.selectionStart);
           if (findState.pending) return;
+          if (typeof findState.target === "string" && findState.target !== "source") return;
         }
         const match = findState.matches[findState.currentIndex];
         if (!match) return;
@@ -11739,10 +12130,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function replaceAllMatches() {
         if (fileState.readOnly) return;
+        if (typeof isSourcePanelHidden === "function" && isSourcePanelHidden()) return;
+        if (typeof getVisibleFindTarget === "function" && getVisibleFindTarget() !== "source") return;
+        if (typeof findState.target === "string" && findState.target !== "source") return;
         if (findState.pending) return;
         if (!findState.matches.length && findInput.value && !findState.error) {
           refreshFindMatches(0);
           if (findState.pending) return;
+          if (typeof findState.target === "string" && findState.target !== "source") return;
         }
         if (!findState.matches.length || findState.error || findState.capped) return;
         const sourceText = source.value;
@@ -12271,7 +12666,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         modeToggle.disabled = !fileState.hasContent;
         modeToggleWrap.classList.toggle("disabled-toggle", modeToggle.disabled);
         updateModeToggleLabels();
-        if (fileState.readOnly && isFindBarOpen()) closeFindBar();
+        if (fileState.readOnly && isFindBarOpen()) {
+          replaceRow.classList.add("hidden");
+          updateFindButtons();
+          updateFindHighlight();
+          if (typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
+        } else if (isFindBarOpen()) {
+          updateFindButtons();
+          updateFindHighlight();
+        }
         updateFindLauncherButtons();
         setDirtyState(fileState.unsaved);
         if (fileState.externalUpdatedAt && typeof showExternalUpdatedNotice === "function") {
@@ -12710,6 +13113,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             preview.classList.remove("error");
             preview.classList.add("hint");
             preview.textContent = t("preview", "largeFilePaused");
+            if (typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
+              refreshFindMatches(undefined, true);
+            }
             return;
           }
           const tokens = marked.lexer(normalized);
@@ -12751,6 +13157,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
           }
           scheduleMirroredSelectionUpdate();
+          if (typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
+            refreshFindMatches(undefined, true);
+          }
         } catch (err) {
           cancelPreviewMathTypesetting();
           scrollSyncHeadingLines = [];
@@ -12758,6 +13167,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           preview.classList.remove("hint");
           preview.classList.add("error");
           preview.textContent = t("status", "convertFailed") + (err && err.message ? err.message : String(err));
+          if (typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
+            refreshFindMatches(undefined, true);
+          }
         }
       }
 
@@ -12768,6 +13180,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         preview.classList.add("hint");
         setPreviewHint(t("preview", "noPreviewForType"));
         clearSourceSelectionMirror();
+        if (typeof isFindBarOpen === "function" && isFindBarOpen() && findState.target === "preview") {
+          refreshFindMatches(undefined, true);
+        }
       }
 
       function getScrollRatio(el) {
@@ -20808,11 +21223,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (preview) editorResizeObserver.observe(preview);
       }
 
-      findInput.addEventListener("input", () => refreshFindMatches(source.selectionStart));
+      findInput.addEventListener("input", () => refreshFindMatches(getVisibleFindTarget() === "preview" ? undefined : source.selectionStart));
       replaceInput.addEventListener("input", updateFindHighlight);
-      findCaseToggle.addEventListener("change", () => refreshFindMatches(source.selectionStart));
-      findWordToggle.addEventListener("change", () => refreshFindMatches(source.selectionStart));
-      findRegexToggle.addEventListener("change", () => refreshFindMatches(source.selectionStart));
+      findCaseToggle.addEventListener("change", () => refreshFindMatches(getVisibleFindTarget() === "preview" ? undefined : source.selectionStart));
+      findWordToggle.addEventListener("change", () => refreshFindMatches(getVisibleFindTarget() === "preview" ? undefined : source.selectionStart));
+      findRegexToggle.addEventListener("change", () => refreshFindMatches(getVisibleFindTarget() === "preview" ? undefined : source.selectionStart));
       findInput.addEventListener("keyup", updateFindHighlight);
       findPrevBtn.addEventListener("click", () => moveFindSelection(-1));
       findNextBtn.addEventListener("click", () => moveFindSelection(1));
@@ -20827,6 +21242,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       source.addEventListener("mousedown", () => { if (selectedLineRange) clearLineSelection(); });
       openFindBtn.addEventListener("click", () => openFindBar(false));
       openReplaceBtn.addEventListener("click", () => openFindBar(true));
+      if (openPreviewFindBtn) openPreviewFindBtn.addEventListener("click", () => openFindBar(false));
 
       copyAllBtn.addEventListener("click", () => {
         if (!source.value) return;
@@ -23587,11 +24003,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if ((e.ctrlKey || e.metaKey) && !e.altKey) {
           const key = e.key.toLowerCase();
           if (key === "f" || key === "h" || (key === "r" && !e.shiftKey)) {
-            if (fileState.hasContent && !fileState.readOnly) {
-              e.preventDefault();
+            e.preventDefault();
+            if (fileState.hasContent) {
               openFindBar(key === "h" || key === "r");
-              return;
             }
+            return;
           }
         }
         // --- F2: rename the focused file (or Desktop directory) of the tree ---

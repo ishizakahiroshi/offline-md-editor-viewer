@@ -4296,8 +4296,515 @@ assert.match(
     assert.equal(movedRows.get("m-root").rootHandle, "C:/work/renamed-dir/sub");
     assert.equal(movedRows.get("m-case").entryPath, "renamed-dir/d.md");
 
-    // B3-09: Storage event listener handles localStorage.clear() (event.key === null).
+    // Storage event listener handles localStorage.clear() (event.key === null).
     assert.match(html, /event\.key === STORAGE_KEEP_WORK_KEY \|\| event\.key === null/, "storage listener handles localStorage.clear() key===null");
+  }
+}
+
+// Local draft backups: per-document timers, clean-save deletion, continued edits during save,
+// download/close preservation, quota pruning protecting active windows, rename/move sync,
+// Undo save draft scheduling, and Keep-work confirmation.
+{
+  const makeDraftHarness = ({ isTauri = false, supportsFsAccess = true, activeLockWindowIds = null, failPut = false, maxTotalBytes = 100 * 1024 * 1024, maxDocBytes = 64 * 1024 * 1024 } = {}) => {
+    const stores = new Map([["recent", new Map()], ["drafts", new Map()], ["sessions", new Map()]]);
+    const notices = [];
+    const removedNotices = [];
+    const timers = new Map();
+    let nextTimerId = 1;
+    let fakeNow = 100000;
+    const ls = new Map();
+    const confirmAnswers = [];
+    const closeDialogAnswers = [];
+    const fakeDb = {
+      objectStoreNames: { contains: name => stores.has(name) },
+      createObjectStore: name => { if (!stores.has(name)) stores.set(name, new Map()); },
+      transaction(names) {
+        const tx = {
+          objectStore(storeName) {
+            const map = stores.get(storeName);
+            return {
+              getAll() {
+                const req = {};
+                queueMicrotask(() => { req.result = Array.from(map.values()); req.onsuccess?.(); });
+                return req;
+              },
+              get(id) {
+                const req = {};
+                queueMicrotask(() => { req.result = map.get(id); req.onsuccess?.(); });
+                return req;
+              },
+              put(val) {
+                if (failPut) {
+                  queueMicrotask(() => { tx.error = new Error("QuotaExceededError"); tx.onerror?.(); });
+                  return;
+                }
+                map.set(val.id, val);
+              },
+              delete(id) { map.delete(id); },
+              clear() { map.clear(); },
+            };
+          },
+        };
+        queueMicrotask(() => { if (!failPut) tx.oncomplete?.(); });
+        return tx;
+      },
+      close() {},
+    };
+    const fakeIndexedDB = {
+      open() {
+        const req = {};
+        queueMicrotask(() => { req.result = fakeDb; req.onsuccess?.(); });
+        return req;
+      },
+    };
+    const fakeLocks = activeLockWindowIds === false ? undefined : {
+      held: [],
+      request(name, cb) {
+        this.held.push({ name });
+        cb();
+        return new Promise(() => {});
+      },
+      async query() {
+        const extra = (activeLockWindowIds || []).map(id => ({ name: `offline-md-editor-window:${id}` }));
+        return { held: [...this.held, ...extra] };
+      },
+    };
+    const documentStates = new Map();
+    const dirState = { handle: null, name: "" };
+    const ctx = vm.createContext({
+      Promise, Error, Array, Map, Set, Object, Number, String, Math, Uint8Array, ArrayBuffer, Blob,
+      TextEncoder, TextDecoder, URL: { createObjectURL: () => "blob:test", revokeObjectURL: () => {} },
+      Date: { now: () => fakeNow },
+      crypto: {
+        getRandomValues: arr => { for (let i = 0; i < arr.length; i += 1) arr[i] = (i + 1) & 0xff; return arr; },
+        subtle: {
+          digest: async (_alg, buf) => {
+            const u8 = new Uint8Array(buf);
+            const out = new Uint8Array(32);
+            for (let i = 0; i < u8.length; i += 1) out[i % 32] = (out[i % 32] + u8[i] + 1) & 0xff;
+            return out.buffer;
+          },
+        },
+      },
+      navigator: fakeLocks ? { locks: fakeLocks } : {},
+      indexedDB: fakeIndexedDB,
+      setTimeout: (fn, delay) => {
+        const id = nextTimerId++;
+        timers.set(id, { fn, at: fakeNow + delay });
+        return id;
+      },
+      clearTimeout: id => { timers.delete(id); },
+      window: { setTimeout: () => 0, clearTimeout: () => {} },
+      document: { createElement: () => ({ click() {} }) },
+      isTauri,
+      supportsFsAccess,
+      MAX_FILE_BYTES: 64 * 1024 * 1024,
+      STORAGE_KEEP_WORK_KEY: "offline_md_editor_viewer_keep_work",
+      STORAGE_RECENT_FILES_KEY: "offline_md_editor_viewer_recent_files",
+      safeLocalStorageGet: k => (ls.has(k) ? ls.get(k) : null),
+      safeLocalStorageSet: (k, v) => { ls.set(k, String(v)); },
+      safeLocalStorageRemove: k => { ls.delete(k); },
+      documentStates,
+      dirState,
+      activeDocumentId: "doc-1",
+      source: { value: "", selectionStart: 0, selectionEnd: 0, scrollTop: 0, scrollLeft: 0, textLength: 0, focus() {} },
+      preview: { scrollTop: 0 },
+      encodingSelect: { value: "utf-8" },
+      bomCheckbox: { checked: false },
+      lineEndingSelect: { value: "lf" },
+      saveBtn: { disabled: false, querySelector: () => null, textContent: "" },
+      saveAsBtn: { disabled: false },
+      keepWorkToggle: { checked: true },
+      sourceIsComposing: false,
+      t: (_g, k) => k,
+      tDirty: k => k,
+      editingText: k => k,
+      setUiTooltip: () => {},
+      setSaveBtnLabel: () => {},
+      setSaveAsBtnLabel: () => {},
+      renderSaveState: () => {},
+      renderDocumentTabs: () => {},
+      setBaselineText: () => {},
+      setAppDocumentTitle: () => {},
+      setEncodingSelectValue: () => {},
+      isSaveStateVisible: () => true,
+      getSaveStateLabel: s => (s.unsaved ? "unsaved" : "saved"),
+      getDownloadedAtLabel: () => "downloaded",
+      getSuggestedSaveName: s => s.name || "untitled.md",
+      getDocumentTabLabel: s => s.name || "Untitled",
+      syncDirectorySelectionForDocument: () => {},
+      focusSourceAfterSave: () => {},
+      setStatus: () => {},
+      closeAppMenu: () => {},
+      showSavedNotice: () => {},
+      showNotice: n => { notices.push(n); },
+      removeNotice: k => { removedNotices.push(k); },
+      openConfirmDialog: async () => (confirmAnswers.length ? confirmAnswers.shift() : true),
+      openDocumentCloseDialog: async () => (closeDialogAnswers.length ? closeDialogAnswers.shift() : "cancel"),
+      openTextPrompt: async (_t, def) => def,
+      reportSaveFailure: () => {},
+      selectDocumentTab: () => {},
+      rememberVersion: async () => {},
+      rememberDocumentAsRecent: async () => {},
+      refreshDocumentDiskStamp: async () => {},
+      detectEncodingLoss: () => false,
+      hasUnreadableBytes: () => false,
+      encodeFileContent: text => new TextEncoder().encode(text),
+      equalFileBytes: (a, b) => !!a && !!b && Buffer.from(a).equals(Buffer.from(b)),
+      decodeMarkdownBuffer: buf => ({ text: new TextDecoder().decode(buf) }),
+      captureActiveDocumentState: () => {
+        const s = documentStates.get(ctx.activeDocumentId);
+        if (s) s.text = ctx.source.value;
+      },
+      getDocumentState: (id = ctx.activeDocumentId) => documentStates.get(id) || null,
+      addDocumentState: (overrides = {}) => {
+        const s = {
+          id: "doc-fresh", name: "", handle: null, encoding: "utf-8", encodingChosen: false,
+          bom: false, lineEnding: "lf", buffer: null, unsaved: false, readOnly: false,
+          hasContent: false, closed: false, text: "", selectionStart: 0, selectionEnd: 0,
+          sourceScrollTop: 0, sourceScrollLeft: 0, previewScrollTop: 0,
+          draftIdleTimer: null, draftMaxTimer: null, draftLastSavedSnapshot: null,
+          draftLastBuffer: null, draftBaseDigest: "", draftHasRecord: false, draftGeneration: 0,
+          ...overrides,
+        };
+        documentStates.set(s.id, s);
+        return s;
+      },
+      activateDocumentState: id => { ctx.activeDocumentId = id; },
+      closeDocumentState: id => {
+        const s = documentStates.get(id);
+        if (!s) return;
+        ctx.clearDocumentDraftTimers(s);
+        s.closed = true;
+        documentStates.delete(id);
+      },
+      ensureWritableHandle: async ({ documentId }) => {
+        const s = documentStates.get(documentId);
+        return { handle: s.handle, existing: true };
+      },
+      readSaveTarget: async handle => handle._disk ?? new ArrayBuffer(0),
+      writeSaveTarget: async (handle, bytes) => {
+        if (handle._failWrite) throw new Error("Write failed");
+        handle._disk = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      },
+      getPathDirectoryName: p => String(p || "").replace(/[\\/][^\\/]+$/, ""),
+      isPathInsideDirectory: (p, d) => p === d || p.startsWith(`${d}/`),
+      isSameBrowserHandle: async (a, b) => (a && b ? (typeof a.isSameEntry === "function" ? a.isSameEntry(b) : a === b) : false),
+      getNestedFileHandle: async (dir, rel) => dir._nested?.get(rel) || null,
+      normalizePathForCompare: p => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase(),
+      queueRecentStoreWork: fn => fn(),
+    });
+    vm.runInContext(`
+      const RECOVERY_DB_NAME = "offline-md-editor-recovery";
+      const RECOVERY_DB_VERSION = 1;
+      const RECOVERY_SCHEMA_VERSION = 1;
+      const RECOVERY_STORES = ["recent", "drafts", "sessions"];
+      let recoveryDatabase;
+      let recentClearGeneration = 0;
+      let keepWorkEnabled = true;
+      let keepWorkTransitionGen = 0;
+      let keepWorkConfirmOpen = false;
+      function isKeepWorkEnabled() { return keepWorkEnabled; }
+      const fileState = new Proxy({}, {
+        get(_t, p) { const s = documentStates.get(activeDocumentId); return s ? s[p] : undefined; },
+        set(_t, p, v) { const s = documentStates.get(activeDocumentId); if (!s) return false; s[p] = v; return true; },
+      });
+    `, ctx);
+    vm.runInContext(`
+      const DRAFT_IDLE_DELAY_MS = 2000;
+      const DRAFT_MAX_INTERVAL_MS = 10000;
+      const DRAFT_MAX_DOC_BYTES = ${maxDocBytes};
+      const DRAFT_MAX_TOTAL_BYTES = ${maxTotalBytes};
+      const DRAFT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+      const DRAFT_LOCK_PREFIX = "offline-md-editor-window:";
+      let draftClearGeneration = 0;
+      let draftStoreQueue = Promise.resolve();
+      let draftWriteFailureNoticed = false;
+      const pendingDraftDeletePromises = new Set();
+    `, ctx);
+    for (const name of [
+      "idbResult", "recoveryDb", "recoveryTransaction", "recoveryStoreReadAll",
+      "recoveryStoreGet", "recoveryStorePut", "recoveryStoreDelete", "clearRecoveryStores",
+      "createWindowInstanceId", "acquireWindowRecoveryLock", "listActiveRecoveryWindowIds",
+      "queueDraftStoreWork", "trackDraftDeletePromise", "waitForPendingDraftDeletes",
+      "getDraftRecordId", "extractDraftFirstLine", "clearDocumentDraftTimers",
+      "resetAllOpenDraftTracking", "notifyDraftWriteFailure", "resolveDraftBaseDigest",
+      "captureDraftSnapshot", "sameDraftSnapshot", "scheduleDocumentDraftSave",
+      "flushDocumentDraft", "flushAllDirtyDrafts", "deleteDocumentDraft",
+      "collectStoredDraftMoveMatches", "applyStoredDraftMoveMatches",
+      "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
+      "getSaveSnapshot", "isSaveSnapshotCurrent", "createLastSave", "canUndoLastSave",
+      "queueFileWork", "runSave", "hashFileBytes", "saveFile", "downloadDocument",
+      "isDownloadCurrent", "putBackLastSave", "undoLastSave",
+      "setDirtyState", "requestCloseDocument", "applyKeepWorkEnabled",
+    ]) {
+      vm.runInContext(extractFunction(name), ctx);
+    }
+    vm.runInContext("const windowInstanceId = createWindowInstanceId(); let windowLockHeld = false; acquireWindowRecoveryLock();", ctx);
+
+    const advanceMs = async (ms) => {
+      fakeNow += ms;
+      for (const [id, entry] of Array.from(timers.entries())) {
+        if (entry.at <= fakeNow) {
+          timers.delete(id);
+          entry.fn();
+        }
+      }
+      await new Promise(r => setTimeout(r, 15));
+      await ctx.queueDraftStoreWork(async () => {});
+    };
+    const makeDoc = (id, overrides = {}) => {
+      const s = {
+        id, name: `${id}.md`, handle: { name: `${id}.md`, requestPermission: async () => "granted", _disk: new TextEncoder().encode("orig").buffer },
+        directoryRootHandle: null, directoryRootPath: "", directoryRootName: "", directoryEntryPath: "",
+        encoding: "utf-8", encodingChangeInProgress: false, encodingChosen: false, bom: false, lineEnding: "lf",
+        buffer: new TextEncoder().encode("orig").buffer, baseDigest: "",
+        unsaved: false, readOnly: false, hasContent: true, closed: false,
+        text: "orig", baselineText: "orig", selectionStart: 0, selectionEnd: 0,
+        sourceScrollTop: 0, sourceScrollLeft: 0, previewScrollTop: 0,
+        fileWork: null, saveInProgress: false, lastSave: null, download: null,
+        draftIdleTimer: null, draftMaxTimer: null, draftLastSavedSnapshot: null,
+        draftLastBuffer: null, draftBaseDigest: "", draftHasRecord: false, draftGeneration: 0,
+        ...overrides,
+      };
+      documentStates.set(id, s);
+      return s;
+    };
+    return { ctx, stores, notices, removedNotices, documentStates, dirState, confirmAnswers, closeDialogAnswers, advanceMs, makeDoc, ls };
+  };
+
+  // 1. Typing writes 1 draft after 2 seconds; clean save deletes it.
+  {
+    const h = makeDraftHarness();
+    const d1 = h.makeDoc("doc-1");
+    h.ctx.source.value = "hello draft";
+    h.ctx.setDirtyState(true);
+    assert.equal(h.stores.get("drafts").size, 0, "no draft written synchronously on keystroke");
+    await h.advanceMs(2000);
+    assert.equal(h.stores.get("drafts").size, 1, "1 draft written after 2s idle");
+    const rec = Array.from(h.stores.get("drafts").values())[0];
+    assert.equal(await rec.body.text(), "hello draft", "draft body Blob holds typed text");
+    assert.ok(rec.baseDigest && rec.baseDigest !== "unknown", "draft stores SHA-256 baseDigest");
+    await h.ctx.runSave({ documentId: "doc-1" });
+    await h.ctx.queueDraftStoreWork(async () => {});
+    assert.equal(h.stores.get("drafts").size, 0, "clean save deletes the draft");
+    assert.equal(d1.draftLastSavedSnapshot, null, "deleting draft clears cached snapshot");
+  }
+
+  // 2. Typing and switching tabs after 1s still writes the previous document's draft.
+  {
+    const h = makeDraftHarness();
+    const d1 = h.makeDoc("doc-1");
+    h.makeDoc("doc-2");
+    h.ctx.source.value = "doc1 edited";
+    h.ctx.setDirtyState(true);
+    await h.advanceMs(1000);
+    assert.equal(h.stores.get("drafts").size, 0, "not yet written at 1s");
+    // Switch to doc-2 (capture doc-1 text into d1.text first)
+    d1.text = h.ctx.source.value;
+    h.ctx.activeDocumentId = "doc-2";
+    h.ctx.source.value = "doc2 clean";
+    await h.advanceMs(1000);
+    assert.equal(h.stores.get("drafts").size, 1, "doc-1 draft still writes after switching to doc-2 at 1s");
+    const rec = Array.from(h.stores.get("drafts").values())[0];
+    assert.equal(rec.documentId, "doc-1");
+    assert.equal(await rec.body.text(), "doc1 edited");
+  }
+
+  // 3. Continued typing while save is in flight keeps the draft.
+  {
+    const h = makeDraftHarness();
+    const d1 = h.makeDoc("doc-1");
+    let releaseWrite;
+    h.ctx.writeSaveTarget = async () => new Promise(r => { releaseWrite = r; });
+    h.ctx.source.value = "v1";
+    h.ctx.setDirtyState(true);
+    await h.advanceMs(2000);
+    assert.equal(h.stores.get("drafts").size, 1);
+    const saving = h.ctx.runSave({ documentId: "doc-1" });
+    await new Promise(r => setTimeout(r, 10));
+    h.ctx.source.value = "v1 + more";
+    h.ctx.setDirtyState(true);
+    releaseWrite();
+    await saving;
+    assert.equal(d1.unsaved, true, "doc remains unsaved when typed during save");
+    await h.advanceMs(2000);
+    assert.equal(h.stores.get("drafts").size, 1, "draft stays after save if user typed during save");
+    assert.equal(await Array.from(h.stores.get("drafts").values())[0].body.text(), "v1 + more");
+  }
+
+  // 4. Download, Download-and-close, and failed save keep the draft; Discard-and-close deletes it.
+  {
+    const h = makeDraftHarness({ supportsFsAccess: false });
+    const d1 = h.makeDoc("doc-1");
+    h.ctx.source.value = "download text";
+    h.ctx.source.textLength = "download text".length;
+    h.ctx.setDirtyState(true);
+    const res = await h.ctx.runSave({ documentId: "doc-1" });
+    assert.equal(res, "downloaded");
+    await h.ctx.queueDraftStoreWork(async () => {});
+    assert.equal(h.stores.get("drafts").size, 1, "downloading keeps the draft");
+
+    // Download and close keeps the draft even after closing the tab.
+    h.closeDialogAnswers.push("save");
+    h.confirmAnswers.push(true);
+    const closed = await h.ctx.requestCloseDocument("doc-1");
+    assert.equal(closed, true);
+    await h.ctx.queueDraftStoreWork(async () => {});
+    assert.equal(h.stores.get("drafts").size, 1, "Download and close keeps the draft");
+    assert.equal(d1.closed, true);
+
+    // Failed save keeps the draft; Discard and close deletes it.
+    const h2 = makeDraftHarness({ supportsFsAccess: true });
+    const d2 = h2.makeDoc("doc-1");
+    d2.handle._failWrite = true;
+    h2.ctx.source.value = "fail save text";
+    h2.ctx.setDirtyState(true);
+    await h2.advanceMs(2000);
+    assert.equal(h2.stores.get("drafts").size, 1);
+    assert.equal(await h2.ctx.runSave({ documentId: "doc-1" }), false, "failed save returns false");
+    await h2.ctx.queueDraftStoreWork(async () => {});
+    assert.equal(h2.stores.get("drafts").size, 1, "failed save keeps the draft");
+    h2.closeDialogAnswers.push("discard");
+    assert.equal(await h2.ctx.requestCloseDocument("doc-1"), true);
+    await h2.ctx.queueDraftStoreWork(async () => {});
+    assert.equal(h2.stores.get("drafts").size, 0, "Discard and close deletes the draft");
+  }
+
+  // 5. Quota (> 100 MiB simulated with small cap) evicts inactive windows oldest-first and protects active windows.
+  {
+    const h = makeDraftHarness({ activeLockWindowIds: ["other-active"], maxTotalBytes: 25, maxDocBytes: 25 });
+    await h.ctx.recoveryStorePut("drafts", {
+      id: "dead-old:doc-a", windowId: "dead-old", documentId: "doc-a", updatedAt: 1000,
+      size: 12, body: new Blob(["123456789012"]),
+    });
+    await h.ctx.recoveryStorePut("drafts", {
+      id: "other-active:doc-b", windowId: "other-active", documentId: "doc-b", updatedAt: 500,
+      size: 12, body: new Blob(["abcdefghijkl"]),
+    });
+    h.makeDoc("doc-1");
+    h.ctx.source.value = "1234567890"; // 10 bytes: total 34 > 25 -> evicts dead-old (12) -> total 22 <= 25
+    h.ctx.setDirtyState(true);
+    await h.advanceMs(2000);
+    assert.equal(h.stores.get("drafts").has("dead-old:doc-a"), false, "inactive window's old draft is evicted");
+    assert.equal(h.stores.get("drafts").has("other-active:doc-b"), true, "active window's draft is never evicted");
+    assert.equal(h.stores.get("drafts").size, 2);
+
+    // If active windows alone exceed cap, write fails with draftFailed notice without deleting active draft.
+    h.ctx.source.value = "12345678901234567890"; // 20 bytes + 12 active = 32 > 25
+    h.ctx.setDirtyState(true);
+    await h.advanceMs(2000);
+    assert.equal(h.stores.get("drafts").has("other-active:doc-b"), true, "active window draft still protected when over cap");
+    assert.ok(h.notices.some(n => n.kind === "draftFailed" && n.isError === true), "shows red draftFailed notice once");
+  }
+
+  // 6. Rename/move updates stored drafts in both Desktop and Browser even when body text is unchanged.
+  {
+    const dt = makeDraftHarness({ isTauri: true });
+    dt.dirState.handle = "C:\\work";
+    dt.makeDoc("doc-1", {
+      name: "old.md",
+      handle: { name: "old.md", tauriPath: "C:\\work\\old.md" },
+      directoryRootPath: "C:\\work", directoryRootHandle: "C:\\work", directoryRootName: "work", directoryEntryPath: "old.md",
+    });
+    dt.ctx.source.value = "unchanged draft text";
+    dt.ctx.setDirtyState(true);
+    await dt.advanceMs(2000);
+    await dt.ctx.applyStoredDraftMoveMatches(
+      { isTauri: true, kind: "file", oldTauriPath: "C:\\work\\old.md", oldDisplayPath: "old.md" },
+      { newTauriPath: "C:\\work\\renamed.md", newDisplayPath: "renamed.md", newName: "renamed.md" }
+    );
+    const dtDraft = Array.from(dt.stores.get("drafts").values())[0];
+    assert.equal(dtDraft.fileName, "renamed.md", "Desktop rename updates stored draft fileName");
+    assert.equal(dtDraft.tauriPath, "C:\\work\\renamed.md", "Desktop rename updates stored draft tauriPath");
+    assert.equal(dtDraft.entryPath, "renamed.md", "Desktop rename updates stored draft entryPath");
+
+    const br = makeDraftHarness({ isTauri: false });
+    const rootH = { kind: "directory", name: "work", isSameEntry: async o => o === rootH };
+    const oldH = { kind: "file", name: "old.md", isSameEntry: async o => o === oldH, requestPermission: async () => "granted" };
+    const newH = { kind: "file", name: "renamed.md", isSameEntry: async o => o === newH, requestPermission: async () => "granted" };
+    br.dirState.handle = rootH;
+    br.makeDoc("doc-1", {
+      name: "old.md", handle: oldH, directoryRootHandle: rootH, directoryRootName: "work", directoryEntryPath: "old.md",
+    });
+    br.ctx.source.value = "unchanged browser draft";
+    br.ctx.setDirtyState(true);
+    await br.advanceMs(2000);
+    const matches = await br.ctx.collectStoredDraftMoveMatches({ kind: "file", oldHandle: oldH, oldDisplayPath: "old.md" });
+    await br.ctx.applyStoredDraftMoveMatches(matches, { newHandle: newH, newDisplayPath: "renamed.md", newName: "renamed.md" });
+    const brDraft = Array.from(br.stores.get("drafts").values())[0];
+    assert.strictEqual(brDraft.fileHandle, newH, "Browser rename updates stored draft fileHandle");
+    assert.equal(brDraft.fileName, "renamed.md", "Browser rename updates stored draft fileName");
+    assert.equal(brDraft.entryPath, "renamed.md", "Browser rename updates stored draft entryPath");
+  }
+
+  // 7. Turning Keep-work OFF with 1 draft asks confirmation; Cancel keeps draft and switch ON; OK clears and stops writes.
+  {
+    const h = makeDraftHarness();
+    h.makeDoc("doc-1");
+    h.ctx.source.value = "draft to confirm";
+    h.ctx.setDirtyState(true);
+    await h.advanceMs(2000);
+    assert.equal(h.stores.get("drafts").size, 1);
+
+    h.confirmAnswers.push(false);
+    const canceled = await h.ctx.applyKeepWorkEnabled(false);
+    assert.equal(canceled, false);
+    assert.equal(h.ctx.isKeepWorkEnabled(), true, "Keep-work remains ON after Cancel");
+    assert.equal(h.ctx.keepWorkToggle.checked, true);
+    assert.equal(h.stores.get("drafts").size, 1, "draft remains after Cancel");
+
+    h.confirmAnswers.push(true);
+    const turnedOff = await h.ctx.applyKeepWorkEnabled(false);
+    assert.equal(turnedOff, true);
+    assert.equal(h.ctx.isKeepWorkEnabled(), false);
+    assert.equal(h.stores.get("drafts").size, 0, "draft cleared after confirming Keep-work OFF");
+
+    h.ctx.source.value = "typed while off";
+    h.ctx.setDirtyState(true);
+    await h.advanceMs(2000);
+    assert.equal(h.stores.get("drafts").size, 0, "no draft written while Keep-work is OFF");
+  }
+
+  // 8. Undo save after saving re-writes 1 draft with the same text, and Undo save while switching tabs still writes 1 draft.
+  {
+    const h = makeDraftHarness();
+    const d1 = h.makeDoc("doc-1");
+    h.ctx.source.value = "edited once";
+    h.ctx.setDirtyState(true);
+    await h.advanceMs(2000);
+    assert.equal(h.stores.get("drafts").size, 1);
+    await h.ctx.runSave({ documentId: "doc-1" });
+    await h.ctx.queueDraftStoreWork(async () => {});
+    assert.equal(h.stores.get("drafts").size, 0, "draft deleted after save");
+
+    // Undo save on active tab: same text as before save must still produce 1 draft!
+    await h.ctx.undoLastSave("doc-1");
+    await h.advanceMs(2000);
+    assert.equal(h.stores.get("drafts").size, 1, "Undo save after saving writes 1 draft even with same text");
+    assert.equal(await Array.from(h.stores.get("drafts").values())[0].body.text(), "edited once");
+
+    // Save again, then start Undo save and switch to doc-2 mid-write!
+    await h.ctx.runSave({ documentId: "doc-1" });
+    await h.ctx.queueDraftStoreWork(async () => {});
+    assert.equal(h.stores.get("drafts").size, 0);
+    h.makeDoc("doc-2");
+    let releaseUndoWrite;
+    const origWrite = h.ctx.writeSaveTarget;
+    h.ctx.writeSaveTarget = async (handle, bytes) => {
+      await new Promise(r => { releaseUndoWrite = r; });
+      return origWrite(handle, bytes);
+    };
+    const undoing = h.ctx.undoLastSave("doc-1");
+    await new Promise(r => setTimeout(r, 10));
+    d1.text = h.ctx.source.value;
+    h.ctx.activeDocumentId = "doc-2";
+    h.ctx.source.value = "doc2";
+    releaseUndoWrite();
+    await undoing;
+    await h.advanceMs(2000);
+    assert.equal(h.stores.get("drafts").size, 1, "Undo save while switching tabs still schedules and writes 1 draft");
+    assert.equal(Array.from(h.stores.get("drafts").values())[0].documentId, "doc-1");
   }
 }
 

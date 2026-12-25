@@ -79,6 +79,7 @@ jobs:
           node scripts/ci/test-tauri-ipc-lifecycle-contracts.mjs
           node scripts/ci/test-encoding-fixtures.mjs
           node scripts/ci/test-workspace-references.mjs
+          node scripts/ci/test-browser-links-images.mjs
           node scripts/ci/test-reading-features.mjs
           node scripts/ci/test-browser-sharing.mjs
 

@@ -6811,6 +6811,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           directoryRootName: "",
           directoryEntryPath: "",
           directoryEntryTauriPath: "",
+          imageDirectoryRootHandle: null,  // wider folder handle kept for reading local images after opening a subfolder
+          imageDirectoryRootPath: "",      // wider folder path (Desktop) kept for reading local images after opening a subfolder
           encoding: "utf-8",              // 旧: currentFileEncoding
           encodingChangeInProgress: false,
           encodingChosen: false,          // true when the encoding was chosen by hand after looking at the sample
@@ -7907,6 +7909,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.externalLinkFirstBlocked": ["This app is designed to make no external network connections. External links are disabled by default.", "このアプリは外部通信を行わない設計です。外部リンクはデフォルトで無効化されています。", "此應用程式設計為不進行外部網路連線。外部連結預設為停用。", "此应用设计为不进行外部网络连接。外部链接默认禁用。", "Esta app está diseñada para no realizar conexiones externas. Los enlaces externos están desactivados de forma predeterminada.", "Diese App ist so konzipiert, dass sie keine externen Netzwerkverbindungen herstellt. Externe Links sind standardmaessig deaktiviert.", "이 앱은 외부 네트워크 연결을 하지 않도록 설계되었습니다. 외부 링크는 기본적으로 비활성화되어 있습니다.", "Este app foi projetado para nao fazer conexoes externas. Links externos ficam desativados por padrao.", "Это приложение спроектировано без внешних сетевых подключений. Внешние ссылки по умолчанию отключены.", "Ứng dụng này được thiết kế để không tạo kết nối mạng bên ngoài. Liên kết ngoài bị tắt theo mặc định.", "Cette application est concue pour ne pas etablir de connexions reseau externes. Les liens externes sont desactives par defaut.", "Questa app e progettata per non effettuare connessioni di rete esterne. I link esterni sono disattivati per impostazione predefinita.", "Aplikasi ini dirancang untuk tidak membuat koneksi jaringan eksternal. Tautan eksternal dinonaktifkan secara default."],
         "status.externalLinkOpenFailed": ["External link could not be opened: ", "外部リンクを開けませんでした: ", "無法開啟外部連結：", "无法打开外部链接: ", "No se pudo abrir el enlace externo: ", "Externer Link konnte nicht geoeffnet werden: ", "외부 링크를 열 수 없습니다: ", "Nao foi possivel abrir o link externo: ", "Не удалось открыть внешнюю ссылку: ", "Không thể mở liên kết ngoài: ", "Impossible d'ouvrir le lien externe : ", "Impossibile aprire il link esterno: ", "Tautan eksternal tidak dapat dibuka: "],
         "status.linkMd": ["Open a folder first to use relative local links. External http/https links require External links to be on.", "ローカル相対リンクを使うには、先にフォルダを開いてください。外部の http/https リンクは外部リンクON時だけ開けます。", "若要使用本機相對連結，請先開啟資料夾。外部 http/https 連結只有在外部連結開啟時才能開啟。", "要使用本地相对链接，请先打开文件夹。外部 http/https 链接只有在外部链接开启时才能打开。", "Abre primero una carpeta para usar enlaces locales relativos. Los enlaces externos http/https requieren activar Enlaces externos.", "Oeffnen Sie zuerst einen Ordner, um relative lokale Links zu verwenden. Externe http/https-Links erfordern aktivierte Externe Links.", "로컬 상대 링크를 사용하려면 먼저 폴더를 여세요. 외부 http/https 링크는 외부 링크가 켜져 있을 때만 열립니다.", "Abra uma pasta primeiro para usar links locais relativos. Links externos http/https exigem Links externos ativo.", "Сначала откройте папку, чтобы использовать локальные относительные ссылки. Внешние ссылки http/https открываются только при включенных внешних ссылках.", "Hãy mở thư mục trước để dùng liên kết cục bộ tương đối. Liên kết http/https bên ngoài cần bật Liên kết ngoài.", "Ouvrez d'abord un dossier pour utiliser les liens locaux relatifs. Les liens externes http/https exigent l'activation des liens externes.", "Apri prima una cartella per usare i link locali relativi. I link esterni http/https richiedono Link esterni attivo.", "Buka folder terlebih dahulu untuk memakai tautan lokal relatif. Tautan eksternal http/https memerlukan Tautan eksternal aktif."],
+        "status.linkFileNotFound": ["{name} was not found.", "{name} が見つかりません。", "找不到 {name}。", "找不到 {name}。", "No se encontró {name}.", "{name} wurde nicht gefunden.", "{name}을(를) 찾을 수 없습니다.", "{name} não foi encontrado.", "Файл {name} не найден.", "Không tìm thấy {name}.", "{name} est introuvable.", "{name} non trovato.", "{name} tidak ditemukan."],
+        "status.linkOutsideFolder": ["This file is outside the opened folder.", "開いているフォルダの外のファイルです。", "這個檔案位於已開啟資料夾之外。", "此文件位于已打开文件夹之外。", "Este archivo está fuera de la carpeta abierta.", "Diese Datei liegt außerhalb des geöffneten Ordners.", "이 파일은 열린 폴더 밖에 있습니다.", "Este arquivo está fora da pasta aberta.", "Этот файл находится вне открытой папки.", "Tệp này nằm ngoài thư mục đang mở.", "Ce fichier se trouve en dehors du dossier ouvert.", "Questo file si trova fuori dalla cartella aperta.", "File ini berada di luar folder yang dibuka."],
+        "status.linkOpenFailed": ["Could not open {name}.", "{name} を開けませんでした。", "無法開啟 {name}。", "无法打开 {name}。", "No se pudo abrir {name}.", "{name} konnte nicht geöffnet werden.", "{name}을(를) 열 수 없습니다.", "Não foi possível abrir {name}.", "Не удалось открыть {name}.", "Không thể mở {name}.", "Impossible d'ouvrir {name}.", "Impossibile aprire {name}.", "Tidak dapat membuka {name}."],
         "status.newCreated": ["New file. Click Save to choose a save destination.", "新規ファイルを作成しました。保存を押して保存先を選択してください。", "新檔案。點擊儲存以選擇儲存位置。", "已创建新文件。点击保存以选择保存位置。", "Archivo nuevo. Pulsa Guardar para elegir el destino.", "Neue Datei. Klicken Sie auf Speichern, um ein Speicherziel zu waehlen.", "새 파일입니다. 저장을 클릭해 저장 위치를 선택하세요.", "Novo arquivo. Clique em Salvar para escolher um destino.", "Новый файл. Нажмите Сохранить, чтобы выбрать место сохранения.", "Tệp mới. Bấm Lưu để chọn nơi lưu.", "Nouveau fichier. Cliquez sur Enregistrer pour choisir une destination.", "Nuovo file. Clicca Salva per scegliere una destinazione di salvataggio.", "File baru. Klik Simpan untuk memilih tujuan penyimpanan."],
         "status.noDirectoryAccess": [
           "Folder access is not available in this browser. You can still drag a folder into the drop area.",
@@ -13515,12 +13520,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             else parts.push(part);
           }
           const target = parts.join("/");
-          const allowed = state.directoryRootPath || base;
-          if (!isPathInsideDirectory(target, allowed)) return null;
+          const allowed = state.imageDirectoryRootPath || state.directoryRootPath || base;
+          if (!isTauriPathInsideDirectory(target, allowed)) return null;
           const buffer = bytesToArrayBuffer(await invokeTauri("desktop_read_file_bytes", { path: target }));
           blob = new Blob([buffer], { type: "image/png" });
         } else {
-          const root = state.directoryRootHandle || dirState.handle;
+          const root = state.imageDirectoryRootHandle || state.directoryRootHandle || dirState.handle;
           if (!root || !root.resolve) return null;
           const relative = await root.resolve(state.handle);
           if (!relative) return null;
@@ -14112,7 +14117,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       // 閉じるまで残る知らせ（タブの下の帯）。すぐ消えてよい知らせは setStatus を使う。
       // 上から出す順。ここに無い種類は使わない。
-      const NOTICE_KINDS = ["saveFailed", "undoFailed", "draftFailed", "fileChanged", "saved", "recovery", "lastSession", "downloadOnly"];
+      const NOTICE_KINDS = ["saveFailed", "undoFailed", "draftFailed", "fileChanged", "saved", "recovery", "lastSession", "downloadOnly", "openFolderForLink"];
 
       // documentId を付けると、その文書が前にあるときだけ出る。付けなければ、いつも出る。
       // title・text・actions[].label は文を返す関数で渡す（言語を替えたときに読み直す）。
@@ -15279,12 +15284,137 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function getDirectoryRelativeLinkEntry(anchor) {
         const relativePath = getRelativeLinkPathPart(anchor);
-        if (!relativePath || !dirState.entryPath) return null;
-        const basePath = getNodeParentPath({ path: dirState.entryPath });
+        const owner = getDocumentState();
+        const ownerEntryPath = (owner && documentBelongsToCurrentDirectory(owner) && owner.directoryEntryPath)
+          ? owner.directoryEntryPath
+          : dirState.entryPath;
+        if (!relativePath || !ownerEntryPath) return null;
+        const basePath = getNodeParentPath({ path: ownerEntryPath });
         const targetPath = normalizePathForCompare(resolveRelativeDisplayPath(basePath, relativePath));
         return flattenTreeFiles(dirState.files).find((entry) => (
           normalizePathForCompare(entry.path) === targetPath
         )) || null;
+      }
+
+      async function resolveUnencodedWorkspaceFallback(rawHref, baseDisplayPath, rootHandle) {
+        const stripped = String(rawHref || "").trim().split("#")[0].split("?")[0];
+        const relative = safeDecodeUriComponent(stripped);
+        if (!relative) return { kind: "missing", path: "" };
+        if (/^[a-z][a-z0-9+.-]*:/i.test(relative) || /^[\\/]|[:\u0000-\u001f]/.test(relative)) {
+          return { kind: "outside", path: "" };
+        }
+        const parts = String(baseDisplayPath || "").split(/[\\/]/).slice(0, -1);
+        for (const part of relative.split(/[\\/]/)) {
+          if (!part || part === ".") continue;
+          if (part === "..") {
+            if (!parts.length) return { kind: "outside", path: "" };
+            parts.pop();
+          } else {
+            parts.push(part);
+          }
+        }
+        if (!parts.length) return { kind: "missing", path: "" };
+        const joined = parts.join("/");
+        const entry = { kind: "file", path: joined, name: parts[parts.length - 1] };
+        try {
+          if (isTauri) {
+            const exists = await invokeTauri("desktop_workspace_file_exists", { root: rootHandle, relativePath: joined });
+            if (!exists) return { kind: "missing", path: joined };
+            entry.tauriPath = String(rootHandle).replace(/[\\/]+$/, "") + "\\" + parts.join("\\");
+          } else {
+            entry.fileHandle = await getNestedFileHandle(rootHandle, joined);
+          }
+          return { kind: "file", path: joined, entry };
+        } catch (err) {
+          if (err && err.name === "NotFoundError") return { kind: "missing", path: joined };
+          return { kind: "unreadable", path: joined };
+        }
+      }
+
+      function handleWorkspaceRelativeLinkClick(e, anchor) {
+        const owner = getDocumentState();
+        if (!anchor || !owner || !dirState.handle || !documentBelongsToCurrentDirectory(owner) || !owner.directoryEntryPath) {
+          return false;
+        }
+        const rawHref = (anchor.getAttribute("href") || "").trim();
+        if (!rawHref || rawHref.startsWith("#") || getExternalHref(anchor)) return false;
+        e.preventDefault();
+        const activeIdAtClick = owner.id;
+        const dirHandleAtClick = dirState.handle;
+        const baseDisplayPath = owner.directoryEntryPath;
+        const openResolvedEntry = async (entry, targetPath) => {
+          let opened = null;
+          try {
+            opened = await loadDirectoryEntry(entry);
+          } catch (_err) {
+            if (activeDocumentId === activeIdAtClick) {
+              const name = (entry && entry.name) || getPathFileName(targetPath || rawHref);
+              setStatus(t("status", "linkOpenFailed").replace("{name}", () => name), true);
+            }
+            return;
+          }
+          if (!opened) return;
+          if (activeDocumentId === opened.id && dirState.handle === dirHandleAtClick) {
+            await expandDirectoryTreeToPath(targetPath || entry.path, dirHandleAtClick);
+            if (activeDocumentId === opened.id && dirState.handle === dirHandleAtClick) {
+              const displayPath = targetPath || entry.path;
+              dirState.entryPath = displayPath;
+              dirState.entryTauriPath = entry.tauriPath || "";
+              dirState.selectedPaths.clear();
+              updateActiveSelection(displayPath, dirState.selectedPaths);
+            }
+          }
+        };
+        (async () => {
+          let res = await inspectWorkspaceReference(rawHref, baseDisplayPath);
+          if (activeDocumentId !== activeIdAtClick || dirState.handle !== dirHandleAtClick) return;
+          if (res.kind === "external" || res.kind === "anchor") return;
+          if (res.kind === "outside") {
+            setStatus(t("status", "linkOutsideFolder"), true);
+            return;
+          }
+          if (res.kind === "missing") {
+            const name = getPathFileName(res.path || safeDecodeUriComponent(rawHref.split(/[?#]/)[0]));
+            setStatus(t("status", "linkFileNotFound").replace("{name}", () => name), true);
+            return;
+          }
+          if (res.kind === "file" && res.entry) {
+            await openResolvedEntry(res.entry, res.path);
+            return;
+          }
+          // unverified: try existing tree lookup first (e.g. filenames with literal '%' like 50%.md)
+          const fallbackEntry = getDirectoryRelativeLinkEntry(anchor);
+          if (fallbackEntry) {
+            await openResolvedEntry(fallbackEntry, fallbackEntry.path);
+            return;
+          }
+          if (!res.path) {
+            const unencoded = await resolveUnencodedWorkspaceFallback(rawHref, baseDisplayPath, dirHandleAtClick);
+            if (activeDocumentId !== activeIdAtClick || dirState.handle !== dirHandleAtClick) return;
+            if (unencoded.kind === "outside") {
+              setStatus(t("status", "linkOutsideFolder"), true);
+              return;
+            }
+            if (unencoded.kind === "file" && unencoded.entry) {
+              await openResolvedEntry(unencoded.entry, unencoded.path);
+              return;
+            }
+            const name = getPathFileName(unencoded.path || safeDecodeUriComponent(rawHref.split(/[?#]/)[0]));
+            setStatus(
+              t("status", unencoded.kind === "missing" ? "linkFileNotFound" : "linkOpenFailed").replace("{name}", () => name),
+              true
+            );
+            return;
+          }
+          const name = getPathFileName(res.path);
+          setStatus(t("status", "linkOpenFailed").replace("{name}", () => name), true);
+        })().catch(() => {
+          if (activeDocumentId === activeIdAtClick) {
+            const name = getPathFileName(safeDecodeUriComponent(rawHref.split(/[?#]/)[0]));
+            setStatus(t("status", "linkOpenFailed").replace("{name}", () => name), true);
+          }
+        });
+        return true;
       }
 
       function handleDirectoryRelativeLinkClick(e, anchor) {
@@ -15347,7 +15477,28 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const href = (anchor.getAttribute("href") || "").trim();
         if (!href || href.startsWith("#") || getExternalHref(anchor)) return false;
         e.preventDefault();
-        setStatus(t("status", "linkMd"), true);
+        if (typeof showNotice === "function") {
+          const actions = supportsDirectoryAccess
+            ? [{
+                label: () => t("ui", "cmdFolder"),
+                run: () => {
+                  openFolder().catch((err) => {
+                    if (err && err.name === "AbortError") return;
+                    setStatus(t("status", "folderOpenFailed") + (err && err.message ? err.message : String(err)), true);
+                  });
+                },
+              }]
+            : [];
+          showNotice({
+            kind: "openFolderForLink",
+            documentId: activeDocumentId,
+            title: () => "",
+            text: () => t("status", "linkMd"),
+            actions,
+          });
+        } else {
+          setStatus(t("status", "linkMd"), true);
+        }
         return true;
       }
 
@@ -19318,6 +19469,148 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return normalizedPath === normalizedDir || normalizedPath.startsWith(`${normalizedDir}/`);
       }
 
+      function isTauriPathInsideDirectory(path, dirPath) {
+        const normPath = normalizePathForCompare(path);
+        const normDir = normalizePathForCompare(dirPath);
+        return !!normDir && (normPath === normDir || normPath.startsWith(`${normDir}/`));
+      }
+
+      async function loadDirectoryNodeChildren(entry) {
+        if (!entry || entry.kind !== "dir") return [];
+        let children;
+        if (isTauri) {
+          const listing = await collectTauriShallowFiles(entry.tauriPath || entry.path, dirState.handle);
+          children = listing.files;
+          reportTauriListingWarning(listing);
+        } else {
+          children = await collectDirectoryHandleFiles(entry.directoryHandle, entry.path, entry.directoryHandle);
+        }
+        entry.children = children;
+        return children;
+      }
+
+      async function expandDirectoryTreeToPath(targetDisplayPath, expectedHandle = dirState.handle) {
+        const segments = String(targetDisplayPath || "").split(/[\\/]+/).filter(Boolean);
+        if (segments.length <= 1) {
+          renderFileList();
+          return;
+        }
+        for (let i = 0; i < segments.length - 1; i++) {
+          if (dirState.handle !== expectedHandle) return;
+          const ancestorPath = segments.slice(0, i + 1).join("/");
+          const dirNode = findDirectoryNode(dirState.files, ancestorPath);
+          if (!dirNode) break;
+          if (dirNode.children === null) {
+            try {
+              await loadDirectoryNodeChildren(dirNode);
+            } catch (_err) {
+              break;
+            }
+            if (dirState.handle !== expectedHandle) return;
+          }
+          dirState.expandedDirs.add(dirNode.path);
+        }
+        if (dirState.handle !== expectedHandle) return;
+        renderFileList();
+      }
+
+      let relinkDirectoryGeneration = 0;
+
+      async function relinkOpenDocumentsToCurrentDirectory() {
+        const generation = ++relinkDirectoryGeneration;
+        const targetHandle = dirState.handle;
+        const targetName = dirState.displayName || dirState.path;
+        if (!targetHandle) return false;
+        let relinkedAny = false;
+        if (isTauri && typeof targetHandle === "string") {
+          for (const state of documentStates.values()) {
+            if (state.closed || !state.handle || !state.handle.tauriPath) continue;
+            if (!isTauriPathInsideDirectory(state.handle.tauriPath, targetHandle)) continue;
+            const displayPath = getTauriDisplayPath(state.handle.tauriPath, targetHandle);
+            const prevImgRoot = state.imageDirectoryRootPath || state.directoryRootPath;
+            const keepWiderImgRoot = !!(
+              prevImgRoot
+              && isTauriPathInsideDirectory(targetHandle, prevImgRoot)
+              && normalizePathForCompare(prevImgRoot) !== normalizePathForCompare(targetHandle)
+            );
+            state.imageDirectoryRootPath = keepWiderImgRoot ? prevImgRoot : "";
+            updateDocumentDirectoryMetadata(state, {
+              directoryRootHandle: targetHandle,
+              directoryRootPath: targetHandle,
+              directoryRootName: targetName,
+              directoryEntryPath: displayPath,
+              directoryEntryTauriPath: state.handle.tauriPath,
+            });
+            if (typeof removeNotice === "function") removeNotice("openFolderForLink", state.id);
+            relinkedAny = true;
+          }
+          if (relinkedAny) {
+            syncDirectorySelectionForDocument(getDocumentState());
+            renderDocumentTabs();
+          }
+          return relinkedAny;
+        }
+        if (!isTauri && targetHandle && typeof targetHandle.resolve === "function") {
+          for (const state of Array.from(documentStates.values())) {
+            if (state.closed || !state.handle || state.handle.tauriPath) continue;
+            let relParts = null;
+            try {
+              relParts = await targetHandle.resolve(state.handle);
+            } catch (_err) {
+              relParts = null;
+            }
+            if (generation !== relinkDirectoryGeneration || dirState.handle !== targetHandle) return false;
+            if (!Array.isArray(relParts) || relParts.length === 0 || state.closed) continue;
+            const displayPath = relParts.join("/");
+            const prevImgHandle = state.imageDirectoryRootHandle || state.directoryRootHandle;
+            let keepWiderImgRoot = false;
+            if (prevImgHandle && prevImgHandle !== targetHandle && typeof prevImgHandle.resolve === "function") {
+              let nestedDir = null;
+              try {
+                nestedDir = await prevImgHandle.resolve(targetHandle);
+              } catch (_err) {
+                nestedDir = null;
+              }
+              if (generation !== relinkDirectoryGeneration || dirState.handle !== targetHandle) return false;
+              if (Array.isArray(nestedDir) && nestedDir.length > 0) {
+                keepWiderImgRoot = true;
+              } else {
+                let prevFileRel = null;
+                try {
+                  prevFileRel = await prevImgHandle.resolve(state.handle);
+                } catch (_err) {
+                  prevFileRel = null;
+                }
+                if (generation !== relinkDirectoryGeneration || dirState.handle !== targetHandle) return false;
+                if (Array.isArray(prevFileRel) && prevFileRel.length > relParts.length) {
+                  const suffix = prevFileRel.slice(prevFileRel.length - relParts.length);
+                  if (suffix.every((seg, idx) => seg === relParts[idx])) {
+                    keepWiderImgRoot = true;
+                  }
+                }
+              }
+            }
+            state.imageDirectoryRootHandle = keepWiderImgRoot ? prevImgHandle : null;
+            updateDocumentDirectoryMetadata(state, {
+              directoryRootHandle: targetHandle,
+              directoryRootPath: "",
+              directoryRootName: targetName,
+              directoryEntryPath: displayPath,
+              directoryEntryTauriPath: "",
+            });
+            if (typeof removeNotice === "function") removeNotice("openFolderForLink", state.id);
+            relinkedAny = true;
+          }
+          if (generation !== relinkDirectoryGeneration || dirState.handle !== targetHandle) return false;
+          if (relinkedAny) {
+            syncDirectorySelectionForDocument(getDocumentState());
+            renderDocumentTabs();
+          }
+          return relinkedAny;
+        }
+        return false;
+      }
+
       function appendDirectoryNode(parentEntry, node) {
         if (parentEntry && parentEntry.kind === "dir") {
           // BUG-FT-002: 未展開 (children===null) の lazy フォルダを `[]` で上書きすると、
@@ -19386,6 +19679,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const fileCount = flattenTreeFiles(dirState.files).length;
         setStatus(t("status", "folderLoaded"));
         if (typeof scheduleSessionSave === "function") scheduleSessionSave();
+        relinkOpenDocumentsToCurrentDirectory().catch(() => {});
       }
 
       function positionContextMenu(menuEl, x, y) {
@@ -21349,13 +21643,6 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const activeState = getDocumentState();
         if (activeState && activeState.handle && activeState.handle.tauriPath
           && normalizePathForCompare(activeState.handle.tauriPath) === normalizePathForCompare(activeFilePath)) {
-          updateDocumentDirectoryMetadata(activeState, {
-            directoryRootHandle: dirPath,
-            directoryRootPath: dirPath,
-            directoryRootName: dirPath,
-            directoryEntryPath: displayPath,
-            directoryEntryTauriPath: activeFilePath,
-          });
           setAppDocumentTitle(activeState.name || activeState.handle.name || getPathFileName(activeFilePath));
         }
         dirState.entryTauriPath = activeFilePath;
@@ -22250,6 +22537,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const a = e.target.closest("a, area");
         if (!a) return;
         if (preview.contains(a) && sharingFollowHeading(e, a)) return;
+        if (handleWorkspaceRelativeLinkClick(e, a)) return;
         if (handleDirectoryRelativeLinkClick(e, a)) return;
         if (handleTauriRelativeLinkClick(e, a)) return;
         if (handleExternalLinkClick(e, a)) return;
@@ -25611,15 +25899,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             const iconEl = btn.querySelector(".file-list-dir-icon");
             if (iconEl) iconEl.textContent = "...";
             try {
-              let children;
-              if (isTauri) {
-                const listing = await collectTauriShallowFiles(entry.tauriPath || entry.path, dirState.handle);
-                children = listing.files;
-                reportTauriListingWarning(listing);
-              } else {
-                children = await collectDirectoryHandleFiles(entry.directoryHandle, entry.path, entry.directoryHandle);
-              }
-              entry.children = children;
+              await loadDirectoryNodeChildren(entry);
             } catch (err) {
               // Keep children null so the next click retries the lazy read.
               setStatus(

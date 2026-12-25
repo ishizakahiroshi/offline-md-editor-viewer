@@ -4531,7 +4531,7 @@ assert.match(
       "createWindowInstanceId", "acquireWindowRecoveryLock", "listActiveRecoveryWindowIds",
       "queueDraftStoreWork", "trackDraftDeletePromise", "waitForPendingDraftDeletes",
       "getDraftRecordId", "extractDraftFirstLine", "clearDocumentDraftTimers",
-      "resetAllOpenDraftTracking", "notifyDraftWriteFailure", "resolveDraftBaseDigest",
+      "resetAllOpenDraftTracking", "syncDraftWriteFailureNotice", "notifyDraftWriteFailure", "resolveDraftBaseDigest",
       "captureDraftSnapshot", "sameDraftSnapshot", "scheduleDocumentDraftSave",
       "flushDocumentDraft", "flushAllDirtyDrafts", "deleteDocumentDraft",
       "collectStoredDraftMoveMatches", "applyStoredDraftMoveMatches",
@@ -5000,6 +5000,36 @@ assert.match(
     openH.confirmAnswers.push(true);
     assert.equal(await openH.ctx.discardRecoveryDraft(openH.stores.get("drafts").get("dead:disc")), true);
     assert.equal(openH.stores.get("drafts").has("dead:disc"), false, "confirm deletes draft");
+
+    // 9h. createLastSave preserves baseDigest across Save As + Undo Save.
+    const hLast = makeDraftHarness();
+    const origH = { name: "a.md", requestPermission: async () => "granted", _disk: new TextEncoder().encode("disk-v2").buffer };
+    const st = hLast.makeDoc("restored-a", {
+      name: "a.md", handle: origH, buffer: null, baseDigest: "sha256-of-disk-v1", unsaved: true, text: "restored edit",
+    });
+    const last = hLast.ctx.createLastSave(st, new TextEncoder().encode("target-orig").buffer, { linked: false, changedElsewhere: false });
+    assert.equal(last.link.baseDigest, "sha256-of-disk-v1", "createLastSave preserves baseDigest when relinking after Save As");
+
+    // 9i. Per-document draftWriteFailed: small tab success does not clear draftFailed while oversized tab is still dirty.
+    const hFail = makeDraftHarness({ maxDocBytes: 10 });
+    const big = hFail.makeDoc("big", { text: "0123456789ABCDEF", unsaved: true });
+    const small = hFail.makeDoc("small", { text: "ok", unsaved: true });
+    assert.equal(await hFail.ctx.flushDocumentDraft(big), false);
+    assert.ok(hFail.notices.some(n => n.kind === "draftFailed"), "oversized tab raises draftFailed");
+    assert.equal(await hFail.ctx.flushDocumentDraft(small), true);
+    assert.ok(!hFail.removedNotices.includes("draftFailed"), "small tab success keeps draftFailed while big tab is still dirty");
+    await hFail.ctx.deleteDocumentDraft(big);
+    assert.ok(hFail.removedNotices.includes("draftFailed"), "clearing big tab dismisses draftFailed");
+
+    // 9j. Quota pruning without Web Locks does not evict non-expired drafts from other windows.
+    const hNoLock = makeDraftHarness({ activeLockWindowIds: false, maxTotalBytes: 20 });
+    await hNoLock.ctx.recoveryStorePut("drafts", {
+      id: "other-live:doc-x", windowId: "other-live", documentId: "doc-x",
+      updatedAt: 1766664000000 - 1000, size: 15, body: new Blob(["123456789012345"]),
+    });
+    const dNew = hNoLock.makeDoc("doc-new", { text: "1234567890", unsaved: true });
+    assert.equal(await hNoLock.ctx.flushDocumentDraft(dNew), false, "refuses to evict non-expired other-window draft when locks unsupported");
+    assert.ok(hNoLock.stores.get("drafts").has("other-live:doc-x"), "other live window draft survives when locks unsupported");
   }
 }
 
@@ -5372,6 +5402,87 @@ assert.match(
     const brSess = br.stores.get("sessions").get("prev-br");
     assert.strictEqual(brSess.documents[0].fileHandle, newH);
     assert.equal(brSess.documents[0].fileName, "new.md");
+
+    // 5b. Shifted array index between collect and apply still updates the matching document, not an unrelated neighbor.
+    const otherH = { kind: "file", name: "other.md", isSameEntry: async o => o === otherH };
+    const old2H = { kind: "file", name: "old2.md", isSameEntry: async o => o === old2H };
+    const new2H = { kind: "file", name: "new2.md", isSameEntry: async o => o === new2H };
+    await br.ctx.recoveryStorePut("sessions", {
+      id: "shift-br", windowId: "shift-br", updatedAt: 1766660000000,
+      folder: { isTauri: false, handle: rootH, name: "work" }, activeIndex: 0,
+      documents: [
+        { fileName: "other.md", fileHandle: otherH, tauriPath: "", rootHandle: rootH, rootPath: "", rootName: "work", entryPath: "other.md" },
+        { fileName: "old2.md", fileHandle: old2H, tauriPath: "", rootHandle: rootH, rootPath: "", rootName: "work", entryPath: "old2.md" },
+      ],
+    });
+    const mShift = await br.ctx.collectStoredSessionMoveMatches({ kind: "file", oldHandle: old2H, oldDisplayPath: "old2.md" });
+    // Simulate closing "other.md" while move was in flight (old2.md shifts from index 1 to index 0).
+    await br.ctx.recoveryStorePut("sessions", {
+      id: "shift-br", windowId: "shift-br", updatedAt: 1766660001000,
+      folder: { isTauri: false, handle: rootH, name: "work" }, activeIndex: 0,
+      documents: [
+        { fileName: "old2.md", fileHandle: old2H, tauriPath: "", rootHandle: rootH, rootPath: "", rootName: "work", entryPath: "old2.md" },
+      ],
+    });
+    await br.ctx.applyStoredSessionMoveMatches(mShift, { newHandle: new2H, newDisplayPath: "new2.md", newName: "new2.md" });
+    const shifted = br.stores.get("sessions").get("shift-br");
+    assert.strictEqual(shifted.documents[0].fileHandle, new2H, "matches shifted document by handle instead of stale index");
+    assert.equal(shifted.documents[0].fileName, "new2.md");
+  }
+
+  // 6. Regression checks from recovery & session hardening.
+  {
+    // 6a. activateDocumentState does not overwrite mutated active document state with stale DOM.
+    assert.match(
+      extractFunction("activateDocumentState"),
+      /if \(activeDocumentId !== documentId\) captureActiveDocumentState\(\);/,
+      "activateDocumentState skips captureActiveDocumentState when re-activating the already-active document"
+    );
+
+    // 6b. Desktop NOT_AUTHORIZED during session resume offers reselectFolder and does not mark files missing.
+    const dt = makeSessionHarness({ isTauri: true });
+    dt.ctx.isWorkspaceNotAuthorizedError = (err) => !!err && /NOT_AUTHORIZED:/.test(String(err.message || err));
+    let openedFolderPicker = 0;
+    dt.ctx.openFolder = async () => { openedFolderPicker += 1; };
+    dt.ctx.collectTauriShallowFiles = async () => { throw new Error("NOT_AUTHORIZED: workspace root not authorized"); };
+    dt.ctx.openStoredDocument = async () => { throw new Error("NOT_AUTHORIZED: workspace root not authorized"); };
+    const dtRes = await dt.ctx.resumeLastSession({
+      id: "dt-unauth", windowId: "dt-unauth", updatedAt: 1766660000000,
+      folder: { isTauri: true, path: "C:\\work", name: "work" }, activeIndex: 0,
+      documents: [{ fileName: "a.md", tauriPath: "C:\\work\\a.md" }],
+    });
+    assert.equal(dtRes.missing.length, 0, "unauthorized Desktop files are not reported as missing");
+    assert.equal(dtRes.desktopUnauthorized, true);
+    const dtNotice = dt.notices.at(-1);
+    assert.equal(dtNotice.title(), "folderRestorePermission");
+    assert.equal(dtNotice.actions[0].label(), "reselectFolder");
+    dtNotice.actions[0].run();
+    assert.equal(openedFolderPicker, 1);
+
+    // 6f. Double-clicking follow-up [Open] button does not invoke openStoredDocument concurrently.
+    const dbl = makeSessionHarness();
+    let openCalls = 0;
+    let releaseOpen;
+    const origOpen = dbl.ctx.openStoredDocument;
+    dbl.ctx.openStoredDocument = async (doc, opts) => {
+      if (opts.requestPermission) {
+        openCalls += 1;
+        await new Promise(r => { releaseOpen = r; });
+        return { id: "opened-1", name: doc.fileName, text: "hi" };
+      }
+      return origOpen(doc, opts);
+    };
+    const docPerm = { fileName: "locked.md", fileHandle: { name: "locked.md" }, _permNeeded: true };
+    await dbl.ctx.resumeLastSession({
+      id: "dbl-win", windowId: "dbl-win", updatedAt: 1766660000000,
+      folder: null, activeIndex: 0, documents: [docPerm],
+    });
+    const btn = dbl.notices.at(-1).actions[0];
+    const p1 = btn.run();
+    const p2 = btn.run();
+    releaseOpen();
+    await Promise.all([p1, p2]);
+    assert.equal(openCalls, 1, "re-entrancy guard prevents duplicate open on double-click");
   }
 }
 

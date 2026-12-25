@@ -6724,7 +6724,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function activateDocumentState(documentId) {
         const next = getDocumentState(documentId);
         if (!next || next.closed) return false;
-        captureActiveDocumentState();
+        if (activeDocumentId !== documentId) captureActiveDocumentState();
         if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
         if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         clearTimeout(renderDebounceTimer);
@@ -6770,6 +6770,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (typeof clearExternalCheckTimer === "function") clearExternalCheckTimer(state);
         if (typeof clearDocumentDraftTimers === "function") clearDocumentDraftTimers(state);
         state.closed = true;
+        state.draftWriteFailed = false;
         state.loadGeneration += 1;
         state.renderGeneration += 1;
         state.buffer = null;
@@ -6790,6 +6791,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         state.undoStack.length = 0;
         state.redoStack.length = 0;
         documentStates.delete(documentId);
+        if (typeof syncDraftWriteFailureNotice === "function") syncDraftWriteFailureNotice();
         if (activeDocumentId === documentId) {
           const fallback = documentStates.keys().next().value;
           if (fallback) activateDocumentState(fallback);
@@ -7631,6 +7633,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.undoSaveNotDone": ["{name} was not put back to how it was before the save.", "「{name}」を保存前に戻していません。", "「{name}」未還原到儲存前。", "“{name}”未恢复到保存前。", "No se ha deshecho el guardado de {name}.", "Das Speichern von {name} wurde nicht rückgängig gemacht.", "{name} 문서를 저장 전으로 되돌리지 않았습니다.", "O salvamento de {name} não foi desfeito.", "Документ {name} не возвращён к состоянию до сохранения.", "Chưa hoàn tác lần lưu {name}.", "{name} n’est pas revenu à son état d’avant l’enregistrement.", "{name} non è tornato com’era prima del salvataggio.", "{name} tidak dikembalikan ke keadaan sebelum disimpan."],
         "status.undoSaveChanged": ["Another app has changed the file since that save.", "保存した後に、ほかのアプリがファイルを書き換えています。", "儲存之後，其他應用程式變更了此檔案。", "保存之后，其他应用更改了此文件。", "Otra aplicación ha cambiado el archivo después de guardarlo.", "Eine andere App hat die Datei seit dem Speichern geändert.", "저장한 뒤에 다른 앱이 파일을 변경했습니다.", "Outro aplicativo alterou o arquivo depois do salvamento.", "После сохранения файл изменило другое приложение.", "Ứng dụng khác đã thay đổi tệp sau lần lưu đó.", "Une autre application a modifié le fichier depuis cet enregistrement.", "Un’altra app ha modificato il file dopo quel salvataggio.", "Aplikasi lain sudah mengubah berkas ini setelah disimpan."],
         "status.permissionDenied": ["Write permission was not granted.", "書き込み権限が許可されなかったため、保存できませんでした。", "未獲得寫入權限。", "未获得写入权限。", "No se concedió permiso de escritura.", "Schreibberechtigung wurde nicht erteilt.", "쓰기 권한이 허용되지 않았습니다.", "A permissao de escrita nao foi concedida.", "Разрешение на запись не предоставлено.", "Quyền ghi chưa được cấp.", "L'autorisation d'écriture n'a pas été accordée.", "Autorizzazione di scrittura non concessa.", "Izin tulis tidak diberikan."],
+        "status.readPermissionDenied": ["Read permission was not granted.", "読み取り権限が許可されなかったため、開けませんでした。", "未獲得讀取權限。", "未获得读取权限。", "No se concedió permiso de lectura.", "Leseberechtigung wurde nicht erteilt.", "읽기 권한이 허용되지 않았습니다.", "A permissão de leitura não foi concedida.", "Разрешение на чтение не предоставлено.", "Quyền đọc chưa được cấp.", "L’autorisation de lecture n’a pas été accordée.", "Autorizzazione di lettura non concessa.", "Izin baca tidak diberikan."],
         "status.saveHint": ["{name} already has content. Overwrite it?", "「{name}」には、すでに中身があります。上書きしますか？", "「{name}」已有內容。要覆寫嗎？", "“{name}”已有内容。要覆盖吗？", "{name} ya tiene contenido. ¿Quieres sobrescribirlo?", "{name} hat bereits Inhalt. Überschreiben?", "{name} 파일에 이미 내용이 있습니다. 덮어쓸까요?", "{name} já tem conteúdo. Substituir?", "В файле {name} уже есть содержимое. Перезаписать?", "{name} đã có nội dung. Ghi đè?", "{name} a déjà un contenu. L’écraser ?", "{name} ha già un contenuto. Sovrascriverlo?", "{name} sudah memiliki isi. Timpa?"],
         "status.unreadableBytesWarning": ["Some characters in this file could not be read. After saving, those parts cannot be recovered. Continue saving?", "このファイルには読めない文字がありました。保存すると、その部分は元に戻せません。保存を続けますか？", "此檔案中有無法讀取的字元。儲存後，這些部分將無法復原。是否繼續儲存？", "此文件中有无法读取的字符。保存后，这些部分将无法恢复。是否继续保存？", "Este archivo contiene caracteres que no se pudieron leer. Después de guardar, esas partes no se podrán recuperar. ¿Continuar guardando?", "Einige Zeichen dieser Datei konnten nicht gelesen werden. Nach dem Speichern lassen sie sich nicht wiederherstellen. Trotzdem speichern?", "이 파일에 읽을 수 없는 문자가 있습니다. 저장하면 그 부분은 되돌릴 수 없습니다. 계속 저장할까요?", "Alguns caracteres deste arquivo não puderam ser lidos. Depois de salvar, essas partes não poderão ser recuperadas. Continuar salvando?", "Некоторые символы в этом файле не удалось прочитать. После сохранения их нельзя будет восстановить. Продолжить сохранение?", "Một số ký tự trong tệp này không đọc được. Sau khi lưu, không thể khôi phục các phần đó. Tiếp tục lưu?", "Certains caractères de ce fichier n’ont pas pu être lus. Après l’enregistrement, ces parties ne pourront plus être récupérées. Continuer l’enregistrement ?", "Alcuni caratteri di questo file non sono stati letti. Dopo il salvataggio, quelle parti non potranno essere recuperate. Continuare a salvare?", "Beberapa karakter di berkas ini tidak dapat dibaca. Setelah disimpan, bagian itu tidak dapat dikembalikan. Lanjutkan menyimpan?"],
         "status.encodingLossWarning": ["Characters not supported by {encoding} will be replaced with '?'. Continue saving?", "{encoding} で表現できない文字は '?' に置き換わります。保存を続けますか？", "{encoding} 不支援的字元將被取代為 '?'。是否繼續儲存？", "{encoding} 不支持的字符将被替换为 '?'。是否继续保存?", "Los caracteres no compatibles con {encoding} se reemplazarán por '?'. ¿Continuar guardando?", "Zeichen, die von {encoding} nicht unterstuetzt werden, werden durch '?' ersetzt. Speichern fortsetzen?", "{encoding}에서 지원하지 않는 문자는 '?'로 대체됩니다. 저장을 계속할까요?", "Caracteres nao suportados por {encoding} serao substituidos por '?'. Continuar salvando?", "Символы, не поддерживаемые {encoding}, будут заменены на '?'. Продолжить сохранение?", "Các ký tự không được {encoding} hỗ trợ sẽ được thay thế bằng '?'. Tiếp tục lưu?", "Les caractères non pris en charge par {encoding} seront remplacés par '?'. Continuer l'enregistrement ?", "I caratteri non supportati da {encoding} verranno sostituiti con '?'. Continuare a salvare?", "Karakter yang tidak didukung oleh {encoding} akan diganti dengan '?'. Lanjutkan menyimpan?"],
@@ -13947,7 +13950,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           // BUG-SAVEAS-EMPTIES-FILE-001: showSaveFilePicker は、選ばれたファイルを空にしてから返す。
           // 今のファイルが選ばれてもよいように、窓を開く前に中身を読んでおく。許可の窓は出さず、
           // 読めなければ、開いたとき（または前の保存）の中身を代わりに使う。
-          const before = original ? (await readSaveTarget(original).catch(() => null)) || state.buffer : null;
+          let before = original ? (await readSaveTarget(original).catch(() => null)) || state.buffer : null;
+          if (!before && original && state.baseDigest && typeof original.requestPermission === "function") {
+            const readPerm = await original.requestPermission({ mode: "read" }).catch(() => "denied");
+            if (readPerm === "granted") {
+              before = await readSaveTarget(original).catch(() => null);
+            }
+          }
           // 読むのに時間がかかると、押した操作の期限が切れて窓を開けない。もう 1 回押してもらう。
           if (window.navigator?.userActivation?.isActive === false &&
               !await openConfirmDialog("", t("status", "askPickTarget"))) {
@@ -13962,7 +13971,20 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             setStatus("");
           }
           const existing = !!original && (original === handle || (typeof original.isSameEntry === "function" && await original.isSameEntry(handle).catch(() => false)));
-          if (existing) await refillPickedFile(state, handle, before);
+          if (existing) {
+            if (before?.byteLength) {
+              await refillPickedFile(state, handle, before);
+            } else if (!before && state.baseDigest && state.baseDigest !== "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") {
+              const postPick = await readSaveTarget(handle).catch(() => null);
+              if (postPick && postPick.byteLength === 0) {
+                state.emptiedByPicker = true;
+                state.unsaved = true;
+                if (state.id === activeDocumentId) setDirtyState(true);
+                else renderDocumentTabs();
+                throw createSaveError("ORIGINAL_EMPTIED", t("status", "originalEmptied"));
+              }
+            }
+          }
           if (!getDocumentState(documentId)) return null;
           return { handle, existing, pickedOpenFile: existing };
         } catch (err) {
@@ -14320,6 +14342,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             clearDocumentDraftTimers(state);
             state.draftLastSavedSnapshot = null;
             state.draftHasRecord = false;
+            state.draftWriteFailed = false;
             state.draftGeneration = (state.draftGeneration || 0) + 1;
           }
         }
@@ -14330,7 +14353,24 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (typeof removeNotice === "function") removeNotice("draftFailed");
       }
 
-      function notifyDraftWriteFailure() {
+      function syncDraftWriteFailureNotice() {
+        let anyFailed = false;
+        if (typeof documentStates !== "undefined" && documentStates) {
+          for (const doc of documentStates.values()) {
+            if (doc && !doc.closed && doc.unsaved && doc.draftWriteFailed) {
+              anyFailed = true;
+              break;
+            }
+          }
+        }
+        if (!anyFailed) {
+          draftWriteFailureNoticed = false;
+          if (typeof removeNotice === "function") removeNotice("draftFailed");
+        }
+      }
+
+      function notifyDraftWriteFailure(state = null) {
+        if (state) state.draftWriteFailed = true;
         if (draftWriteFailureNoticed) return;
         draftWriteFailureNoticed = true;
         if (typeof showNotice === "function") {
@@ -14454,7 +14494,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
         const body = new Blob([snapshot.text], { type: "text/plain;charset=utf-8" });
         if (body.size > DRAFT_MAX_DOC_BYTES) {
-          notifyDraftWriteFailure();
+          notifyDraftWriteFailure(state);
           return false;
         }
         const record = {
@@ -14499,18 +14539,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
             const victimIds = [];
             if (totalBytes > DRAFT_MAX_TOTAL_BYTES) {
-              const { activeIds } = await listActiveRecoveryWindowIds();
+              const { supported: locksSupported, activeIds } = await listActiveRecoveryWindowIds();
               if (isStale()) return false;
-              const inactive = existing
-                .filter((row) => row && row.id !== record.id && !activeIds.has(row.windowId))
+              const now = Date.now();
+              const evictable = existing
+                .filter((row) => {
+                  if (!row || row.id === record.id || row.windowId === windowInstanceId) return false;
+                  if (locksSupported) return !activeIds.has(row.windowId);
+                  return (now - (Number(row.updatedAt) || 0)) > DRAFT_RETENTION_MS;
+                })
                 .sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
-              for (const row of inactive) {
+              for (const row of evictable) {
                 if (totalBytes <= DRAFT_MAX_TOTAL_BYTES) break;
                 victimIds.push(row.id);
                 totalBytes -= Number(row.size) || (row.body && row.body.size) || 0;
               }
               if (totalBytes > DRAFT_MAX_TOTAL_BYTES) {
-                notifyDraftWriteFailure();
+                notifyDraftWriteFailure(state);
                 return false;
               }
             }
@@ -14523,12 +14568,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             for (const id of victimIds) store.delete(id);
             store.put({ ...record, schema: RECOVERY_SCHEMA_VERSION });
             await done;
-            if (!isStale()) state.draftLastSavedSnapshot = snapshot;
-            draftWriteFailureNoticed = false;
-            if (typeof removeNotice === "function") removeNotice("draftFailed");
+            if (!isStale()) {
+              state.draftLastSavedSnapshot = snapshot;
+              state.draftWriteFailed = false;
+            }
+            if (typeof syncDraftWriteFailureNotice === "function") syncDraftWriteFailureNotice();
             return true;
           } catch (_err) {
-            if (!isStale()) notifyDraftWriteFailure();
+            if (!isStale()) notifyDraftWriteFailure(state);
             return false;
           }
         });
@@ -14549,7 +14596,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!state) return Promise.resolve();
         clearDocumentDraftTimers(state);
         state.draftLastSavedSnapshot = null;
+        state.draftWriteFailed = false;
         state.draftGeneration = (state.draftGeneration || 0) + 1;
+        if (typeof syncDraftWriteFailureNotice === "function") syncDraftWriteFailureNotice();
         const hadRecord = !!state.draftHasRecord;
         state.draftHasRecord = false;
         if (!hadRecord && !options.force) return Promise.resolve();
@@ -14792,6 +14841,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
           }).catch(() => {});
         }
+        if (clearGen !== draftClearGeneration || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled())) {
+          return { items: [], locksSupported };
+        }
         items.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
         return { items, locksSupported };
       }
@@ -14855,9 +14907,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const lineEnding = record.lineEnding === "crlf" || record.lineEnding === "cr" ? record.lineEnding : "lf";
 
           const existing = await findOpenDocumentForStoredRecord(record);
+          let existingBufferMatchesDigest = false;
+          if (existing && !existing.closed && !existing.unsaved && existing.buffer instanceof ArrayBuffer
+              && record.baseDigest && record.baseDigest !== "unknown") {
+            const existingDigest = await hashFileBytes(existing.buffer).catch(() => "unknown");
+            existingBufferMatchesDigest = existingDigest === record.baseDigest;
+          }
           let restoredState = null;
 
-          if (existing && !existing.unsaved) {
+          if (existing && !existing.closed && !existing.unsaved) {
             existing.text = restoredText;
             existing.encoding = encoding;
             existing.encodingChosen = encodingChosen;
@@ -14879,15 +14937,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             existing.externalConflict = null;
             existing.externalMissing = null;
             if (existing.buffer instanceof ArrayBuffer) {
-              if (record.baseDigest === "unknown") {
+              if (!record.baseDigest || record.baseDigest === "unknown") {
                 existing.buffer = null;
-                existing.baseDigest = "unknown";
-              } else if (record.baseDigest) {
-                const existingDigest = await hashFileBytes(existing.buffer).catch(() => "unknown");
-                if (existingDigest !== record.baseDigest) {
-                  existing.buffer = null;
-                  existing.baseDigest = record.baseDigest;
-                }
+                existing.baseDigest = existing.handle ? "unknown" : "";
+              } else if (!existingBufferMatchesDigest) {
+                existing.buffer = null;
+                existing.baseDigest = record.baseDigest;
               }
             } else {
               existing.baseDigest = record.baseDigest || (existing.handle ? "unknown" : "");
@@ -14895,7 +14950,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             restoredState = existing;
             activateDocumentState(existing.id);
           } else {
-            const linkedToOriginal = !existing;
+            const linkedToOriginal = !existing || !!existing.closed;
             let handle = null;
             let name = record.fileName || "";
             let directoryRootHandle = null;
@@ -14921,7 +14976,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                   if (fileNorm.startsWith(`${curNorm}/`)) {
                     directoryRootHandle = dirState.handle;
                     directoryRootPath = dirState.handle;
-                    directoryRootName = dirState.name || directoryRootName;
+                    directoryRootName = dirState.displayName || dirState.path || directoryRootName;
                     directoryEntryPath = String(record.tauriPath).replace(/\\/g, "/").slice(dirState.handle.replace(/\\/g, "/").replace(/\/+$/, "").length + 1);
                   }
                 }
@@ -14933,12 +14988,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                 if (typeof dirState !== "undefined" && dirState.handle && typeof dirState.handle !== "string") {
                   if (directoryRootHandle && await isSameBrowserHandle(directoryRootHandle, dirState.handle)) {
                     directoryRootHandle = dirState.handle;
-                    directoryRootName = dirState.name || directoryRootName;
+                    directoryRootName = dirState.displayName || dirState.handle.name || directoryRootName;
                   } else if (typeof dirState.handle.resolve === "function") {
                     const resolved = await dirState.handle.resolve(handle).catch(() => null);
                     if (Array.isArray(resolved) && resolved.length) {
                       directoryRootHandle = dirState.handle;
-                      directoryRootName = dirState.name || directoryRootName;
+                      directoryRootName = dirState.displayName || dirState.handle.name || directoryRootName;
                       directoryEntryPath = resolved.join("/");
                     }
                   }
@@ -15051,6 +15106,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const locksSupported = options.locksSupported !== undefined
           ? !!options.locksSupported
           : pendingRecoveryDrafts.locksSupported;
+        if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) {
+          pendingRecoveryDrafts = { items: [], locksSupported };
+          if (typeof removeNotice === "function") removeNotice("recovery");
+          return;
+        }
         pendingRecoveryDrafts = { items: list, locksSupported };
         if (!list.length) {
           if (typeof removeNotice === "function") removeNotice("recovery");
@@ -15268,7 +15328,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             if (kind === "file") {
               const hit = (info.oldHandle && await isSameBrowserHandle(doc.fileHandle, info.oldHandle))
                 || (sameRoot && info.oldDisplayPath && doc.entryPath === info.oldDisplayPath);
-              if (hit) docMatches.push({ index: i, sameRoot });
+              if (hit) docMatches.push({ index: i, sameRoot, oldFileHandle: doc.fileHandle, oldEntryPath: doc.entryPath || "" });
             } else if (kind === "dir") {
               let relative = "";
               if (sameRoot && doc.entryPath && info.oldDisplayPath && isPathInsideDirectory(doc.entryPath, info.oldDisplayPath)) {
@@ -15284,7 +15344,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               }
               const rootMatchedMovedDir = !!(doc.rootHandle && info.oldDirHandle
                 && await isSameBrowserHandle(doc.rootHandle, info.oldDirHandle));
-              if (relative) docMatches.push({ index: i, relative, sameRoot, rootMatchedMovedDir });
+              if (relative) docMatches.push({ index: i, relative, sameRoot, rootMatchedMovedDir, oldFileHandle: doc.fileHandle, oldEntryPath: doc.entryPath || "" });
             }
           }
           const folderMatched = kind === "dir" && !!(row.folder && !row.folder.isTauri && row.folder.handle
@@ -15370,6 +15430,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             return;
           }
           const byId = new Map(rows.map((r) => [r.id, r]));
+          const matchesDocSlot = async (candidate, item) => {
+            if (!candidate || candidate.tauriPath) return false;
+            if (item.oldFileHandle && candidate.fileHandle && await isSameBrowserHandle(candidate.fileHandle, item.oldFileHandle)) return true;
+            if (item.sameRoot && item.oldEntryPath && candidate.entryPath === item.oldEntryPath) return true;
+            return false;
+          };
           for (const sessMatch of matches.matchedSessions || []) {
             if (isStale()) return;
             const row = byId.get(sessMatch.id);
@@ -15383,15 +15449,26 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             const nextDocs = row.documents.slice();
             for (const item of sessMatch.docMatches || []) {
               if (isStale()) return;
-              const doc = nextDocs[item.index];
-              if (!doc) continue;
+              let targetIdx = -1;
+              if (item.index >= 0 && item.index < nextDocs.length && await matchesDocSlot(nextDocs[item.index], item)) {
+                targetIdx = item.index;
+              } else {
+                for (let j = 0; j < nextDocs.length; j += 1) {
+                  if (await matchesDocSlot(nextDocs[j], item)) {
+                    targetIdx = j;
+                    break;
+                  }
+                }
+              }
+              if (targetIdx < 0) continue;
+              const doc = nextDocs[targetIdx];
               if (matches.kind === "file" && update.newHandle) {
                 const next = { ...doc, fileHandle: update.newHandle, fileName: update.newName || doc.fileName };
                 if (item.sameRoot) {
                   next.rootHandle = dirState.handle;
                   if (update.newDisplayPath) next.entryPath = update.newDisplayPath;
                 }
-                nextDocs[item.index] = next;
+                nextDocs[targetIdx] = next;
                 changed = true;
               } else if (matches.kind === "dir" && update.newDirHandle && item.relative) {
                 const nested = await getNestedFileHandle(update.newDirHandle, item.relative).catch(() => null);
@@ -15403,7 +15480,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                 } else if (item.rootMatchedMovedDir) {
                   next.rootHandle = update.newDirHandle;
                 }
-                nextDocs[item.index] = next;
+                nextDocs[targetIdx] = next;
                 changed = true;
               }
             }
@@ -15467,9 +15544,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
       }
 
-      function renderSessionFollowupNotice(needsPermission, missing, intent) {
-        if (!isDirectoryStartupIntentCurrent(intent)) return;
-        if (!needsPermission.length && !missing.length) {
+      function renderSessionFollowupNotice(needsPermission, missing, intent, options = {}) {
+        const clearGen = options.clearGen !== undefined ? options.clearGen : sessionClearGeneration;
+        const desktopUnauthorized = !!options.desktopUnauthorized;
+        const isStillValid = () => isDirectoryStartupIntentCurrent(intent)
+          && clearGen === sessionClearGeneration
+          && (typeof isKeepWorkEnabled !== "function" || isKeepWorkEnabled());
+        if (!isStillValid()) return;
+        if (!needsPermission.length && !missing.length && !desktopUnauthorized) {
           if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "session") {
             lastSessionNoticeMode = "";
           }
@@ -15478,42 +15560,72 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
         if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "session";
         if (typeof showNotice !== "function") return;
-        showNotice({
-          kind: "lastSession",
-          title: () => needsPermission.length
-            ? t("status", "sessionNeedsPermissionTitle")
-            : t("status", "sessionMissingFiles").replace("{names}", () => missing.map((d) => d.fileName || d.tauriPath || "").filter(Boolean).join(", ")),
-          text: () => (needsPermission.length && missing.length)
-            ? t("status", "sessionMissingFiles").replace("{names}", () => missing.map((d) => d.fileName || d.tauriPath || "").filter(Boolean).join(", "))
-            : "",
-          actions: needsPermission.map((doc) => ({
-            label: () => t("ui", "sessionOpenDocBtn").replace("{name}", () => doc.fileName || t("ui", "untitledDocument")),
-            run: async () => {
-              if (!isDirectoryStartupIntentCurrent(intent)) {
+        const openingDocs = new Set();
+        const actions = needsPermission.map((doc) => ({
+          label: () => t("ui", "sessionOpenDocBtn").replace("{name}", () => doc.fileName || t("ui", "untitledDocument")),
+          run: async () => {
+            if (openingDocs.has(doc) || !needsPermission.includes(doc)) return;
+            if (!isStillValid()) {
+              if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "";
+              removeNotice("lastSession");
+              return;
+            }
+            openingDocs.add(doc);
+            try {
+              const opened = await openStoredDocument(doc, { beginIntent: false, requestPermission: true });
+              if (!isStillValid()) return;
+              if (opened) {
+                applySessionDocumentPosition(opened, doc);
+                const idx = needsPermission.indexOf(doc);
+                if (idx >= 0) needsPermission.splice(idx, 1);
+                renderSessionFollowupNotice(needsPermission, missing, intent, { clearGen, desktopUnauthorized });
+              }
+            } catch (err) {
+              if (!isStillValid()) return;
+              if (err && err.code === "PERMISSION_DENIED") {
+                setStatus(t("status", "readPermissionDenied"), false);
+                return;
+              }
+              const idx = needsPermission.indexOf(doc);
+              if (idx >= 0) needsPermission.splice(idx, 1);
+              if (typeof isWorkspaceNotAuthorizedError === "function" && isWorkspaceNotAuthorizedError(err)) {
+                renderSessionFollowupNotice(needsPermission, missing, intent, { clearGen, desktopUnauthorized: true });
+                return;
+              }
+              if (!missing.includes(doc)) missing.push(doc);
+              renderSessionFollowupNotice(needsPermission, missing, intent, { clearGen, desktopUnauthorized });
+            } finally {
+              openingDocs.delete(doc);
+            }
+          },
+        }));
+        if (desktopUnauthorized) {
+          actions.push({
+            label: () => t("ui", "reselectFolder"),
+            run: () => {
+              if (!isStillValid()) {
                 if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "";
                 removeNotice("lastSession");
                 return;
               }
-              try {
-                const opened = await openStoredDocument(doc, { beginIntent: false, requestPermission: true });
-                if (opened) {
-                  applySessionDocumentPosition(opened, doc);
-                  const idx = needsPermission.indexOf(doc);
-                  if (idx >= 0) needsPermission.splice(idx, 1);
-                  renderSessionFollowupNotice(needsPermission, missing, intent);
-                }
-              } catch (err) {
-                if (err && err.code === "PERMISSION_DENIED") {
-                  setStatus(t("status", "permissionDenied"), false);
-                  return;
-                }
-                const idx = needsPermission.indexOf(doc);
-                if (idx >= 0) needsPermission.splice(idx, 1);
-                missing.push(doc);
-                renderSessionFollowupNotice(needsPermission, missing, intent);
-              }
+              openFolder().catch((err) => {
+                if (err && err.name === "AbortError") return;
+                setStatus(getFolderOpenErrorMessage(err), true);
+              });
             },
-          })),
+          });
+        }
+        const missingText = () => t("status", "sessionMissingFiles")
+          .replace("{names}", () => missing.map((d) => d.fileName || d.tauriPath || "").filter(Boolean).join(", "));
+        showNotice({
+          kind: "lastSession",
+          title: () => {
+            if (needsPermission.length) return t("status", "sessionNeedsPermissionTitle");
+            if (desktopUnauthorized) return t("status", "folderRestorePermission");
+            return missingText();
+          },
+          text: () => ((needsPermission.length || desktopUnauthorized) && missing.length ? missingText() : ""),
+          actions,
           onClose: () => {
             if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "session") {
               lastSessionNoticeMode = "";
@@ -15524,11 +15636,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       async function resumeLastSession(session, options = {}) {
         if (!session || !Array.isArray(session.documents) || !session.documents.length || resumingLastSession) {
-          return { opened: [], needsPermission: [], missing: [] };
+          return { opened: [], needsPermission: [], missing: [], desktopUnauthorized: false };
         }
         const intent = options.intent !== undefined ? options.intent : directoryStartupGeneration;
-        if (!isDirectoryStartupIntentCurrent(intent)) {
-          return { opened: [], needsPermission: [], missing: [] };
+        const clearGen = sessionClearGeneration;
+        const isStillValid = () => isDirectoryStartupIntentCurrent(intent)
+          && clearGen === sessionClearGeneration
+          && (typeof isKeepWorkEnabled !== "function" || isKeepWorkEnabled());
+        if (!isStillValid()) {
+          return { opened: [], needsPermission: [], missing: [], desktopUnauthorized: false };
         }
         resumingLastSession = true;
         try {
@@ -15548,15 +15664,19 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           if (typeof removeNotice === "function") removeNotice("lastSession");
 
+          let desktopUnauthorized = false;
+
           // Step 1: Restore folder first (1 permission prompt on Browser, silent on Desktop if authorized).
           if (session.folder) {
             if (isTauri && session.folder.isTauri && session.folder.path) {
               try {
                 const listing = await collectTauriShallowFiles(session.folder.path);
-                if (!isDirectoryStartupIntentCurrent(intent)) return { opened: [], needsPermission: [], missing: [] };
+                if (!isStillValid()) return { opened: [], needsPermission: [], missing: [], desktopUnauthorized };
                 showDirectoryFiles(listing.files, session.folder.path, session.folder.path, { revealFileList: true });
-              } catch (_dirErr) {
-                // Folder unavailable or unauthorized: continue reopening documents.
+              } catch (dirErr) {
+                if (typeof isWorkspaceNotAuthorizedError === "function" && isWorkspaceNotAuthorizedError(dirErr)) {
+                  desktopUnauthorized = true;
+                }
               }
             } else if (!isTauri && !session.folder.isTauri && session.folder.handle && session.folder.handle.kind === "directory") {
               try {
@@ -15567,10 +15687,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                 if (!granted && typeof session.folder.handle.requestPermission === "function") {
                   granted = (await session.folder.handle.requestPermission({ mode: "read" })) === "granted";
                 }
-                if (!isDirectoryStartupIntentCurrent(intent)) return { opened: [], needsPermission: [], missing: [] };
+                if (!isStillValid()) return { opened: [], needsPermission: [], missing: [], desktopUnauthorized };
                 if (granted) {
                   const files = await collectDirectoryHandleFiles(session.folder.handle);
-                  if (!isDirectoryStartupIntentCurrent(intent)) return { opened: [], needsPermission: [], missing: [] };
+                  if (!isStillValid()) return { opened: [], needsPermission: [], missing: [], desktopUnauthorized };
                   showDirectoryFiles(files, session.folder.handle.name, session.folder.handle, { revealFileList: true });
                 }
               } catch (_dirErr) {
@@ -15584,8 +15704,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const needsPermission = [];
           const missing = [];
           for (let i = 0; i < session.documents.length; i += 1) {
-            if (!isDirectoryStartupIntentCurrent(intent)) {
-              return { opened, needsPermission, missing };
+            if (!isStillValid()) {
+              return { opened, needsPermission, missing, desktopUnauthorized };
             }
             const doc = session.documents[i];
             try {
@@ -15595,8 +15715,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                 requestPermission: false,
                 showLoadedStatus: false,
               });
-              if (!isDirectoryStartupIntentCurrent(intent)) {
-                return { opened, needsPermission, missing };
+              if (!isStillValid()) {
+                return { opened, needsPermission, missing, desktopUnauthorized };
               }
               if (state) {
                 applySessionDocumentPosition(state, doc);
@@ -15605,10 +15725,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                 missing.push(doc);
               }
             } catch (err) {
-              if (!isDirectoryStartupIntentCurrent(intent)) {
-                return { opened, needsPermission, missing };
+              if (!isStillValid()) {
+                return { opened, needsPermission, missing, desktopUnauthorized };
               }
-              if (err && err.code === "PERMISSION_DENIED") {
+              if (typeof isWorkspaceNotAuthorizedError === "function" && isWorkspaceNotAuthorizedError(err)) {
+                desktopUnauthorized = true;
+              } else if (err && err.code === "PERMISSION_DENIED") {
                 needsPermission.push(doc);
               } else {
                 missing.push(doc);
@@ -15616,26 +15738,26 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
           }
 
-          // Step 3: Close untouched initial untitled tab and activate yesterday's active tab.
-          if (!isDirectoryStartupIntentCurrent(intent)) {
-            return { opened, needsPermission, missing };
+          // Step 3: Activate yesterday's active tab FIRST, then close untouched initial untitled tab.
+          if (!isStillValid()) {
+            return { opened, needsPermission, missing, desktopUnauthorized };
           }
           if (opened.length > 0) {
-            if (initialBlankId) {
+            const desired = opened.find((item) => item.index === session.activeIndex) || opened[0];
+            selectDocumentTab(desired.state.id, { focus: false });
+            if (initialBlankId && initialBlankId !== desired.state.id) {
               const blank = getDocumentState(initialBlankId);
               if (blank && !blank.closed && !blank.hasContent && !blank.unsaved && !blank.name && !blank.handle && !blank.text) {
                 closeDocumentState(initialBlankId);
               }
             }
-            const desired = opened.find((item) => item.index === session.activeIndex) || opened[0];
-            selectDocumentTab(desired.state.id, { focus: false });
           }
 
-          // Step 4: Show follow-up banner for documents still needing permission or missing.
-          if (needsPermission.length || missing.length) {
-            renderSessionFollowupNotice(needsPermission, missing, intent);
+          // Step 4: Show follow-up banner for documents still needing permission, missing, or unauthorized on Desktop.
+          if (needsPermission.length || missing.length || desktopUnauthorized) {
+            renderSessionFollowupNotice(needsPermission, missing, intent, { clearGen, desktopUnauthorized });
           }
-          return { opened, needsPermission, missing };
+          return { opened, needsPermission, missing, desktopUnauthorized };
         } finally {
           resumingLastSession = false;
         }
@@ -16117,19 +16239,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             if (handleState.existing && original !== null && !emptiedByPicker) {
               if (compareBuffer) {
                 changedElsewhere = !equalFileBytes(original, compareBuffer);
-              } else if (target.baseDigest) {
-                if (target.baseDigest === "unknown") {
-                  unknownBaseDigest = true;
-                } else {
-                  let currentDigest = "unknown";
-                  try {
-                    if (typeof hashFileBytes === "function") currentDigest = await hashFileBytes(original);
-                  } catch (_hashErr) {
-                    currentDigest = "unknown";
-                  }
-                  if (currentDigest === "unknown") unknownBaseDigest = true;
-                  else changedElsewhere = currentDigest !== target.baseDigest;
+              } else if (target.baseDigest && target.baseDigest !== "unknown") {
+                let currentDigest = "unknown";
+                try {
+                  if (typeof hashFileBytes === "function") currentDigest = await hashFileBytes(original);
+                } catch (_hashErr) {
+                  currentDigest = "unknown";
                 }
+                if (currentDigest === "unknown") unknownBaseDigest = true;
+                else changedElsewhere = currentDigest !== target.baseDigest;
+              } else if (target.baseDigest === "unknown" || original.byteLength > 0) {
+                unknownBaseDigest = true;
               }
             }
             if (changedElsewhere) {
@@ -16285,9 +16405,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             baselineText: changedElsewhere ? decodeMarkdownBuffer(original).text : state.baselineText };
         }
         // 保存で別のファイルにつながり替わる。戻すときは、前のファイルへつなぎ直す。
-        const { handle, name, directoryRootHandle, directoryRootPath, directoryRootName, directoryEntryPath, directoryEntryTauriPath } = state;
+        const { handle, name, baseDigest, directoryRootHandle, directoryRootPath, directoryRootName, directoryEntryPath, directoryEntryTauriPath } = state;
         return { bytes: original, buffer: state.buffer, baselineText: state.baselineText,
-          link: { handle, name, directoryRootHandle, directoryRootPath, directoryRootName, directoryEntryPath, directoryEntryTauriPath } };
+          link: { handle, name, baseDigest: baseDigest || "", directoryRootHandle, directoryRootPath, directoryRootName, directoryEntryPath, directoryEntryTauriPath } };
       }
 
       function canUndoLastSave(state = getDocumentState()) {
@@ -19760,7 +19880,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                   const permission = await handle.requestPermission({ mode: "read" });
                   if (!isDirectoryStartupIntentCurrent(intent)) return;
                   if (permission !== "granted") {
-                    setStatus(t("status", "permissionDenied"), false);
+                    setStatus(t("status", "readPermissionDenied"), false);
                     return;
                   }
                 }
@@ -22022,7 +22142,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (curRootNorm && pathNorm && pathNorm.startsWith(`${curRootNorm}/`)) {
             rootHandle = dirState.handle;
             rootPath = dirState.handle;
-            rootName = dirState.name || dirState.handle;
+            rootName = dirState.displayName || dirState.path || dirState.handle;
             entryPath = typeof getTauriDisplayPath === "function"
               ? getTauriDisplayPath(tauriPath, dirState.handle)
               : tauriPath.replace(/\\/g, "/").slice(dirState.handle.replace(/\\/g, "/").replace(/\/+$/, "").length + 1);
@@ -22042,7 +22162,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               const rel = await dirState.handle.resolve(fileHandle);
               if (Array.isArray(rel) && rel.length) {
                 rootHandle = dirState.handle;
-                rootName = dirState.name || dirState.handle.name || "";
+                rootName = dirState.displayName || dirState.handle.name || "";
                 entryPath = rel.join("/");
               }
             } catch (_err) {
@@ -23145,6 +23265,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         recentClearGeneration += 1;
         if (typeof draftClearGeneration !== "undefined") draftClearGeneration += 1;
         if (typeof sessionClearGeneration !== "undefined") sessionClearGeneration += 1;
+        if (typeof beginDirectoryStartupIntent === "function") beginDirectoryStartupIntent("clear-saved-work");
         if (typeof resetAllOpenDraftTracking === "function") resetAllOpenDraftTracking();
         if (typeof resetSessionTracking === "function") resetSessionTracking();
         if (typeof safeLocalStorageRemove === "function" && typeof STORAGE_RECENT_FILES_KEY === "string") {

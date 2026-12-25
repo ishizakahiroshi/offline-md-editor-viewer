@@ -456,6 +456,9 @@ const saveContext = {
   detectEncodingLoss: () => false,
   hasUnreadableBytes: () => false,
   isSaveStateVisible: () => false,
+  equalFileBytes: (a, b) => Buffer.from(a).equals(Buffer.from(b)),
+  showSavedNotice: () => {},
+  removeNotice: () => {},
   encodeFileContent: (text) => new TextEncoder().encode(text),
   writeFileHandleBytes: async (handle, bytes) => { savedWrites.push({ handle, text: new TextDecoder().decode(bytes) }); },
 };
@@ -466,7 +469,9 @@ saveContext.documentStates = new Map([
 ]);
 saveContext.getDocumentState = (id = saveContext.activeDocumentId) => saveContext.documentStates.get(id) || null;
 vm.runInNewContext(`${extractFunction("createSaveError")}\nthis.createSaveError = createSaveError;`, saveContext);
-vm.runInNewContext(`${extractFunction("saveFile")}\nthis.saveFile = saveFile;`, saveContext);
+for (const name of ["writeSaveTarget", "createLastSave", "canUndoLastSave", "saveFile"]) {
+  vm.runInNewContext(`${extractFunction(name)}\nthis.${name} = ${name};`, saveContext);
+}
 const saveA = saveContext.saveFile();
 saveContext.activeDocumentId = "document-b";
 saveContext.source.value = "B edited";
@@ -521,7 +526,6 @@ assert.equal(b.unsaved, true);
 // A failed recovery write must permit cancel without changing the file or baseline.
 const disk = new TextEncoder().encode("B before").buffer;
 b.buffer = disk;
-saveContext.equalFileBytes = (a, c) => Buffer.from(a).equals(Buffer.from(c));
 saveContext.readSaveTarget = async () => disk;
 saveContext.rememberVersion = async () => { throw Error("Quota"); };
 saveContext.openConfirmDialog = async (_title, text) => !text.includes("Quota");
@@ -619,7 +623,13 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
       setEncodingSelectValue: () => {}, setAppDocumentTitle: () => {}, renderDocumentTabs: () => {},
       setDirtyState: dirty => { state.unsaved = dirty; },
       detectEncodingLoss: () => { log.push("check characters"); return false; },
-      isSaveStateVisible: () => false,
+      isSaveStateVisible: () => context.barVisible, barVisible: true,
+      showSavedNotice: state => { context.savedNotice = state; }, removeNotice: kind => { log.push("remove " + kind); },
+      showNotice: notice => { context.notice = { kind: notice.kind, title: notice.title(), text: notice.text() }; },
+      decodeMarkdownBuffer: buffer => ({ text: new TextDecoder().decode(buffer) }),
+      getSaveErrorCode: err => err.code, describeSaveError: err => err.message, getSaveErrorDetails: () => "",
+      getDocumentTabLabel: state => state.name, syncDirectorySelectionForDocument: () => { log.push("tree"); },
+      focusSourceAfterSave: () => { log.push("focus text"); },
       rememberVersion: async (_handle, original) => { context.remembered = new TextDecoder().decode(original); },
       window: {
         showSaveFilePicker: async () => {
@@ -631,7 +641,8 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
       },
     });
     for (const name of ["applyLineEnding", "encodeFileContent", "equalFileBytes", "createSaveError", "readSaveTarget",
-      "decodeBuffer", "hasUnreadableBytes", "writeFileHandleBytes", "getSuggestedSaveName", "refillPickedFile", "ensureWritableHandle", "saveFile"]) {
+      "decodeBuffer", "hasUnreadableBytes", "writeFileHandleBytes", "writeSaveTarget", "getSuggestedSaveName", "refillPickedFile",
+      "ensureWritableHandle", "createLastSave", "canUndoLastSave", "undoLastSave", "saveFile"]) {
       vm.runInContext(extractFunction(name), context);
     }
     return { context, state, file, other, picked, log, questions, statuses,
@@ -786,6 +797,146 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   assert.deepEqual(deleted.written, [{ path: "C:\\notes\\note.md", expected: "new", text: "my text" }],
     "Save As to the same path creates the file again");
   assert.equal(deleted.state.unsaved, false);
+
+  // "Undo save" puts back the file as it was before the last save, byte for byte. The text stays.
+  const before = Uint8Array.of(0xef, 0xbb, 0xbf, 0x61, 0x0d, 0x0a, 0xff, 0x62, 0x0a);
+  const undone = makePicker({ onDisk: "" });
+  undone.file.data = before.slice();
+  Object.assign(undone.state, { buffer: before.slice().buffer, baselineText: "a\r\n\uFFFDb\n", encoding: "utf-8", bom: true, lineEnding: "crlf" });
+  Object.assign(undone.context, { bomCheckbox: { checked: true }, lineEndingSelect: { value: "crlf" } });
+  const save = async picker => { picker.state.unsaved = true; return picker.context.saveFile(); };
+  assert.equal(await save(undone), true);
+  assert.notDeepEqual(undone.file.data, before);
+  assert.equal(undone.context.canUndoLastSave(), true);
+  undone.context.source.value = undone.state.text = "typed after the save";
+  await undone.context.undoLastSave();
+  assert.deepEqual(undone.file.data, before, "BOM, CRLF and unreadable bytes come back exactly");
+  assert.equal(undone.context.source.value, "typed after the save", "the text on screen is not touched");
+  assert.deepEqual([undone.state.unsaved, undone.state.baselineText, undone.state.bom, undone.state.lineEnding, undone.state.savedAt],
+    [true, "a\r\n\uFFFDb\n", true, "crlf", null]);
+  assert.deepEqual(undone.statuses.at(-1), { text: "undoSaveDone", level: false });
+  assert.equal(undone.log.at(-1), "focus text");
+  assert.equal(undone.state.saveInProgress, false);
+  assert.equal(undone.context.canUndoLastSave(), false, "only the last save can be undone");
+  await undone.context.undoLastSave();
+  assert.deepEqual(undone.file.data, before);
+  assert.equal(await undone.context.saveFile(), true, "saving again after that is not refused");
+  assert.equal(new TextDecoder().decode(undone.file.data), "typed after the save");
+
+  // Another app wrote the file after the save: nothing is written, and the notice says why.
+  const overtaken = makePicker({ onDisk: "opened text" });
+  await overtaken.context.saveFile();
+  overtaken.file.data = bytes("other app");
+  await overtaken.context.undoLastSave();
+  assert.equal(overtaken.onDisk(), "other app");
+  assert.deepEqual(overtaken.context.notice, { kind: "undoFailed", title: "undoSaveNotDone", text: "undoSaveChanged" });
+  assert.equal(overtaken.state.unsaved, false);
+  assert.equal(overtaken.state.saveInProgress, false);
+  // It does so between the check and the write, too.
+  overtaken.file.data = bytes("my text");
+  overtaken.context.notice = null;
+  const lateWrite = overtaken.context.writeSaveTarget;
+  overtaken.context.writeSaveTarget = (...args) => { overtaken.file.data = bytes("other app"); return lateWrite(...args); };
+  await overtaken.context.undoLastSave();
+  assert.equal(overtaken.onDisk(), "other app");
+  assert.equal(overtaken.context.notice.text, "undoSaveChanged");
+
+  // Save As over the open file, which another app had changed: the other app's content comes back.
+  const replaced = makePicker({ onDisk: "other app", opened: "opened text" });
+  await replaced.context.saveFile({ forcePick: true });
+  await replaced.context.undoLastSave();
+  assert.equal(replaced.onDisk(), "other app");
+  assert.equal(replaced.state.baselineText, "other app", "the unsaved changes are compared with that content");
+  assert.equal(await replaced.context.saveFile(), true, "and it can be saved over again");
+
+  // Nothing to go back to: an empty file, and another file the browser's dialog has just emptied.
+  const empty = makePicker({ onDisk: "" });
+  await empty.context.saveFile();
+  assert.equal(empty.state.lastSave, null);
+  const emptiedOther = makePicker({ onDisk: "opened text" });
+  await emptiedOther.context.saveFile();
+  assert.equal(emptiedOther.context.canUndoLastSave(), true);
+  emptiedOther.picked.target = emptiedOther.other;
+  await emptiedOther.context.saveFile({ forcePick: true });
+  assert.equal(emptiedOther.context.canUndoLastSave(), false, "the earlier save belongs to another file");
+
+  // Saving the same text once more does not take the undo away.
+  const twice = makePicker({ onDisk: "opened text" });
+  await twice.context.saveFile();
+  await twice.context.saveFile({ forcePick: true });
+  await twice.context.undoLastSave();
+  assert.equal(twice.onDisk(), "opened text");
+
+  // Read only, or closed and reloaded while the file is being read: nothing is written.
+  for (const change of [state => { state.readOnly = true; }, state => { state.closed = true; }, state => { state.lastSave = null; }]) {
+    const changed = makePicker({ onDisk: "opened text" });
+    await changed.context.saveFile();
+    const read = changed.context.readSaveTarget;
+    changed.context.readSaveTarget = async handle => { const data = await read(handle); change(changed.state); return data; };
+    await changed.context.undoLastSave();
+    assert.equal(changed.onDisk(), "my text", String(change));
+    assert.equal(changed.state.saveInProgress, false);
+  }
+
+  // Without the status bar on screen, the notice carries the button. A save that cannot be undone keeps the message.
+  const hiddenBar = makePicker({ onDisk: "opened text" });
+  hiddenBar.context.barVisible = false;
+  await hiddenBar.context.saveFile();
+  assert.equal(hiddenBar.context.savedNotice, hiddenBar.state);
+  assert.deepEqual(hiddenBar.statuses.at(-1), { text: "", level: false });
+  empty.context.barVisible = false;
+  empty.file.data = new Uint8Array(0);
+  empty.state.buffer = new ArrayBuffer(0);
+  await empty.context.saveFile();
+  assert.equal(empty.context.savedNotice, undefined);
+  assert.deepEqual(empty.statuses.at(-1), { text: "saveDone", level: false });
+
+  // Desktop edition: the same check, with the version that was saved.
+  const makeDesktopFiles = async (contents, openPath, pickPath) => {
+    const files = new Map(Object.entries(contents).map(([path, text]) => [path, bytes(text)]));
+    const digest = data => Buffer.from(data).toString("base64");
+    const desktop = makeDesktop();
+    Object.assign(desktop.state, { directoryEntryPath: "opened.md", directoryEntryTauriPath: openPath, directoryRootPath: "C:\\root",
+      directoryRootHandle: "C:\\root", directoryRootName: "root", name: openPath.split("\\").pop(),
+      handle: { name: openPath.split("\\").pop(), tauriPath: openPath }, buffer: files.get(openPath).buffer });
+    Object.assign(desktop.context, {
+      getTauriFileHandle: path => ({ name: path.split("\\").pop(), tauriPath: path }),
+      hashFileBytes: async data => digest(data),
+      invokeTauri: async (command, args) => {
+        if (command === "desktop_save_file_dialog") return pickPath;
+        if (command === "desktop_save_target_exists") return files.has(args.path);
+        return files.get(args.path).slice().buffer;
+      },
+      invokeTauriRaw: async (_command, data, headers) => {
+        const path = headers["x-path"];
+        assert.equal(headers["x-expected-version"], files.has(path) ? digest(files.get(path)) : "new");
+        files.set(path, new Uint8Array(data).slice());
+      },
+    });
+    return { ...desktop, read: path => new TextDecoder().decode(files.get(path)), write: (path, text) => files.set(path, bytes(text)) };
+  };
+  const opened = "C:\\root\\opened.md", other = "C:\\root\\other.md";
+  const linked = await makeDesktopFiles({ [opened]: "opened text", [other]: "other file" }, opened, other);
+  const link = { ...linked.state };
+  await linked.context.saveFile({ forcePick: true });
+  assert.deepEqual([linked.read(opened), linked.read(other), linked.state.name], ["opened text", "my text", "other.md"]);
+  await linked.context.undoLastSave();
+  assert.deepEqual([linked.read(opened), linked.read(other)], ["opened text", "other file"], "both files are as they were");
+  for (const key of ["handle", "name", "directoryRootHandle", "directoryRootPath", "directoryRootName", "directoryEntryPath", "directoryEntryTauriPath", "buffer"]) {
+    assert.equal(linked.state[key], link[key], "the document belongs to its earlier file again: " + key);
+  }
+  assert.equal(linked.log.includes("tree"), true, "the folder tree marks that file again");
+  assert.equal(await linked.context.saveFile(), true);
+  assert.deepEqual([linked.read(opened), linked.read(other)], ["my text", "other file"]);
+  linked.write(opened, "other app");
+  await linked.context.undoLastSave();
+  assert.equal(linked.read(opened), "other app");
+  assert.equal(linked.context.notice.text, "undoSaveChanged");
+  // The first save of a new document to a new file has nothing to go back to.
+  const created = await makeDesktopFiles({ [opened]: "" }, opened, "C:\\root\\new.md");
+  Object.assign(created.state, { handle: null, buffer: null });
+  await created.context.saveFile();
+  assert.deepEqual([created.read("C:\\root\\new.md"), created.state.lastSave], ["my text", null]);
 }
 
 // Save failures are named by their cause. The desktop code, the browser's exception and the number
@@ -899,6 +1050,7 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   vm.runInContext(html.slice(tables, html.indexOf("function createSaveError(", tables)), page);
   vm.runInContext(/const NOTICE_KINDS = \[.*\];/.exec(html)[0], page);
   for (const name of ["showNotice", "removeNotice", "getNoticeList", "createNoticeElement", "renderNotices",
+    "getSavedAtLabel", "showSavedNotice", "canUndoLastSave", "undoLastSave", "readSaveTarget",
     "parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
     "reportSaveFailure", "focusSourceAfterSave", "runSave", "requestCloseDocument"]) {
     vm.runInContext(extractFunction(name), page);
@@ -986,6 +1138,28 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   await page.runSave({ documentId: "a" });
   assert.deepEqual(toasts.pop(), { text: "saveFailedsaveCausePermission", level: true });
 
+  // Without the status bar on screen, one notice says when the document was saved and can undo it.
+  failWith = null;
+  Object.assign(page, { Date, currentLang: "en", isTauri: false, MAX_FILE_BYTES: 1024 });
+  await page.runSave();
+  Object.assign(docs.get("b"), { savedAt: new Date(2026, 0, 2, 14, 5).getTime(), lastSave: {}, handle: {
+    requestPermission: async () => "granted", getFile: async () => { throw Object.assign(new Error("gone"), { name: "NotFoundError" }); } } });
+  page.showSavedNotice(docs.get("b"));
+  page.showSavedNotice(docs.get("b"));
+  assert.equal(area.children.length, 1);
+  assert.equal(area.children[0].attributes.role, "status");
+  assert.equal(area.children[0].children[0].children[0].textContent, "✓ savedAt");
+  await button("undoSave").click();
+  assert.deepEqual(area.children.map(element => element.children[0].textContent),
+    ["undoSaveNotDone saveCauseNotFound", "✓ savedAt "], "a failed undo says why, and the button stays");
+  assert.equal(area.children[0].attributes.role, "alert");
+  assert.equal(docs.get("b").saveInProgress, false);
+  await page.runSave();
+  assert.deepEqual(area.children.map(element => element.children[0].textContent), ["✓ savedAt "],
+    "a save that works takes the failure away");
+  page.removeNotice("saved", "b");
+  failWith = page.createSaveError("PERMISSION_DENIED", "text");
+
   // Notices for the whole app come last and stay in every document.
   const plain = kind => ({ kind, title: () => kind });
   page.showNotice(plain("lastSession"));
@@ -1014,16 +1188,23 @@ const legacySave = vm.createContext({
 });
 vm.runInContext(fs.readFileSync(new URL("../../apps/browser/lib/encoding.min.js", import.meta.url), "utf8"), legacySave);
 legacySave.Encoding = legacySave.window.Encoding;
-for (const name of ["applyLineEnding", "detectEncodingLoss", "encodeFileContent", "decodeBuffer", "hasUnreadableBytes", "saveFile"]) {
+for (const name of ["applyLineEnding", "detectEncodingLoss", "encodeFileContent", "decodeBuffer", "hasUnreadableBytes",
+  "writeSaveTarget", "createLastSave", "canUndoLastSave", "saveFile"]) {
   vm.runInContext(extractFunction(name), legacySave);
 }
 await legacySave.saveFile();
 assert.equal(new TextDecoder("shift_jis").decode(visible.bytes), "昨日\r\n今日");
-assert.equal(visible.status, "saveDone", "without the status bar on screen, a message says that the save worked");
+assert.equal(visible.status, "saveDone", "without the status bar on screen, a message says that the first save worked");
 assert.equal(visible.dirty, false);
 assert.equal(sjisDoc.unsaved, false);
-legacySave.isSaveStateVisible = () => true;
 legacySave.readSaveTarget = async () => sjisDoc.buffer;
+legacySave.source.value += "!";
+legacySave.showSavedNotice = state => { visible.notice = state; };
+await legacySave.saveFile();
+assert.equal(visible.notice, sjisDoc, "a save that can be undone is shown in a notice with the button instead");
+assert.equal(visible.status, "");
+visible.status = null;
+legacySave.isSaveStateVisible = () => true;
 await legacySave.saveFile();
 assert.equal(visible.status, "", "with the status bar on screen, no message covers it and an older one goes away");
 
@@ -1085,10 +1266,13 @@ for (const [encoding, bytes, unreadable] of [
   group.classList = { toggle: (name, on) => { if (on) group.classes.add(name); else group.classes.delete(name); } };
   const bar = vm.createContext({
     Date, currentLang: "en", saveStateGroup: group, saveStateText: { textContent: "" },
+    undoSaveBtn: { hidden: false }, activeDocumentId: "doc", removed: [],
+    removeNotice: (kind, id) => { bar.removed.push(kind + " " + id); },
     fileState: { unsaved: false, savedAt: null },
+    getDocumentState: () => bar.fileState,
     t: (_group, key) => key === "savedAt" ? "Saved {time}" : key,
   });
-  vm.runInContext(extractFunction("renderSaveState"), bar);
+  for (const name of ["getSavedAtLabel", "canUndoLastSave", "renderSaveState"]) vm.runInContext(extractFunction(name), bar);
   const shown = () => { bar.renderSaveState(); return [group.hidden, bar.saveStateText.textContent, group.classes.has("is-unsaved")]; };
   assert.deepEqual(shown(), [true, "", false], "a file that was only opened shows nothing");
   bar.fileState.unsaved = true;
@@ -1097,6 +1281,23 @@ for (const [encoding, bytes, unreadable] of [
   assert.deepEqual(shown(), [false, "● unsavedDocument", true], "typing after a save counts as unsaved");
   bar.fileState.unsaved = false;
   assert.match(shown()[1], /^✓ Saved 0?2:05\sPM$/);
+  assert.equal(bar.undoSaveBtn.hidden, true, "nothing to undo yet");
+  Object.assign(bar.fileState, { lastSave: {}, handle: {}, readOnly: false });
+  bar.removed.length = 0;
+  for (const unsaved of [false, true]) {
+    bar.fileState.unsaved = unsaved;
+    shown();
+    assert.equal(bar.undoSaveBtn.hidden, false, "Undo save stays while typing goes on");
+  }
+  assert.deepEqual(bar.removed, []);
+  for (const state of [{ readOnly: true }, { readOnly: false, handle: null }, { handle: {}, lastSave: null }]) {
+    Object.assign(bar.fileState, state);
+    shown();
+    assert.equal(bar.undoSaveBtn.hidden, true, JSON.stringify(state));
+    assert.equal(bar.removed.pop(), "saved doc", "the notice with the same button goes, too");
+  }
+  assert.match(extractFunction("setLoadedMarkdown"), /fileState\.lastSave = null;/, "another text has no save to undo");
+  assert.match(extractFunction("markDocumentsDeleted"), /state\.handle = null;\s*state\.lastSave = null;/);
   assert.match(extractFunction("setDirtyState"), /fileState\.unsaved = isDirty;\s*renderSaveState\(\);/,
     "every change of the unsaved mark, tab and language redraws it");
 }

@@ -2158,6 +2158,9 @@
       flex-shrink: 0;
     }
     .save-state {
+      display: flex;
+      align-items: center;
+      gap: 6px;
       min-height: 22px;
       color: var(--text);
       font-weight: 700;
@@ -2169,6 +2172,28 @@
     }
     .save-state[hidden] {
       display: none;
+    }
+    .save-state button {
+      height: 22px;
+      padding: 0 8px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--btn-bg);
+      color: var(--text);
+      font: inherit;
+      font-weight: 400;
+      line-height: 20px;
+      cursor: pointer;
+    }
+    .save-state button[hidden] {
+      display: none;
+    }
+    .save-state button:hover {
+      border-color: var(--accent);
+    }
+    .save-state button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
     }
     .status-encoding-select,
     .status-lineending-select {
@@ -5402,6 +5427,7 @@
         <div class="file-status-bar" id="fileStatusBar" style="display:none">
           <div id="saveStateGroup" class="save-state" hidden>
             <span id="saveStateText"></span>
+            <button id="undoSaveBtn" type="button" hidden></button>
           </div>
           <select id="encodingSelect" class="status-encoding-select" disabled>
             <option value="auto">Auto</option>
@@ -5698,6 +5724,7 @@
       const fileStatusBar = document.getElementById("fileStatusBar");
       const saveStateGroup = document.getElementById("saveStateGroup");
       const saveStateText = document.getElementById("saveStateText");
+      const undoSaveBtn = document.getElementById("undoSaveBtn");
       const totalLinesStatus = document.getElementById("totalLinesStatus");
       const byteCountStatus = document.getElementById("byteCountStatus");
       const charCountStatus = document.getElementById("charCountStatus");
@@ -5881,7 +5908,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 ## How It Works
 
 
-Edits on the left source pane update the right preview pane in real time. \`Save (Overwrite)\` writes back to the original file without asking, and the left end of the status bar shows \`● Unsaved\` or the time you saved. The app still stops and asks when saving would lose characters, and it does not overwrite a file that another app has changed. You can also open a single file without choosing a folder.
+Edits on the left source pane update the right preview pane in real time. \`Save (Overwrite)\` writes back to the original file without asking, and the left end of the status bar shows \`● Unsaved\` or the time you saved. The app still stops and asks when saving would lose characters, and it does not overwrite a file that another app has changed. \`Undo save\` next to that time puts the file back to how it was before the last save and keeps the text on screen. You can also open a single file without choosing a folder.
 
 In edit mode, use \`Ctrl/Cmd+F\` to open the floating find bar and \`Ctrl/Cmd+H\` or \`Ctrl/Cmd+R\` to expand replace controls. \`Enter\` moves to the next match, \`Shift+Enter\` moves to the previous match, and \`Esc\` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. \`(?<=foo)bar\`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
 
@@ -6127,7 +6154,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 ## 使い方の流れ
 
 
-左側のソースを編集すると右側のプレビューに即時反映され、\`保存（上書き）\` を押すと、確認なしで元のファイルへ書き戻します。ステータスバーの左端に \`● 未保存\` か、保存した時刻が出ます。保存すると文字が失われるときは、止まって確認します。ほかのアプリが書き換えたファイルは、上書きしません。単体ファイルだけを開くこともできます。
+左側のソースを編集すると右側のプレビューに即時反映され、\`保存（上書き）\` を押すと、確認なしで元のファイルへ書き戻します。ステータスバーの左端に \`● 未保存\` か、保存した時刻が出ます。保存すると文字が失われるときは、止まって確認します。ほかのアプリが書き換えたファイルは、上書きしません。時刻の横の \`保存前に戻す\` を押すと、ファイルだけが直前の保存の前に戻り、画面の文章は残ります。単体ファイルだけを開くこともできます。
 
 編集モードでは \`Ctrl/Cmd+F\` でフローティング検索バーを開き、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
 
@@ -6434,6 +6461,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           hasContent: false,              // 旧: hasContent（true after new/open/file load）
           emptiedByPicker: false,         // true while the save dialog has left the file on disk empty
           savedAt: null,                  // when this text was last saved (Date.now()), shown in the status bar
+          lastSave: null,                 // what undoLastSave puts back: the file as it was before the last save
           viewMode: "markdown",           // 旧: currentFileViewMode（"markdown" | "plain"）
           previewAutoCollapsed: false,    // 旧: previewAutoCollapsed（true while a non-Markdown file is loaded）
           baselineText: "",               // last loaded/saved text for unsaved diff
@@ -6553,6 +6581,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         state.loadGeneration += 1;
         state.renderGeneration += 1;
         state.buffer = null;
+        state.lastSave = null;
         state.undoStack.length = 0;
         state.redoStack.length = 0;
         documentStates.delete(documentId);
@@ -6737,6 +6766,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.noticeDetails": ["Details", "詳しく", "詳細資訊", "详细信息", "Detalles", "Einzelheiten", "자세히", "Detalhes", "Подробнее", "Chi tiết", "Détails", "Dettagli", "Rincian"],
         "ui.saveAgain": ["Save again", "もう一度保存", "再儲存一次", "再次保存", "Volver a guardar", "Erneut speichern", "다시 저장", "Salvar novamente", "Сохранить ещё раз", "Lưu lại", "Enregistrer à nouveau", "Salva di nuovo", "Simpan lagi"],
         "ui.savedAt": ["Saved {time}", "保存しました {time}", "已儲存 {time}", "已保存 {time}", "Guardado {time}", "Gespeichert {time}", "저장됨 {time}", "Salvo {time}", "Сохранено {time}", "Đã lưu {time}", "Enregistré {time}", "Salvato {time}", "Tersimpan {time}"],
+        "ui.undoSave": ["Undo save", "保存前に戻す", "還原到儲存前", "恢复到保存前", "Deshacer el guardado", "Speichern rückgängig machen", "저장 전으로 되돌리기", "Desfazer o salvamento", "Вернуть до сохранения", "Hoàn tác lần lưu", "Revenir avant l’enregistrement", "Torna a prima del salvataggio", "Kembalikan ke sebelum disimpan"],
         "ui.unsavedDocument": ["Unsaved", "未保存", "未儲存", "未保存", "Sin guardar", "Nicht gespeichert", "저장되지 않음", "Não salvo", "Не сохранено", "Chưa lưu", "Non enregistré", "Non salvato", "Belum disimpan"],
         "ui.saveAndClose": ["Save and close", "保存して閉じる", "儲存並關閉", "保存并关闭", "Guardar y cerrar", "Speichern und schließen", "저장하고 닫기", "Salvar e fechar", "Сохранить и закрыть", "Lưu và đóng", "Enregistrer et fermer", "Salva e chiudi", "Simpan dan tutup"],
         "ui.discardAndClose": ["Discard and close", "破棄して閉じる", "捨棄並關閉", "放弃并关闭", "Descartar y cerrar", "Verwerfen und schließen", "저장하지 않고 닫기", "Descartar e fechar", "Закрыть без сохранения", "Bỏ thay đổi và đóng", "Fermer sans enregistrer", "Scarta e chiudi", "Buang dan tutup"],
@@ -7353,6 +7383,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.saveCauseNotFound": ["The original file cannot be found.", "元のファイルが見つかりません。", "找不到原始檔案。", "找不到原文件。", "No se encuentra el archivo original.", "Die Originaldatei wurde nicht gefunden.", "원본 파일을 찾을 수 없습니다.", "O arquivo original não foi encontrado.", "Исходный файл не найден.", "Không tìm thấy tệp gốc.", "Le fichier d’origine est introuvable.", "Il file originale non è stato trovato.", "Berkas asli tidak ditemukan."],
         "status.saveCauseDiskFull": ["There is not enough free space.", "保存先の空きが足りません。", "儲存位置的可用空間不足。", "保存位置的可用空间不足。", "No hay suficiente espacio libre.", "Es ist nicht genug Speicherplatz frei.", "저장할 공간이 부족합니다.", "Não há espaço livre suficiente.", "Недостаточно свободного места.", "Không đủ dung lượng trống.", "L’espace libre est insuffisant.", "Lo spazio libero non è sufficiente.", "Ruang kosong tidak cukup."],
         "status.saveCauseNotAuthorized": ["The app is no longer allowed to use this folder. Open the folder again, then save.", "このフォルダを使う許可が切れています。フォルダを開き直してから、もう一度保存してください。", "使用此資料夾的許可已失效。請重新開啟資料夾，然後再儲存一次。", "使用此文件夹的许可已失效。请重新打开文件夹，然后再保存一次。", "La aplicación ya no tiene permiso para usar esta carpeta. Vuelve a abrirla y guarda de nuevo.", "Die App darf diesen Ordner nicht mehr verwenden. Öffnen Sie den Ordner erneut und speichern Sie dann.", "이 폴더를 사용할 권한이 없어졌습니다. 폴더를 다시 연 뒤 저장하세요.", "O aplicativo não tem mais permissão para usar esta pasta. Abra a pasta novamente e salve.", "У приложения больше нет доступа к этой папке. Откройте папку ещё раз и сохраните документ.", "Ứng dụng không còn được phép dùng thư mục này. Hãy mở lại thư mục rồi lưu.", "L’application n’est plus autorisée à utiliser ce dossier. Ouvrez-le à nouveau, puis enregistrez.", "L’app non è più autorizzata a usare questa cartella. Riapri la cartella e poi salva.", "Aplikasi tidak lagi diizinkan memakai folder ini. Buka lagi foldernya, lalu simpan."],
+        "status.undoSaveDone": ["The file is back to how it was before the save. The text on screen was kept.", "ファイルを保存前の中身に戻しました。画面の文章はそのままです。", "已將檔案還原到儲存前的內容。畫面上的文字保持不變。", "已将文件恢复到保存前的内容。屏幕上的文字保持不变。", "El archivo volvió a estar como antes de guardar. El texto en pantalla se conserva.", "Die Datei ist wieder auf dem Stand vor dem Speichern. Der Text auf dem Bildschirm bleibt erhalten.", "파일을 저장 전 내용으로 되돌렸습니다. 화면의 글은 그대로입니다.", "O arquivo voltou a ser como era antes de salvar. O texto na tela foi mantido.", "Файл снова такой, каким был до сохранения. Текст на экране остался.", "Tệp đã trở lại như trước khi lưu. Văn bản trên màn hình vẫn giữ nguyên.", "Le fichier est redevenu tel qu’avant l’enregistrement. Le texte à l’écran est conservé.", "Il file è tornato com’era prima del salvataggio. Il testo sullo schermo è rimasto.", "Berkas sudah kembali seperti sebelum disimpan. Teks di layar tetap ada."],
+        "status.undoSaveNotDone": ["{name} was not put back to how it was before the save.", "「{name}」を保存前に戻していません。", "「{name}」未還原到儲存前。", "“{name}”未恢复到保存前。", "No se ha deshecho el guardado de {name}.", "Das Speichern von {name} wurde nicht rückgängig gemacht.", "{name} 문서를 저장 전으로 되돌리지 않았습니다.", "O salvamento de {name} não foi desfeito.", "Документ {name} не возвращён к состоянию до сохранения.", "Chưa hoàn tác lần lưu {name}.", "{name} n’est pas revenu à son état d’avant l’enregistrement.", "{name} non è tornato com’era prima del salvataggio.", "{name} tidak dikembalikan ke keadaan sebelum disimpan."],
+        "status.undoSaveChanged": ["Another app has changed the file since that save.", "保存した後に、ほかのアプリがファイルを書き換えています。", "儲存之後，其他應用程式變更了此檔案。", "保存之后，其他应用更改了此文件。", "Otra aplicación ha cambiado el archivo después de guardarlo.", "Eine andere App hat die Datei seit dem Speichern geändert.", "저장한 뒤에 다른 앱이 파일을 변경했습니다.", "Outro aplicativo alterou o arquivo depois do salvamento.", "После сохранения файл изменило другое приложение.", "Ứng dụng khác đã thay đổi tệp sau lần lưu đó.", "Une autre application a modifié le fichier depuis cet enregistrement.", "Un’altra app ha modificato il file dopo quel salvataggio.", "Aplikasi lain sudah mengubah berkas ini setelah disimpan."],
         "status.permissionDenied": ["Write permission was not granted.", "書き込み権限が許可されなかったため、保存できませんでした。", "未獲得寫入權限。", "未获得写入权限。", "No se concedió permiso de escritura.", "Schreibberechtigung wurde nicht erteilt.", "쓰기 권한이 허용되지 않았습니다.", "A permissao de escrita nao foi concedida.", "Разрешение на запись не предоставлено.", "Quyền ghi chưa được cấp.", "L'autorisation d'écriture n'a pas été accordée.", "Autorizzazione di scrittura non concessa.", "Izin tulis tidak diberikan."],
         "status.saveHint": ["{name} already has content. Overwrite it?", "「{name}」には、すでに中身があります。上書きしますか？", "「{name}」已有內容。要覆寫嗎？", "“{name}”已有内容。要覆盖吗？", "{name} ya tiene contenido. ¿Quieres sobrescribirlo?", "{name} hat bereits Inhalt. Überschreiben?", "{name} 파일에 이미 내용이 있습니다. 덮어쓸까요?", "{name} já tem conteúdo. Substituir?", "В файле {name} уже есть содержимое. Перезаписать?", "{name} đã có nội dung. Ghi đè?", "{name} a déjà un contenu. L’écraser ?", "{name} ha già un contenuto. Sovrascriverlo?", "{name} sudah memiliki isi. Timpa?"],
         "status.unreadableBytesWarning": ["Some characters in this file could not be read. After saving, those parts cannot be recovered. Continue saving?", "このファイルには読めない文字がありました。保存すると、その部分は元に戻せません。保存を続けますか？", "此檔案中有無法讀取的字元。儲存後，這些部分將無法復原。是否繼續儲存？", "此文件中有无法读取的字符。保存后，这些部分将无法恢复。是否继续保存？", "Este archivo contiene caracteres que no se pudieron leer. Después de guardar, esas partes no se podrán recuperar. ¿Continuar guardando?", "Einige Zeichen dieser Datei konnten nicht gelesen werden. Nach dem Speichern lassen sie sich nicht wiederherstellen. Trotzdem speichern?", "이 파일에 읽을 수 없는 문자가 있습니다. 저장하면 그 부분은 되돌릴 수 없습니다. 계속 저장할까요?", "Alguns caracteres deste arquivo não puderam ser lidos. Depois de salvar, essas partes não poderão ser recuperadas. Continuar salvando?", "Некоторые символы в этом файле не удалось прочитать. После сохранения их нельзя будет восстановить. Продолжить сохранение?", "Một số ký tự trong tệp này không đọc được. Sau khi lưu, không thể khôi phục các phần đó. Tiếp tục lưu?", "Certains caractères de ce fichier n’ont pas pu être lus. Après l’enregistrement, ces parties ne pourront plus être récupérées. Continuer l’enregistrement ?", "Alcuni caratteri di questo file non sono stati letti. Dopo il salvataggio, quelle parti non potranno essere recuperate. Continuare a salvare?", "Beberapa karakter di berkas ini tidak dapat dibaca. Setelah disimpan, bagian itu tidak dapat dikembalikan. Lanjutkan menyimpan?"],
@@ -8721,6 +8754,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           preview.classList.add("hint");
           preview.textContent = t("preview", "initial");
         }
+        undoSaveBtn.textContent = t("ui", "undoSave");
         setDirtyState(fileState.unsaved);
         renderNotices();
         if (!fileState.hasContent) {
@@ -11476,7 +11510,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         updateFileStatusBarVisibility();
         fileState.unsaved = false;
         fileState.savedAt = null;
+        fileState.lastSave = null;
         removeNotice("saveFailed", activeDocumentId);
+        removeNotice("undoFailed", activeDocumentId);
         setBaselineText(text);
         setReadOnlyMode(false);
         setDirtyState(false);
@@ -12081,7 +12117,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       // 閉じるまで残る知らせ（タブの下の帯）。すぐ消えてよい知らせは setStatus を使う。
       // 上から出す順。ここに無い種類は使わない。
-      const NOTICE_KINDS = ["saveFailed", "fileChanged", "recovery", "lastSession"];
+      const NOTICE_KINDS = ["saveFailed", "undoFailed", "fileChanged", "saved", "recovery", "lastSession"];
 
       // documentId を付けると、その文書が前にあるときだけ出る。付けなければ、いつも出る。
       // title・text・actions[].label は文を返す関数で渡す（言語を替えたときに読み直す）。
@@ -12118,7 +12154,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function createNoticeElement(notice, onClose) {
         const element = document.createElement("div");
-        const isError = notice.kind === "saveFailed";
+        const isError = notice.kind === "saveFailed" || notice.kind === "undoFailed";
         element.className = `notice${isError ? " is-error" : ""}`;
         element.setAttribute("role", isError ? "alert" : "status");
         const text = document.createElement("span");
@@ -12248,16 +12284,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setUiTooltip(saveAsBtn, titleText);
       }
 
-      // 下の帯の左端。保存した時刻は、次に直すまで出す。
+      function getSavedAtLabel(savedAt) {
+        const time = new Date(savedAt).toLocaleTimeString(currentLang, { hour: "2-digit", minute: "2-digit" });
+        return `✓ ${t("ui", "savedAt").replace("{time}", time)}`;
+      }
+
+      // 下の帯の左端。保存した時刻は、次に直すまで出す。「保存前に戻す」は、続きを打っても残す。
       function renderSaveState() {
         const { unsaved, savedAt } = fileState;
         let text = "";
         if (unsaved) {
           text = `● ${t("ui", "unsavedDocument")}`;
         } else if (savedAt) {
-          const time = new Date(savedAt).toLocaleTimeString(currentLang, { hour: "2-digit", minute: "2-digit" });
-          text = `✓ ${t("ui", "savedAt").replace("{time}", time)}`;
+          text = getSavedAtLabel(savedAt);
         }
+        const canUndo = canUndoLastSave();
+        undoSaveBtn.hidden = !canUndo;
+        if (!canUndo) removeNotice("saved", activeDocumentId);
         saveStateText.textContent = text;
         saveStateGroup.classList.toggle("is-unsaved", !!unsaved);
         saveStateGroup.hidden = !text;
@@ -13682,6 +13725,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         try {
           if (!await saveFile({ documentId, forcePick: !!options.forcePick })) return false;
           removeNotice("saveFailed", documentId);
+          removeNotice("undoFailed", documentId);
           return true;
         } catch (err) {
           if (options.showDocumentOnFailure) selectDocumentTab(documentId);
@@ -13708,6 +13752,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           throw err;
         }
+      }
+
+      // 書く直前にもう一度、今の中身が expected と同じかを確かめる。違えば書かずに FILE_CHANGED になる。
+      async function writeSaveTarget(handle, bytes, expected) {
+        if (isTauri && handle.tauriPath) {
+          await invokeTauriRaw("desktop_write_file_bytes", bytes, {
+            [TAURI_RAW_PATH_HEADER]: encodeTauriPathHeader(handle.tauriPath),
+            "x-expected-version": expected === null ? "new" : await hashFileBytes(expected)
+          });
+        } else await writeFileHandleBytes(handle, bytes, expected);
       }
 
       async function readSaveTarget(handle) {
@@ -13784,8 +13838,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             throw createSaveError("FILE_NOT_FOUND", t("status", "saveCauseNotFound"));
           }
           const emptiedByPicker = target.emptiedByPicker && original?.byteLength === 0;
-          if (handleState.existing && original !== null && target.buffer && !emptiedByPicker &&
-              !equalFileBytes(original, target.buffer)) {
+          const changedElsewhere = handleState.existing && original !== null && target.buffer && !emptiedByPicker &&
+            !equalFileBytes(original, target.buffer);
+          if (changedElsewhere) {
             if (!handleState.pickedOpenFile) throw createSaveError("FILE_CHANGED", editingText("conflict"));
             const question = t("status", "changedElsewhereConfirm").replace("{name}", () => destination.name);
             if (!await openConfirmDialog("", question)) {
@@ -13806,13 +13861,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           if (!getDocumentState(saveDocumentId) || target.readOnly) return;
           const bytes = encodeFileContent(snapshot.text, snapshot.encoding, snapshot.bom, snapshot.lineEnding);
-          if (isTauri && destination.tauriPath) {
-            await invokeTauriRaw("desktop_write_file_bytes", bytes, {
-              [TAURI_RAW_PATH_HEADER]: encodeTauriPathHeader(destination.tauriPath),
-              "x-expected-version": original === null ? "new" : await hashFileBytes(original)
-            });
-          } else await writeFileHandleBytes(destination, bytes, original);
+          await writeSaveTarget(destination, bytes, original);
           if (!getDocumentState(saveDocumentId)) return true;
+          // 同じ中身をもう一度保存しただけなら、その前の保存をまだ戻せる。
+          if (!handleState.existing || !equalFileBytes(original, bytes)) {
+            target.lastSave = createLastSave(target, original, { linked: handleState.existing, changedElsewhere });
+          }
           if (!handleState.existing) {
             const dir = destination.tauriPath ? getPathDirectoryName(destination.tauriPath) : "";
             Object.assign(target, { handle: destination, name: destination.name,
@@ -13836,9 +13890,83 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             if (!target.unsaved) setEncodingSelectValue(target.encoding);
             setDirtyState(target.unsaved);
             // 下の帯に時刻が出る。前のお知らせが残っていれば、ここで消す。
-            setStatus(isSaveStateVisible() ? "" : t("status", forcePick ? "saveAsDone" : "saveDone"), false);
+            const visible = isSaveStateVisible();
+            const undoable = !visible && canUndoLastSave(target);
+            if (undoable) showSavedNotice(target);
+            else removeNotice("saved", saveDocumentId);
+            setStatus(visible || undoable ? "" : t("status", forcePick ? "saveAsDone" : "saveDone"), false);
           } else renderDocumentTabs();
           return true;
+        } finally { state.saveInProgress = false; }
+      }
+
+      // 「保存前に戻す」が戻す物。直前の保存 1 回分だけ持つ。保存前が無いか空のときは、戻す物が無い。
+      // state は、保存した後の値に替える前の物を渡す。
+      function createLastSave(state, original, { linked, changedElsewhere }) {
+        if (!original?.byteLength) return null;
+        if (linked) {
+          return { bytes: original, buffer: original, link: null,
+            baselineText: changedElsewhere ? decodeMarkdownBuffer(original).text : state.baselineText };
+        }
+        // 保存で別のファイルにつながり替わる。戻すときは、前のファイルへつなぎ直す。
+        const { handle, name, directoryRootHandle, directoryRootPath, directoryRootName, directoryEntryPath, directoryEntryTauriPath } = state;
+        return { bytes: original, buffer: state.buffer, baselineText: state.baselineText,
+          link: { handle, name, directoryRootHandle, directoryRootPath, directoryRootName, directoryEntryPath, directoryEntryTauriPath } };
+      }
+
+      function canUndoLastSave(state = getDocumentState()) {
+        return !!(state?.lastSave && state.handle && !state.readOnly && !state.emptiedByPicker);
+      }
+
+      // 下の帯が見えない表示で保存したときの知らせ。戻すボタンを、押せる所に出す。
+      function showSavedNotice(state) {
+        const { id: documentId, savedAt } = state;
+        showNotice({
+          kind: "saved", documentId, title: () => getSavedAtLabel(savedAt),
+          actions: [{ label: () => t("ui", "undoSave"), run: () => undoLastSave(documentId) }],
+        });
+      }
+
+      // ファイルの中身だけを、直前の保存の前へ戻す。画面の文章と、文字コード・BOM・改行の欄は変えない。
+      // 保存した後にファイルがほかで変わっていたら、書かない。
+      async function undoLastSave(documentId = activeDocumentId) {
+        const state = getDocumentState(documentId);
+        if (!canUndoLastSave(state) || state.saveInProgress) return;
+        const { lastSave, handle, buffer: written } = state;
+        state.saveInProgress = true;
+        try {
+          if (!isTauri && await handle.requestPermission({ mode: "readwrite" }) !== "granted") {
+            throw createSaveError("PERMISSION_DENIED", t("status", "saveCausePermission"));
+          }
+          const current = await readSaveTarget(handle);
+          if (current === null) throw createSaveError("FILE_NOT_FOUND", t("status", "saveCauseNotFound"));
+          if (!equalFileBytes(current, written)) throw createSaveError("FILE_CHANGED", t("status", "undoSaveChanged"));
+          // 待つ間に、閉じた・読み直した・読み取りに替えた。
+          if (state.closed || state.lastSave !== lastSave || !canUndoLastSave(state)) return;
+          await writeSaveTarget(handle, new Uint8Array(lastSave.bytes), written);
+          if (state.closed) return;
+          // buffer も戻す。ファイルと違うままだと、次の保存が「ほかで変わった」と断られる。
+          Object.assign(state, lastSave.link, { buffer: lastSave.buffer, baselineText: lastSave.baselineText,
+            lastSave: null, savedAt: null, unsaved: true });
+          removeNotice("undoFailed", documentId);
+          if (documentId !== activeDocumentId) {
+            renderDocumentTabs();
+            return;
+          }
+          if (lastSave.link) {
+            setAppDocumentTitle(state.name || null);
+            syncDirectorySelectionForDocument(state);
+          }
+          setDirtyState(true);
+          setStatus(t("status", "undoSaveDone"), false);
+          focusSourceAfterSave(documentId);
+        } catch (err) {
+          showNotice({
+            kind: "undoFailed", documentId,
+            title: () => t("status", "undoSaveNotDone").replace("{name}", () => getDocumentTabLabel(state)),
+            text: () => getSaveErrorCode(err) === "FILE_CHANGED" ? t("status", "undoSaveChanged") : describeSaveError(err),
+            details: getSaveErrorDetails(err),
+          });
         } finally { state.saveInProgress = false; }
       }
 
@@ -14786,6 +14914,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const browserMatch = !isTauri && entry.kind === "file" && state.handle === entry.fileHandle;
           if (!displayMatch && !tauriMatch && !tauriEntryMatch && !browserMatch) continue;
           state.handle = null;
+          state.lastSave = null;
           state.directoryEntryPath = "";
           state.directoryEntryTauriPath = "";
           if (state.id === activeDocumentId) {
@@ -17340,6 +17469,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         runSave({ forcePick: true });
       });
 
+      undoSaveBtn.addEventListener("click", () => {
+        undoLastSave();
+      });
+
       encodingSelect.addEventListener("change", async () => {
         // BUG-TABS-ASYNC-ENCODING-001: 確認/描画待ちの間に document tab が切り替わる、または
         // 対象文書が閉じられると、その後の decode 結果を無関係な文書へ書き込んでしまう。
@@ -18297,6 +18430,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           { id: "folder", label: t("ui", "cmdFolder"), shortcut: "", run: () => folderBtn.click() },
           { id: "save", label: t("ui", "cmdSave"), shortcut: "Ctrl+S", run: () => { if (!saveBtn.disabled) saveBtn.click(); } },
           { id: "saveAs", label: t("ui", "cmdSaveAs"), shortcut: "Ctrl+Shift+S", run: () => { if (!saveAsBtn.disabled) saveAsBtn.click(); } },
+          ...(canUndoLastSave() ? [{ id: "undoSave", label: t("ui", "undoSave"), shortcut: "", run: () => undoLastSave() }] : []),
           { id: "find", label: t("ui", "cmdFind"), shortcut: "Ctrl+F", run: () => openFindBar(false) },
           { id: "replace", label: t("ui", "cmdReplace"), shortcut: "Ctrl+H", run: () => openFindBar(true) },
           { id: "folderSearch", label: t("ui", "readingSearch"), shortcut: "", run: openReadingSearch },

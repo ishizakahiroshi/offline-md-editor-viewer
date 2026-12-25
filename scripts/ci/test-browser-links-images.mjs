@@ -269,6 +269,9 @@ async function runLinkVmSuite({ isTauri }) {
 
   const code = [
     extractFunction("hasPngSignature"),
+    extractFunction("getSupportedLocalImageMime"),
+    extractFunction("hasValidImageSignature"),
+    extractFunction("readLocalImageWithReason"),
     extractFunction("readLocalPng"),
     extractFunction("inspectWorkspaceReference"),
     extractFunction("getRelativeLinkPathPart"),
@@ -293,7 +296,7 @@ async function runLinkVmSuite({ isTauri }) {
   ].join("\n");
 
   vm.runInContext(
-    `${code}\nthis.api = { readLocalPng, handleWorkspaceRelativeLinkClick, handleUnsupportedLinkClick, relinkOpenDocumentsToCurrentDirectory, documentBelongsToCurrentDirectory };`,
+    `${code}\nthis.api = { readLocalPng, readLocalImageWithReason, hasValidImageSignature, getSupportedLocalImageMime, handleWorkspaceRelativeLinkClick, handleUnsupportedLinkClick, relinkOpenDocumentsToCurrentDirectory, documentBelongsToCurrentDirectory };`,
     ctx
   );
 
@@ -405,7 +408,60 @@ async function runLinkVmSuite({ isTauri }) {
 
 await runLinkVmSuite({ isTauri: false });
 await runLinkVmSuite({ isTauri: true });
-console.log("OK static & VM relative link resolution, collapsed folder expansion, 4 error messages, relinking, 50%.md, and wider image root (Browser + Desktop)");
+
+// --- 2b. VM tests for image format signatures & data-URL base64 length measurement ---
+{
+  const readmeEn = fs.readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+  const readmeJa = fs.readFileSync(new URL("../../README.ja.md", import.meta.url), "utf8");
+  assert.ok(readmeEn.includes("PNG, JPEG, GIF, and WebP"), "README.md documents supported local image formats");
+  assert.ok(html.includes("PNG, JPEG, GIF, and WebP"), "embedded README_EN documents supported local image formats");
+  assert.ok(readmeJa.includes("PNG・JPEG・GIF・WebP"), "README.ja.md documents supported local image formats");
+  assert.ok(html.includes("PNG・JPEG・GIF・WebP"), "embedded README_JA documents supported local image formats");
+
+  const ctx = vm.createContext({
+    Uint8Array, String, RegExp,
+    pngSignature: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  });
+  const code = [
+    "const DATA_IMAGE_BASE64_RE = /data:image\\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi;",
+    "const PREVIEW_DATA_IMAGE_TOTAL_LIMIT_CHARS = 8000000;",
+    extractFunction("hasPngSignature"),
+    extractFunction("getSupportedLocalImageMime"),
+    extractFunction("hasValidImageSignature"),
+    extractFunction("measureAndStripDataImages"),
+  ].join("\n");
+  vm.runInContext(`${code}\nthis.api = { getSupportedLocalImageMime, hasValidImageSignature, measureAndStripDataImages };`, ctx);
+
+  assert.equal(ctx.api.getSupportedLocalImageMime("a.png"), "image/png");
+  assert.equal(ctx.api.getSupportedLocalImageMime("a.JPG"), "image/jpeg");
+  assert.equal(ctx.api.getSupportedLocalImageMime("a.jpeg"), "image/jpeg");
+  assert.equal(ctx.api.getSupportedLocalImageMime("a.gif"), "image/gif");
+  assert.equal(ctx.api.getSupportedLocalImageMime("a.webp"), "image/webp");
+  assert.equal(ctx.api.getSupportedLocalImageMime("a.bmp"), "");
+
+  assert.equal(ctx.api.hasValidImageSignature(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), "image/png"), true);
+  assert.equal(ctx.api.hasValidImageSignature(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), "image/jpeg"), true);
+  assert.equal(ctx.api.hasValidImageSignature(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]), "image/gif"), true);
+  assert.equal(ctx.api.hasValidImageSignature(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]), "image/webp"), true);
+  assert.equal(ctx.api.hasValidImageSignature(new Uint8Array([0x3c, 0x73, 0x76, 0x67]), "image/jpeg"), false, "forged bytes rejected");
+
+  const doc14k = `# Short\n\n![img](data:image/png;base64,${"A".repeat(14500)})\n\nLine 5\nLine 6\nLine 7\nLine 8\n`;
+  const m14k = ctx.api.measureAndStripDataImages(doc14k);
+  assert.ok(m14k.dataImageTotalChars > 14500, "counts base64 payload chars");
+  assert.ok(m14k.measuredText.split("\n").every((l) => l.length < 12000), "excludes base64 image from line length limit");
+
+  const plainLongLine = `# Long\n\n${"x".repeat(12500)}\n`;
+  const mLong = ctx.api.measureAndStripDataImages(plainLongLine);
+  assert.ok(mLong.measuredText.split("\n").some((l) => l.length > 12000), "plain long line still exceeds 12,000 chars");
+
+  const hugeBase64 = `# Huge\n\n![img](data:image/png;base64,${"A".repeat(8000500)})\n\nReadable body\n`;
+  const mHuge = ctx.api.measureAndStripDataImages(hugeBase64);
+  assert.ok(mHuge.dataImageTotalChars > 8000000, "detects > 8,000,000 base64 chars");
+  assert.ok(mHuge.strippedMarkdown.includes("Readable body"), "stripped markdown keeps readable text");
+  assert.ok(mHuge.strippedMarkdown.length < 200, "stripped markdown drops huge payload");
+}
+
+console.log("OK static & VM relative link resolution, image format signatures, base64 limits, relinking, 50%.md, and wider image root (Browser + Desktop)");
 
 // --- 3. Optional headless Chromium end-to-end tests ---
 function parseChromiumArg() {
@@ -680,6 +736,350 @@ try {
   assert.ok(res.outsideStatus.length > 0 && res.outsideStatus !== res.missingStatus, `outside link shows distinct message: ${res.outsideStatus}`);
   assert.equal(res.pctOpened, true, "50%.md opens via relative link");
   console.log("OK Chromium relative link E2E (notice + Open folder, collapsed expand, 50%.md, distinct errors, wider image root)");
+
+  // Scenario B: Local image formats (PNG/JPEG/GIF/WebP), inline reason placeholders, sibling .jpg compatibility, base64 limits, copy/print/find exclusion, and stale doc isolation
+  const validJpegBytes = Buffer.from(
+    "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=",
+    "base64"
+  );
+  const validGifBytes = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+  const validWebpBytes = Buffer.from("UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=", "base64");
+
+  const imagesHeadScript = `
+(() => {
+  try { Object.defineProperty(window, "indexedDB", { value: undefined, configurable: true }); } catch {}
+  const b64ToU8 = (s) => {
+    const bin = atob(s);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  };
+  const pngBytes = b64ToU8("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=");
+  const jpgBytes = b64ToU8("${validJpegBytes.toString("base64")}");
+  const gifBytes = b64ToU8("${validGifBytes.toString("base64")}");
+  const webpBytes = b64ToU8("${validWebpBytes.toString("base64")}");
+
+  function makeFileHandle(fullPath, content, mime = "text/markdown") {
+    const name = fullPath.split("/").pop();
+    const bytes = content instanceof Uint8Array ? content : new TextEncoder().encode(content);
+    return {
+      kind: "file",
+      name,
+      __fullPath: fullPath,
+      async isSameEntry(other) { return !!other && other.__fullPath === fullPath; },
+      async queryPermission() { return "granted"; },
+      async requestPermission() { return "granted"; },
+      async getFile() {
+        return {
+          name,
+          size: bytes.length,
+          type: mime,
+          lastModified: Date.now(),
+          slice(start, end, type) { return new Blob([bytes.slice(start, end)], { type: type || mime }); },
+          async arrayBuffer() { return bytes.slice().buffer; },
+          async text() { return new TextDecoder().decode(bytes); },
+        };
+      },
+    };
+  }
+  function makeDirHandle(prefix, childrenSpec) {
+    const name = prefix.split("/").pop() || "root";
+    return {
+      kind: "directory",
+      name,
+      __prefix: prefix,
+      async isSameEntry(other) { return !!other && other.__prefix === prefix; },
+      async queryPermission() { return "granted"; },
+      async requestPermission() { return "granted"; },
+      async *values() { for (const child of childrenSpec) yield child; },
+      async resolve(target) {
+        if (!target) return null;
+        const tp = target.kind === "file" ? target.__fullPath : target.__prefix;
+        if (!tp || !tp.startsWith(prefix + "/")) return null;
+        return tp.slice(prefix.length + 1).split("/");
+      },
+      async getDirectoryHandle(seg) {
+        const found = childrenSpec.find((c) => c.kind === "directory" && c.name === seg);
+        if (found) return found;
+        const err = new Error("NotFoundError"); err.name = "NotFoundError"; throw err;
+      },
+      async getFileHandle(seg) {
+        const found = childrenSpec.find((c) => c.kind === "file" && c.name === seg);
+        if (found) return found;
+        const err = new Error("NotFoundError"); err.name = "NotFoundError"; throw err;
+      },
+    };
+  }
+
+  // Build an embedded 14,500+ char valid-ish data:image/png;base64 payload (valid PNG header + padding)
+  const paddedPng = new Uint8Array(11000);
+  paddedPng.set(pngBytes);
+  let binStr = "";
+  for (let i = 0; i < paddedPng.length; i++) binStr += String.fromCharCode(paddedPng[i]);
+  const bigDataUrl = "data:image/png;base64," + btoa(binStr);
+
+  const photoDocMd = [
+    "# Photo Guide",
+    "",
+    "Visible text stays readable.",
+    "",
+    "![Local PNG](img/pic.png)",
+    "![Local JPG](img/pic.jpg)",
+    "![Local GIF](img/pic.gif)",
+    "![Local WebP](img/pic.webp)",
+    "![Missing One](img/missing.png)",
+    "![Remote One](https://example.invalid/net.png)",
+    "![Inline Data](" + bigDataUrl + ")",
+    "",
+  ].join("\\n");
+
+  const docHandle = makeFileHandle("/photos/photo-doc.md", photoDocMd);
+  const otherDocHandle = makeFileHandle("/photos/clean-doc.md", "# Clean Doc\\n\\nNo images here.\\n");
+  const imgDir = makeDirHandle("/photos/img", [
+    makeFileHandle("/photos/img/pic.png", pngBytes, "image/png"),
+    makeFileHandle("/photos/img/pic.jpg", jpgBytes, "image/jpeg"),
+    makeFileHandle("/photos/img/pic.gif", gifBytes, "image/gif"),
+    makeFileHandle("/photos/img/pic.webp", webpBytes, "image/webp"),
+  ]);
+  const rootDir = makeDirHandle("/photos", [docHandle, otherDocHandle, imgDir]);
+
+  window.__LAST_PICKER_OPTS__ = null;
+  window.__OPEN_FILE_QUEUE__ = [[docHandle], [otherDocHandle]];
+  window.showOpenFilePicker = async () => window.__OPEN_FILE_QUEUE__.shift() || [];
+  window.showDirectoryPicker = async (opts) => {
+    window.__LAST_PICKER_OPTS__ = opts || null;
+    return rootDir;
+  };
+})();
+`;
+
+  function runChromiumScenarioWithExtraFiles(name, scriptFn, { windowSize = "1280,800", headScript = "", extraFiles = {} } = {}) {
+    const workDir = mkdtempSync(join(tmpDir, `${name}-`));
+    const libSrc = join(browserDir, "lib");
+    if (fs.existsSync(libSrc)) symlinkSync(libSrc, join(workDir, "lib"), "dir");
+    for (const [relName, buf] of Object.entries(extraFiles)) {
+      writeFileSync(join(workDir, relName), buf);
+    }
+    const injected = `<script>
+window.addEventListener("load", () => {
+  setTimeout(async () => {
+    const out = document.createElement("pre");
+    out.id = "__LINKS_TEST_RESULT__";
+    try {
+      const result = await (${scriptFn.toString()})();
+      out.textContent = JSON.stringify({ ok: true, result });
+    } catch (err) {
+      out.textContent = JSON.stringify({ ok: false, error: err && err.stack ? err.stack : String(err) });
+    }
+    document.body.appendChild(out);
+  }, 80);
+});
+</script>`;
+    let patchedHtml = html;
+    if (headScript) patchedHtml = patchedHtml.replace("<head>", `<head><script>${headScript}</script>`);
+    patchedHtml = patchedHtml.replace("</body>", `${injected}\n</body>`);
+    const testHtmlPath = join(workDir, "index.html");
+    writeFileSync(testHtmlPath, patchedHtml, "utf8");
+    const stdout = execFileSync(
+      chromiumBin,
+      [
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--allow-file-access-from-files",
+        `--window-size=${windowSize}`,
+        "--virtual-time-budget=12000",
+        "--dump-dom",
+        pathToFileURL(testHtmlPath).href,
+      ],
+      { encoding: "utf8", maxBuffer: 25 * 1024 * 1024 }
+    );
+    const match = stdout.match(/<pre id="__LINKS_TEST_RESULT__">([\s\S]*?)<\/pre>/);
+    assert.ok(match, `[${name}] missing __LINKS_TEST_RESULT__ in DOM dump`);
+    const decoded = match[1]
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+      .replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+    const parsed = JSON.parse(decoded);
+    assert.equal(parsed.ok, true, `[${name}] browser scenario failed: ${parsed.error}`);
+    return parsed.result;
+  }
+
+  const imgRes = runChromiumScenarioWithExtraFiles(
+    "image-placeholders-formats-and-base64",
+    async () => {
+      const wait = (ms = 35) => new Promise((r) => setTimeout(r, ms));
+      const src = document.getElementById("source");
+      const preview = document.getElementById("preview");
+      const activeName = () => document.querySelector("#documentTabs .document-tab.is-active .document-tab-name")?.textContent || "";
+
+      // 1. Before opening any file/folder: sibling .jpg next to HTML loads natively, missing .jpg becomes placeholder
+      src.value = "# Sibling Check\n\n![OkJpg](sibling.jpg)\n![NoJpg](absent.jpg)\n";
+      src.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(300);
+      const siblingImg = preview.querySelector('img[alt="OkJpg"]');
+      const siblingJpgLoaded = !!(siblingImg && siblingImg.complete && siblingImg.naturalWidth > 0 && !siblingImg.classList.contains("local-image-failed"));
+      const absentPlaceholder = preview.querySelector('.preview-image-placeholder[data-image-path="absent.jpg"]');
+      const absentJpgHasPlaceholder = !!absentPlaceholder;
+
+      // 2. Open single file photo-doc.md (includes 14k+ inline base64 image + local PNG/JPG/GIF/WebP + missing + remote)
+      document.getElementById("openBtn").click();
+      for (let i = 0; i < 40 && activeName() !== "photo-doc.md"; i++) await wait(25);
+      await wait(250);
+
+      const textVisibleWith14kDataUrl = preview.textContent.includes("Visible text stays readable.") && !preview.classList.contains("hint");
+      const inlineDataImgRendered = !!preview.querySelector('img[alt="Inline Data"][src^="data:image/png;base64,"]');
+      const pngPlaceholderBefore = preview.querySelector('.preview-image-placeholder[data-image-path="img/pic.png"]');
+      const openFolderBtnInPlaceholder = pngPlaceholderBefore ? pngPlaceholderBefore.querySelector(".preview-image-open-folder-btn") : null;
+      const openFolderBtnClickable = !!(openFolderBtnInPlaceholder && !openFolderBtnInPlaceholder.disabled);
+      const remotePlaceholder = preview.querySelector('.preview-image-placeholder[data-image-reason="remote"]');
+      const remoteHasPlaceholder = !!remotePlaceholder;
+
+      // 3. Click Open folder button inside placeholder -> passes startIn = docHandle, opens folder, auto-reloads PNG/JPG/GIF/WebP!
+      openFolderBtnInPlaceholder.click();
+      await wait(35);
+      const ackBtn = document.getElementById("statusAckBtn");
+      if (ackBtn && !ackBtn.closest("[hidden]")) ackBtn.click();
+      for (let i = 0; i < 40 && !document.querySelector('.file-list-dir[data-path="img"]'); i++) await wait(25);
+      const checkFormats = () => ["Local PNG", "Local JPG", "Local GIF", "Local WebP"].map((alt) => {
+        const el = preview.querySelector(`img[alt="${alt}"]`);
+        return !!(el && (el.getAttribute("src") || "").startsWith("blob:") && !el.classList.contains("local-image-failed"));
+      });
+      for (let i = 0; i < 40 && !checkFormats().every(Boolean); i++) await wait(25);
+
+      const startInWasDocHandle = !!(window.__LAST_PICKER_OPTS__ && window.__LAST_PICKER_OPTS__.startIn && window.__LAST_PICKER_OPTS__.startIn.name === "photo-doc.md");
+      const loadedBlobFormats = checkFormats();
+      const missingPlaceholderAfter = preview.querySelector('.preview-image-placeholder[data-image-path="img/missing.png"]');
+      const missingReasonHasPath = !!(missingPlaceholderAfter && missingPlaceholderAfter.textContent.includes("img/missing.png"));
+
+      // 4. Preview find excludes placeholder text (search for "was not found" -> 0 matches!)
+      const modeToggle = document.getElementById("modeToggle");
+      if (modeToggle.checked) {
+        modeToggle.checked = false;
+        modeToggle.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(35);
+      }
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true }));
+      await wait(30);
+      const findInput = document.getElementById("findInput");
+      findInput.value = "was not found";
+      findInput.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(40);
+      const findCountOnPlaceholderText = document.getElementById("findCount").textContent.trim();
+      findInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await wait(25);
+
+      // 5. Copy/print exclusion: select preview paragraphs containing visible text + Missing One and verify sharing copy excludes placeholder text & preserves ![Missing One](img/missing.png)
+      const firstPara = preview.querySelector("p");
+      const missingImg = preview.querySelector('img[alt="Missing One"]');
+      const missingPara = missingImg.closest("p");
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.setStart(firstPara, 0);
+      range.setEnd(missingPara, missingPara.childNodes.length);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      // Open sharing copy menu via contextmenu & read cleaned print preview too
+      let copiedMd = "";
+      let copiedPlain = "";
+      try {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            async writeText(t) { copiedMd = t; },
+            async write(items) {
+              for (const item of items) {
+                if (item.types && item.types.includes("text/plain")) {
+                  copiedPlain = await (await item.getType("text/plain")).text();
+                }
+              }
+            },
+          },
+        });
+      } catch {}
+      preview.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "F10", shiftKey: true }));
+      await wait(25);
+      const copyMdBtn = document.getElementById("sharingCopyMarkdown");
+      if (copyMdBtn && !copyMdBtn.closest("[hidden]")) {
+        copyMdBtn.click();
+        await wait(30);
+      }
+      sel.removeAllRanges();
+      sel.addRange(range);
+      preview.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "F10", shiftKey: true }));
+      await wait(25);
+      const copyRichBtn = document.getElementById("sharingCopyRich");
+      if (copyRichBtn && !copyRichBtn.closest("[hidden]")) {
+        copyRichBtn.click();
+        await wait(30);
+      }
+      // Print preview excludes placeholders
+      document.getElementById("printPreviewBtn").click();
+      await wait(60);
+      const printPaper = document.getElementById("sharingPaper");
+      const printHasPlaceholder = !!printPaper.querySelector(".preview-image-placeholder");
+      const sharingDlg = document.getElementById("sharingDialog");
+      if (sharingDlg.open) sharingDlg.close();
+      await wait(25);
+
+      // 6. Switch to clean-doc.md -> no placeholders from photo-doc.md appear
+      document.getElementById("openBtn").click();
+      for (let i = 0; i < 40 && activeName() !== "clean-doc.md"; i++) await wait(25);
+      await wait(80);
+      const cleanDocPlaceholders = preview.querySelectorAll(".preview-image-placeholder").length;
+
+      // 7. Plain non-image > 12,000 char line still pauses preview
+      if (!modeToggle.checked) {
+        modeToggle.checked = true;
+        modeToggle.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(25);
+      }
+      src.value = "# Long\n\n" + "z".repeat(12500) + "\n";
+      src.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(260);
+      const plainLongLinePaused = preview.classList.contains("hint");
+
+      return {
+        siblingJpgLoaded,
+        absentJpgHasPlaceholder,
+        textVisibleWith14kDataUrl,
+        inlineDataImgRendered,
+        openFolderBtnClickable,
+        remoteHasPlaceholder,
+        startInWasDocHandle,
+        loadedBlobFormats,
+        missingReasonHasPath,
+        findCountOnPlaceholderText,
+        copiedMd,
+        copiedPlain,
+        printHasPlaceholder,
+        cleanDocPlaceholders,
+        plainLongLinePaused,
+      };
+    },
+    {
+      headScript: imagesHeadScript,
+      extraFiles: { "sibling.jpg": validJpegBytes },
+    }
+  );
+
+  assert.equal(imgRes.siblingJpgLoaded, true, "sibling .jpg next to HTML still displays without folder open");
+  assert.equal(imgRes.absentJpgHasPlaceholder, true, "missing .jpg shows reason placeholder");
+  assert.equal(imgRes.textVisibleWith14kDataUrl, true, "14k base64 image in short doc does not pause preview");
+  assert.equal(imgRes.inlineDataImgRendered, true, "14k inline base64 image renders in preview");
+  assert.equal(imgRes.openFolderBtnClickable, true, "Open folder button inside placeholder is clickable (not disabled by neutralizeRenderedControls)");
+  assert.equal(imgRes.remoteHasPlaceholder, true, "remote image shows blocked placeholder");
+  assert.equal(imgRes.startInWasDocHandle, true, "Open folder button passes document file handle as startIn");
+  assert.deepEqual(imgRes.loadedBlobFormats, [true, true, true, true], `PNG/JPEG/GIF/WebP all load after folder open: ${JSON.stringify(imgRes.loadedBlobFormats)}`);
+  assert.equal(imgRes.missingReasonHasPath, true, "missing local image placeholder includes path");
+  assert.ok(/^0\b/.test(imgRes.findCountOnPlaceholderText), `preview find ignores placeholder text (${imgRes.findCountOnPlaceholderText})`);
+  assert.ok(imgRes.copiedMd.includes("![Missing One](img/missing.png)"), `Markdown copy preserves original image path: ${imgRes.copiedMd}`);
+  assert.ok(!imgRes.copiedMd.includes("was not found"), `Markdown copy excludes placeholder reason: ${imgRes.copiedMd}`);
+  assert.ok(!imgRes.copiedPlain.includes("was not found"), `Plain copy excludes placeholder reason: ${imgRes.copiedPlain}`);
+  assert.equal(imgRes.printHasPlaceholder, false, "print preview excludes image placeholders");
+  assert.equal(imgRes.cleanDocPlaceholders, 0, "previous document image failures never leak into next document");
+  assert.equal(imgRes.plainLongLinePaused, true, "plain non-image >12,000 char line still pauses preview");
+  console.log("OK Chromium image placeholders, PNG/JPEG/GIF/WebP loading, sibling .jpg, base64 limits, copy/print/find exclusion, and stale-doc isolation");
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

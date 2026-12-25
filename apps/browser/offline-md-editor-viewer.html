@@ -3610,6 +3610,56 @@
       font-size: calc(0.875rem * var(--app-font-scale) * var(--pane-font-scale, 1));
     }
 
+    #preview img.local-image-failed {
+      display: none !important;
+    }
+
+    .preview-image-placeholder {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+      max-width: 100%;
+      box-sizing: border-box;
+      margin: 6px 0;
+      padding: 8px 12px;
+      border: 1px dashed var(--line);
+      border-radius: 8px;
+      background: var(--bg-elev);
+      color: var(--muted);
+      font-family: var(--ui-font);
+      font-size: calc(13px * var(--app-font-scale));
+      line-height: 1.5;
+      user-select: none;
+    }
+
+    .preview-image-placeholder-alt {
+      color: var(--text);
+      font-weight: 600;
+      word-break: break-word;
+    }
+
+    .preview-image-placeholder-reason {
+      word-break: break-word;
+    }
+
+    .preview-image-open-folder-btn {
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--panel-bg);
+      color: var(--text);
+      font-family: var(--ui-font);
+      font-size: calc(12px * var(--app-font-scale));
+      line-height: 1.4;
+      cursor: pointer;
+    }
+
+    .preview-image-open-folder-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
     .preview-panel.wrap-off #preview {
       white-space: nowrap;
       overflow: auto;
@@ -6438,6 +6488,7 @@ These values stay on the device and browser profile where you set them. They are
 - Folder listing requires explicit browser permission. In Chrome, this uses the standard File System Access API; other browsers may not provide the same local folder access.
 - In the browser edition, folders such as Desktop, Documents, and Downloads may be blocked if the browser treats them as protected or special locations, even after the user selects them.
 - In documents over 300,000 characters total, wrapped line numbers may drift from their lines.
+- Local images in Markdown (PNG, JPEG, GIF, and WebP) display in the preview when the document's folder is opened (in the Windows desktop edition, images in the same folder also display when opening a single file). When an image cannot be loaded, an inline placeholder explains the reason and offers an \`Open folder\` button when needed. Inline base64 data-URL images are excluded from the single-line preview pause limit up to 8,000,000 characters total; beyond that, the document text is still rendered without the inline images.
 
 ## License
 
@@ -6691,6 +6742,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 - フォルダ一覧にはブラウザの明示的な許可が必要です。Chrome では標準の File System Access API を使いますが、他ブラウザでは同等のローカルフォルダアクセスが使えない場合があります。
 - ブラウザ版では、Desktop、Documents、Downloads など、ブラウザが保護対象または特殊フォルダと判断した場所は、ユーザーが選択しても開けないことがあります。
 - 合計 300,000 字を超える文書では、折り返した行の番号がずれることがあります。
+- Markdown 内のローカル画像（PNG・JPEG・GIF・WebP）は、文書のフォルダを開くとプレビューに表示されます（Windows デスクトップ版では単体ファイルを開いた場合でも同じフォルダ内の画像が表示されます）。表示できない画像はその場所に理由を表示し、必要なときは「フォルダを開く」ボタンを出します。文中に埋め込んだ base64 画像は 1 行の文字数制限でプレビューを止めず（合計 8,000,000 字まで表示）、上限を超える場合は画像を省いて本文だけを表示します。
 
 ## License
 
@@ -6813,6 +6865,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           directoryEntryTauriPath: "",
           imageDirectoryRootHandle: null,  // wider folder handle kept for reading local images after opening a subfolder
           imageDirectoryRootPath: "",      // wider folder path (Desktop) kept for reading local images after opening a subfolder
+          failedImageReasons: new Map(),   // cached failed image reasons by raw path to avoid placeholder flicker on re-render
           encoding: "utf-8",              // 旧: currentFileEncoding
           encodingChangeInProgress: false,
           encodingChosen: false,          // true when the encoding was chosen by hand after looking at the sample
@@ -8250,6 +8303,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "preview.empty": ["Content is empty.", "内容が空です。", "內容為空。", "内容为空。", "El contenido está vacío.", "Inhalt ist leer.", "내용이 비어 있습니다.", "O conteudo esta vazio.", "Содержимое пустое.", "Nội dung trống.", "Le contenu est vide.", "Il contenuto è vuoto.", "Konten kosong."],
         "preview.initial": ["Load a file to show preview.", "ファイルを読み込むとプレビューを表示します。", "載入檔案以顯示預覽。", "加载文件以显示预览。", "Carga un archivo para mostrar la vista previa.", "Laden Sie eine Datei, um die Vorschau anzuzeigen.", "파일을 불러오면 미리보기가 표시됩니다.", "Carregue um arquivo para mostrar a previa.", "Загрузите файл, чтобы увидеть предпросмотр.", "Tải tệp để hiển thị xem trước.", "Chargez un fichier pour afficher l'aperçu.", "Carica un file per mostrare l'anteprima.", "Muat file untuk menampilkan pratinjau."],
         "preview.noPreviewForType": ["Preview is not available for this file type. You can still view and edit it as plain text.", "このファイル形式のプレビューはありません。テキストとして閲覧・編集できます。", "此檔案類型不支援預覽。仍可作為純文字檢視與編輯。", "此文件类型不支持预览。仍可作为纯文本查看和编辑。", "La vista previa no está disponible para este tipo de archivo. Puedes verlo y editarlo como texto sin formato.", "Fuer diesen Dateityp ist keine Vorschau verfuegbar. Sie koennen ihn als Klartext anzeigen und bearbeiten.", "이 파일 형식은 미리보기를 지원하지 않습니다. 일반 텍스트로 보고 편집할 수 있습니다.", "Sem previa para este tipo de arquivo. Voce ainda pode visualiza-lo e edita-lo como texto puro.", "Предпросмотр недоступен для этого типа файлов. Вы можете просматривать и редактировать его как обычный текст.", "Không có xem trước cho loại tệp này. Bạn vẫn có thể xem và chỉnh sửa dưới dạng văn bản thuần.", "L'aperçu n'est pas disponible pour ce type de fichier. Vous pouvez le consulter et le modifier en texte brut.", "L'anteprima non è disponibile per questo tipo di file. Puoi comunque visualizzarlo e modificarlo come testo semplice.", "Pratinjau tidak tersedia untuk jenis berkas ini. Anda masih dapat melihat dan mengeditnya sebagai teks polos."],
+        "preview.imageNeedFolder": ["Open the folder to display this image.", "フォルダを開くと表示できます。", "開啟資料夾即可顯示這張圖片。", "打开文件夹即可显示此图片。", "Abre la carpeta para mostrar esta imagen.", "Öffnen Sie den Ordner, um dieses Bild anzuzeigen.", "이 이미지를 표시하려면 폴더를 여세요.", "Abra a pasta para exibir esta imagem.", "Откройте папку, чтобы показать это изображение.", "Mở thư mục để hiển thị hình ảnh này.", "Ouvrez le dossier pour afficher cette image.", "Apri la cartella per mostrare questa immagine.", "Buka folder untuk menampilkan gambar ini."],
+        "preview.imageNotFound": ["{path} was not found.", "{path} が見つかりません。", "找不到 {path}。", "找不到 {path}。", "No se encontró {path}.", "{path} wurde nicht gefunden.", "{path}을(를) 찾을 수 없습니다.", "{path} não foi encontrado.", "Файл {path} не найден.", "Không tìm thấy {path}.", "{path} est introuvable.", "{path} non trovato.", "{path} tidak ditemukan."],
+        "preview.imageLoadFailed": ["Could not load this image. Supported formats in opened folders are PNG, JPEG, GIF, and WebP.", "この画像は読み込めませんでした。フォルダ内の画像は PNG・JPEG・GIF・WebP に対応しています。", "無法載入這張圖片。已開啟資料夾中的圖片支援 PNG、JPEG、GIF 與 WebP。", "无法加载此图片。已打开文件夹中的图片支持 PNG、JPEG、GIF 和 WebP。", "No se pudo cargar esta imagen. Los formatos compatibles en carpetas abiertas son PNG, JPEG, GIF y WebP.", "Dieses Bild konnte nicht geladen werden. Unterstützte Formate in geöffneten Ordnern sind PNG, JPEG, GIF und WebP.", "이 이미지를 불러올 수 없습니다. 열린 폴더에서는 PNG, JPEG, GIF, WebP 형식을 지원합니다.", "Não foi possível carregar esta imagem. Os formatos compatíveis em pastas abertas são PNG, JPEG, GIF e WebP.", "Не удалось загрузить это изображение. В открытой папке поддерживаются форматы PNG, JPEG, GIF и WebP.", "Không thể tải hình ảnh này. Các định dạng được hỗ trợ trong thư mục đang mở là PNG, JPEG, GIF và WebP.", "Impossible de charger cette image. Les formats pris en charge dans un dossier ouvert sont PNG, JPEG, GIF et WebP.", "Impossibile caricare questa immagine. I formati supportati nelle cartelle aperte sono PNG, JPEG, GIF e WebP.", "Tidak dapat memuat gambar ini. Format yang didukung di folder terbuka adalah PNG, JPEG, GIF, dan WebP."],
+        "preview.imageRemoteBlocked": ["Remote images are not loaded.", "インターネットの画像は読み込みません。", "不會載入網際網路圖片。", "不会加载互联网图片。", "No se cargan imágenes de internet.", "Bilder aus dem Internet werden nicht geladen.", "인터넷 이미지는 불러오지 않습니다.", "Imagens da internet não são carregadas.", "Изображения из интернета не загружаются.", "Không tải hình ảnh từ internet.", "Les images provenant d'Internet ne sont pas chargées.", "Le immagini da internet non vengono caricate.", "Gambar dari internet tidak dimuat."],
         // TODO: native review
         "preview.largeFilePaused": [
           // en
@@ -9301,6 +9358,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function applyLanguage(lang) {
         currentLang = hasLanguage(lang) ? lang : FALLBACK_LANG;
         sharingApplyLanguage();
+        if (typeof refreshPreviewImagePlaceholdersLanguage === "function") refreshPreviewImagePlaceholdersLanguage();
         document.documentElement.lang = LANG_META[currentLang]?.htmlLang ?? LANG_META[FALLBACK_LANG].htmlLang;
         const appTitleText = appTitle.querySelector(".title-text");
         if (appTitleText) appTitleText.textContent = t("ui", "appTitle");
@@ -10242,7 +10300,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           mark.textContent = box.checked ? "☑" : "☐";
           box.replaceWith(mark);
         });
-        root.querySelectorAll("button,input,select,textarea,form,iframe,script,style,.code-copy-btn,.table-copy-btn").forEach(node => node.remove());
+        root.querySelectorAll("button,input,select,textarea,form,iframe,script,style,.code-copy-btn,.table-copy-btn,.preview-image-placeholder").forEach(node => node.remove());
         [root, ...root.querySelectorAll("*")].forEach(node => {
           // MathJax output (already filtered by ui/safe) needs its SVG sizes,
           // alignment and glyph references to print at the right size.
@@ -10865,7 +10923,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       const PREVIEW_FIND_BLOCK_SELECTOR = "p,li,h1,h2,h3,h4,h5,h6,pre,blockquote,tr,td,th,div,dt,dd,figcaption";
 
       function getPreviewTextNodes(options = {}) {
-        const excludeSelector = options.excludeSelector || "script,style";
+        const baseExclude = options.excludeSelector || "script,style";
+        const excludeSelector = `${baseExclude},.preview-image-placeholder`;
         const separateBlocks = !!options.separateBlocks;
         const nodes = [];
         const parts = [];
@@ -11513,6 +11572,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
       }
 
+      const trustedPreviewButtons = new WeakSet();
+
       function neutralizeRenderedControls(root) {
         if (!root) return;
         root.querySelectorAll("form").forEach((form) => {
@@ -11520,6 +11581,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           form.removeAttribute("method");
         });
         root.querySelectorAll("button, input, select, textarea").forEach((el) => {
+          if (trustedPreviewButtons.has(el)) return;
           el.disabled = true;
           el.setAttribute("aria-disabled", "true");
         });
@@ -13506,41 +13568,186 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return pngSignature.every((n, i) => bytes[i] === n);
       }
 
-      async function readLocalPng(state, rawPath) {
-        if (!state?.handle) return null;
-        const path = decodeURIComponent(rawPath.split(/[?#]/)[0]);
-        if (!/\.png$/i.test(path) || /[\\:\0]/.test(path) || path.startsWith("/")) return null;
+      function getSupportedLocalImageMime(path) {
+        const clean = String(path || "");
+        if (/\.png$/i.test(clean)) return "image/png";
+        if (/\.jpe?g$/i.test(clean)) return "image/jpeg";
+        if (/\.gif$/i.test(clean)) return "image/gif";
+        if (/\.webp$/i.test(clean)) return "image/webp";
+        return "";
+      }
+
+      function hasValidImageSignature(bytes, mime) {
+        if (!bytes || !bytes.length) return false;
+        if (mime === "image/png") return bytes.length >= 8 && hasPngSignature(bytes);
+        if (mime === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+        if (mime === "image/gif") {
+          return bytes.length >= 6
+            && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38
+            && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61;
+        }
+        if (mime === "image/webp") {
+          return bytes.length >= 12
+            && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+            && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+        }
+        return false;
+      }
+
+      async function readLocalImageWithReason(state, rawPath) {
+        let path;
+        try {
+          path = decodeURIComponent(String(rawPath || "").split(/[?#]/)[0]);
+        } catch {
+          path = safeDecodeUriComponent(String(rawPath || "").split(/[?#]/)[0]);
+        }
+        const mime = getSupportedLocalImageMime(path);
+        if (!mime) return { blob: null, reason: "unreadable" };
+        if (/[\\:\0]/.test(path) || path.startsWith("/")) return { blob: null, reason: "unreadable" };
+        if (!state?.handle) return { blob: null, reason: "noFolder" };
         let blob;
         if (state.handle.tauriPath) {
           const base = getPathDirectoryName(state.handle.tauriPath);
           const parts = base.replace(/\\/g, "/").split("/");
           for (const part of path.split("/")) {
             if (!part || part === ".") continue;
-            if (part === "..") { if (parts.length <= 1) return null; parts.pop(); }
+            if (part === "..") { if (parts.length <= 1) return { blob: null, reason: "unreadable" }; parts.pop(); }
             else parts.push(part);
           }
           const target = parts.join("/");
           const allowed = state.imageDirectoryRootPath || state.directoryRootPath || base;
-          if (!isTauriPathInsideDirectory(target, allowed)) return null;
-          const buffer = bytesToArrayBuffer(await invokeTauri("desktop_read_file_bytes", { path: target }));
-          blob = new Blob([buffer], { type: "image/png" });
+          if (!isTauriPathInsideDirectory(target, allowed)) return { blob: null, reason: "noFolder" };
+          let rawBytes;
+          try {
+            rawBytes = await invokeTauri("desktop_read_file_bytes", { path: target });
+          } catch (err) {
+            const msg = String(err || "");
+            if (msg.includes("NOT_FOUND") || /not found|no such file|os error 2|os error 3/i.test(msg)) {
+              return { blob: null, reason: "notFound" };
+            }
+            return { blob: null, reason: "unreadable" };
+          }
+          const buffer = bytesToArrayBuffer(rawBytes);
+          if (buffer.byteLength > MAX_FILE_BYTES) return { blob: null, reason: "unreadable" };
+          blob = new Blob([buffer], { type: mime });
         } else {
           const root = state.imageDirectoryRootHandle || state.directoryRootHandle || dirState.handle;
-          if (!root || !root.resolve) return null;
-          const relative = await root.resolve(state.handle);
-          if (!relative) return null;
+          if (!root || !root.resolve) return { blob: null, reason: "noFolder" };
+          let relative;
+          try {
+            relative = await root.resolve(state.handle);
+          } catch {
+            return { blob: null, reason: "noFolder" };
+          }
+          if (!relative) return { blob: null, reason: "noFolder" };
           const parts = relative.slice(0, -1);
           for (const part of path.split("/")) {
             if (!part || part === ".") continue;
-            if (part === "..") { if (!parts.length) return null; parts.pop(); }
+            if (part === "..") { if (!parts.length) return { blob: null, reason: "noFolder" }; parts.pop(); }
             else parts.push(part);
           }
-          const handle = await getNestedFileHandle(root, parts.join("/"));
-          const file = await handle.getFile();
-          if (file.size > MAX_FILE_BYTES) return null;
-          blob = file.slice(0, file.size, "image/png");
+          let handle;
+          try {
+            handle = await getNestedFileHandle(root, parts.join("/"));
+          } catch (err) {
+            if (err && err.name === "NotFoundError") return { blob: null, reason: "notFound" };
+            return { blob: null, reason: "unreadable" };
+          }
+          let file;
+          try {
+            file = await handle.getFile();
+          } catch (err) {
+            if (err && err.name === "NotFoundError") return { blob: null, reason: "notFound" };
+            return { blob: null, reason: "unreadable" };
+          }
+          if (file.size > MAX_FILE_BYTES) return { blob: null, reason: "unreadable" };
+          blob = file.slice(0, file.size, mime);
         }
-        return hasPngSignature(new Uint8Array(await blob.slice(0, 8).arrayBuffer())) ? blob : null;
+        const headerBytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+        return hasValidImageSignature(headerBytes, mime)
+          ? { blob, reason: "" }
+          : { blob: null, reason: "unreadable" };
+      }
+
+      async function readLocalPng(state, rawPath) {
+        const result = await readLocalImageWithReason(state, rawPath);
+        return result.blob;
+      }
+
+      function formatImagePlaceholderReason(reason, rawPath) {
+        if (reason === "noFolder") return t("preview", "imageNeedFolder");
+        if (reason === "notFound") {
+          const displayPath = safeDecodeUriComponent(String(rawPath || "").split(/[?#]/)[0]) || String(rawPath || "");
+          return t("preview", "imageNotFound").replace("{path}", () => displayPath);
+        }
+        if (reason === "remote") return t("preview", "imageRemoteBlocked");
+        return t("preview", "imageLoadFailed");
+      }
+
+      function clearPreviewImagePlaceholder(imgEl) {
+        if (!imgEl) return;
+        imgEl.classList.remove("local-image-failed");
+        imgEl.removeAttribute("aria-hidden");
+        const next = imgEl.nextElementSibling;
+        if (next && next.classList.contains("preview-image-placeholder")) {
+          next.remove();
+        }
+      }
+
+      function showPreviewImagePlaceholder(imgEl, rawPath, reason, docState) {
+        if (!imgEl || !imgEl.parentNode) return;
+        imgEl.classList.add("local-image-failed");
+        imgEl.setAttribute("aria-hidden", "true");
+        const existing = imgEl.nextElementSibling;
+        if (existing && existing.classList.contains("preview-image-placeholder")) {
+          existing.remove();
+        }
+        const box = document.createElement("span");
+        box.className = "preview-image-placeholder";
+        box.dataset.imagePlaceholder = "true";
+        box.dataset.imageReason = reason;
+        box.dataset.imagePath = rawPath;
+        const alt = (imgEl.getAttribute("alt") || "").trim();
+        if (alt) {
+          const altSpan = document.createElement("span");
+          altSpan.className = "preview-image-placeholder-alt";
+          altSpan.textContent = alt;
+          box.appendChild(altSpan);
+        }
+        const reasonSpan = document.createElement("span");
+        reasonSpan.className = "preview-image-placeholder-reason";
+        reasonSpan.textContent = formatImagePlaceholderReason(reason, rawPath);
+        box.appendChild(reasonSpan);
+        if (reason === "noFolder" && supportsDirectoryAccess) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "preview-image-open-folder-btn";
+          btn.textContent = t("ui", "cmdFolder");
+          trustedPreviewButtons.add(btn);
+          btn.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const startIn = docState && docState.handle && !docState.handle.tauriPath ? docState.handle : null;
+            openFolder({ startIn }).catch((err) => {
+              if (err && err.name === "AbortError") return;
+              setStatus(t("status", "folderOpenFailed") + (err && err.message ? err.message : String(err)), true);
+            });
+          });
+          box.appendChild(btn);
+        }
+        imgEl.after(box);
+      }
+
+      function refreshPreviewImagePlaceholdersLanguage() {
+        if (typeof preview === "undefined" || !preview) return;
+        preview.querySelectorAll(".preview-image-placeholder").forEach((box) => {
+          const reason = box.dataset.imageReason || "unreadable";
+          const rawPath = box.dataset.imagePath || "";
+          const reasonSpan = box.querySelector(".preview-image-placeholder-reason");
+          if (reasonSpan) reasonSpan.textContent = formatImagePlaceholderReason(reason, rawPath);
+          const btn = box.querySelector(".preview-image-open-folder-btn");
+          if (btn) btn.textContent = t("ui", "cmdFolder");
+        });
       }
 
       // Stage the sanitized nodes in an inert template. A relative PNG must never
@@ -13548,37 +13755,107 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function displayLocalPreviewHtml(safeHtml) {
         const fragment = document.createElement("template");
         fragment.innerHTML = safeHtml;
+        const generation = localImageGeneration;
+        const state = getDocumentState();
+        const failedCache = state && state.failedImageReasons instanceof Map ? state.failedImageReasons : null;
+        const hasFolderRoot = Boolean(
+          state?.handle?.tauriPath
+          || state?.imageDirectoryRootHandle
+          || state?.directoryRootHandle
+          || dirState.handle
+        );
         const refs = new Map();
+        const nativeImages = [];
         for (const image of fragment.content.querySelectorAll("img[src]")) {
           const raw = image.getAttribute("src");
-          if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(raw) || !/\.png(?:[?#]|$)/i.test(raw)) continue;
+          const isExternalOrScheme = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(raw);
+          const localMime = isExternalOrScheme ? "" : getSupportedLocalImageMime(raw.split(/[?#]/)[0]);
+          const interceptLocal = !isExternalOrScheme && (localMime === "image/png" || (Boolean(localMime) && hasFolderRoot));
+          if (!interceptLocal) {
+            nativeImages.push({ image, raw, isExternalOrScheme, localMime });
+            continue;
+          }
           image.removeAttribute("src");
           image.dataset.localImagePath = raw;
           if (!refs.has(raw)) refs.set(raw, []);
           refs.get(raw).push(image);
         }
-        preview.replaceChildren(fragment.content);
-        const generation = localImageGeneration;
-        const state = getDocumentState();
-        pendingLocalPreviewImages = (async () => {
-          for (const [raw, elements] of refs) {
-            if (generation !== localImageGeneration) return;
-            let blob;
-            try { blob = await readLocalPng(state, raw); } catch { continue; }
-            if (!blob || generation !== localImageGeneration || state?.id !== activeDocumentId) continue;
-            const url = URL.createObjectURL(blob);
-            localImageUrls.add(url);
-            for (const image of elements) image.src = url;
-            await Promise.allSettled(elements.map(image => image.decode()));
+        // Attach native load/error handlers before inserting into the live DOM
+        // so synchronous or immediate failures are never missed.
+        for (const item of nativeImages) {
+          const { image, raw, isExternalOrScheme, localMime } = item;
+          if (failedCache && failedCache.has(raw)) {
+            showPreviewImagePlaceholder(image, raw, failedCache.get(raw), state);
+          }
+          image.addEventListener("load", () => {
             if (generation !== localImageGeneration || state?.id !== activeDocumentId) return;
-            if (typeof isSourcePanelHidden === "function" && isSourcePanelHidden()) {
-              if (typeof reapplyActivePreviewAnchor === "function") reapplyActivePreviewAnchor();
-            } else {
-              updateScrollSyncAnchors();
-              syncScroll(source, preview);
+            if (failedCache) failedCache.delete(raw);
+            clearPreviewImagePlaceholder(image);
+          });
+          image.addEventListener("error", () => {
+            if (generation !== localImageGeneration || state?.id !== activeDocumentId) return;
+            let reason = "unreadable";
+            if (/^(?:https?:|\/\/)/i.test(raw)) {
+              reason = "remote";
+            } else if (/^data:/i.test(raw)) {
+              reason = "unreadable";
+            } else if (!isExternalOrScheme && localMime) {
+              reason = state?.handle && !hasFolderRoot ? "noFolder" : "notFound";
+            }
+            if (failedCache) failedCache.set(raw, reason);
+            showPreviewImagePlaceholder(image, raw, reason, state);
+          });
+        }
+        // Synchronously render cached placeholders for intercepted local images to avoid flicker
+        if (failedCache) {
+          for (const [raw, elements] of refs) {
+            if (failedCache.has(raw)) {
+              const cachedReason = failedCache.get(raw);
+              for (const image of elements) {
+                showPreviewImagePlaceholder(image, raw, cachedReason, state);
+              }
             }
           }
-        })();
+        }
+        preview.replaceChildren(fragment.content);
+        pendingLocalPreviewImages = Promise.all(Array.from(refs, async ([raw, elements]) => {
+          if (generation !== localImageGeneration || state?.id !== activeDocumentId) return;
+          let result;
+          try {
+            result = await readLocalImageWithReason(state, raw);
+          } catch {
+            result = { blob: null, reason: "unreadable" };
+          }
+          if (generation !== localImageGeneration || state?.id !== activeDocumentId) return;
+          if (!result || !result.blob) {
+            const reason = (result && result.reason) || "unreadable";
+            if (failedCache) failedCache.set(raw, reason);
+            for (const image of elements) {
+              showPreviewImagePlaceholder(image, raw, reason, state);
+            }
+            return;
+          }
+          if (failedCache) failedCache.delete(raw);
+          const url = URL.createObjectURL(result.blob);
+          localImageUrls.add(url);
+          for (const image of elements) {
+            clearPreviewImagePlaceholder(image);
+            image.addEventListener("error", () => {
+              if (generation !== localImageGeneration || state?.id !== activeDocumentId) return;
+              if (failedCache) failedCache.set(raw, "unreadable");
+              showPreviewImagePlaceholder(image, raw, "unreadable", state);
+            }, { once: true });
+            image.src = url;
+          }
+          await Promise.allSettled(elements.map(image => image.decode()));
+          if (generation !== localImageGeneration || state?.id !== activeDocumentId) return;
+          if (typeof isSourcePanelHidden === "function" && isSourcePanelHidden()) {
+            if (typeof reapplyActivePreviewAnchor === "function") reapplyActivePreviewAnchor();
+          } else {
+            updateScrollSyncAnchors();
+            syncScroll(source, preview);
+          }
+        }));
       }
 
       async function writeInsertedImage(state, file, name) {
@@ -13661,6 +13938,29 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         (pastedFile ? description : picker).focus();
       }
 
+      const DATA_IMAGE_BASE64_RE = /data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi;
+      const PREVIEW_DATA_IMAGE_TOTAL_LIMIT_CHARS = 8000000;
+
+      function measureAndStripDataImages(markdownText) {
+        if (!markdownText || !markdownText.includes("data:image/")) {
+          return {
+            measuredText: markdownText || "",
+            dataImageTotalChars: 0,
+            strippedMarkdown: markdownText || "",
+          };
+        }
+        let dataImageTotalChars = 0;
+        const strippedMarkdown = markdownText.replace(DATA_IMAGE_BASE64_RE, (match) => {
+          dataImageTotalChars += match.length;
+          return "data:image/x-omitted;base64,";
+        });
+        return {
+          measuredText: strippedMarkdown,
+          dataImageTotalChars,
+          strippedMarkdown,
+        };
+      }
+
       function renderMarkdown(markdownText, options = {}) {
         const preservePreviewAnchor = options.preservePreviewAnchor !== false;
         const sourceHidden = typeof isSourcePanelHidden === "function" && isSourcePanelHidden();
@@ -13674,9 +13974,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           // Textarea offsets and Marked token offsets both use LF, including a
           // newly opened Windows file with CRLF in its decoded text.
           const normalized = (markdownText || "").replace(/\r\n?/g, "\n");
+          const { measuredText, dataImageTotalChars, strippedMarkdown } = measureAndStripDataImages(normalized);
           if (
-            normalized.length > PREVIEW_RENDER_SOFT_LIMIT_CHARS
-            || normalized.split(/\r\n|\r|\n/).some((line) => line.length > PREVIEW_RENDER_SOFT_LIMIT_LINE_CHARS)
+            measuredText.length > PREVIEW_RENDER_SOFT_LIMIT_CHARS
+            || measuredText.split(/\r\n|\r|\n/).some((line) => line.length > PREVIEW_RENDER_SOFT_LIMIT_LINE_CHARS)
           ) {
             preview.classList.remove("error");
             preview.classList.add("hint");
@@ -13686,7 +13987,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
             return;
           }
-          const tokens = marked.lexer(normalized);
+          const dataImagesOmitted = dataImageTotalChars > PREVIEW_DATA_IMAGE_TOTAL_LIMIT_CHARS;
+          const renderInput = dataImagesOmitted ? strippedMarkdown : normalized;
+          const tokens = marked.lexer(renderInput);
           scrollSyncHeadingLines = headingLineIndexesFromTokens(tokens);
           const rawHtml = marked.parser(tokens);
           const safeHtml = sanitizeMarkdownHtml(rawHtml);
@@ -13705,7 +14008,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           enhanceCodeBlocks(preview);
           enhanceTables(preview);
           schedulePreviewMathTypesetting();
-          sharingRecordPreview(tokens, normalized);
+          if (!dataImagesOmitted) {
+            sharingRecordPreview(tokens, normalized);
+          }
           updateExternalLinkAvailability();
           if (preservePreviewAnchor && sourceHidden) {
             const anchorToUse = (typeof pendingExternalPreviewAnchor !== "undefined" && pendingExternalPreviewAnchor)
@@ -19522,6 +19827,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const targetName = dirState.displayName || dirState.path;
         if (!targetHandle) return false;
         let relinkedAny = false;
+        let rerenderActiveForImages = false;
         if (isTauri && typeof targetHandle === "string") {
           for (const state of documentStates.values()) {
             if (state.closed || !state.handle || !state.handle.tauriPath) continue;
@@ -19541,12 +19847,19 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               directoryEntryPath: displayPath,
               directoryEntryTauriPath: state.handle.tauriPath,
             });
+            if (state.failedImageReasons instanceof Map && state.failedImageReasons.size > 0) {
+              state.failedImageReasons.clear();
+              if (state.id === activeDocumentId) rerenderActiveForImages = true;
+            }
             if (typeof removeNotice === "function") removeNotice("openFolderForLink", state.id);
             relinkedAny = true;
           }
           if (relinkedAny) {
             syncDirectorySelectionForDocument(getDocumentState());
             renderDocumentTabs();
+            if (rerenderActiveForImages && fileState.viewMode !== "plain" && fileState.hasContent && typeof renderMarkdown === "function") {
+              renderMarkdown(source.value);
+            }
           }
           return relinkedAny;
         }
@@ -19598,6 +19911,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               directoryEntryPath: displayPath,
               directoryEntryTauriPath: "",
             });
+            if (state.failedImageReasons instanceof Map && state.failedImageReasons.size > 0) {
+              state.failedImageReasons.clear();
+              if (state.id === activeDocumentId) rerenderActiveForImages = true;
+            }
             if (typeof removeNotice === "function") removeNotice("openFolderForLink", state.id);
             relinkedAny = true;
           }
@@ -19605,6 +19922,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (relinkedAny) {
             syncDirectorySelectionForDocument(getDocumentState());
             renderDocumentTabs();
+            if (rerenderActiveForImages && fileState.viewMode !== "plain" && fileState.hasContent && typeof renderMarkdown === "function") {
+              renderMarkdown(source.value);
+            }
           }
           return relinkedAny;
         }
@@ -21696,14 +22016,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (typeof checkActiveDocumentExternalChange === "function") checkActiveDocumentExternalChange();
       }
 
-      async function openFolder() {
+      async function openFolder(options = {}) {
         if (!supportsDirectoryAccess) {
           setStatus(t("status", "noDirectoryAccess"), true);
           return;
         }
         const intent = beginDirectoryStartupIntent("open-folder");
         if (isTauri) {
-          const directoryPath = await pickDirectory();
+          const directoryPath = await pickDirectory(options);
           if (!directoryPath) return;
           if (!isDirectoryStartupIntentCurrent(intent)) return;
           setStatus(t("status", "folderLoading"), "loading");
@@ -21727,7 +22047,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!isDirectoryStartupIntentCurrent(intent)) return;
         let handle;
         try {
-          handle = await pickDirectory();
+          handle = await pickDirectory(options);
         } catch (err) {
           if (isChromeBlockedFolderError(err)) {
             undismissHint(hintKey);
@@ -21751,16 +22071,27 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
       }
 
-      async function pickDirectory() {
+      async function pickDirectory(options = {}) {
         if (isTauri) {
           return invokeTauri("desktop_open_directory_dialog");
         }
-        const lastHandle = await getLastDirectoryHandle();
-        const options = { id: "markdown-folder" };
-        if (lastHandle) {
-          options.startIn = lastHandle;
+        const pickerOptions = { id: "markdown-folder" };
+        if (options && options.startIn) {
+          pickerOptions.startIn = options.startIn;
+        } else {
+          const lastHandle = await getLastDirectoryHandle();
+          if (lastHandle) {
+            pickerOptions.startIn = lastHandle;
+          }
         }
-        return window.showDirectoryPicker(options);
+        try {
+          return await window.showDirectoryPicker(pickerOptions);
+        } catch (err) {
+          if (options && options.startIn && err && err.name === "TypeError") {
+            return window.showDirectoryPicker({ id: "markdown-folder" });
+          }
+          throw err;
+        }
       }
 
       function openDirectoryDb() {

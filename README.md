@@ -276,6 +276,7 @@ These values stay on the device and browser profile where you set them. They are
 - Folder listing requires explicit browser permission. In Chrome, this uses the standard File System Access API; other browsers may not provide the same local folder access.
 - In the browser edition, folders such as Desktop, Documents, and Downloads may be blocked if the browser treats them as protected or special locations, even after the user selects them.
 - In documents over 300,000 characters total, wrapped line numbers may drift from their lines.
+- Local images in Markdown (PNG, JPEG, GIF, and WebP) display in the preview when the document's folder is opened (in the Windows desktop edition, images in the same folder also display when opening a single file). When an image cannot be loaded, an inline placeholder explains the reason and offers an `Open folder` button when needed. Inline base64 data-URL images are excluded from the single-line preview pause limit up to 8,000,000 characters total; beyond that, the document text is still rendered without the inline images.
 
 ## License
 

@@ -5101,4 +5101,278 @@ assert.match(
   }
 }
 
+// Reopen last session: tab order + active tab + cursor/scroll restore, partial permission buttons,
+// missing files, Desktop exit freeze/unfreeze, mid-resume interruption, and Desktop/Browser rename sync.
+{
+  const makeSessionHarness = ({ isTauri = false, activeLockWindowIds = [] } = {}) => {
+    const stores = new Map([["recent", new Map()], ["drafts", new Map()], ["sessions", new Map()]]);
+    const notices = [];
+    const removed = [];
+    const openedCalls = [];
+    const selectedTabs = [];
+    const closedTabs = [];
+    const shownDirs = [];
+    let fakeNow = 1766664000000;
+    const documentStates = new Map();
+    const dirState = { handle: null, path: "", displayName: "", files: [] };
+    const fakeDb = {
+      objectStoreNames: { contains: name => stores.has(name) },
+      createObjectStore: name => { if (!stores.has(name)) stores.set(name, new Map()); },
+      transaction() {
+        const tx = {
+          objectStore(storeName) {
+            const map = stores.get(storeName);
+            return {
+              getAll() { const r = {}; queueMicrotask(() => { r.result = Array.from(map.values()); r.onsuccess?.(); }); return r; },
+              get(id) { const r = {}; queueMicrotask(() => { r.result = map.get(id); r.onsuccess?.(); }); return r; },
+              put(val) { map.set(val.id, val); },
+              delete(id) { map.delete(id); },
+              clear() { map.clear(); },
+            };
+          },
+        };
+        queueMicrotask(() => tx.oncomplete?.());
+        return tx;
+      },
+      close() {},
+    };
+    const ctx = vm.createContext({
+      Promise, Error, Array, Map, Set, Object, Number, String, Math,
+      Date: class FakeDate extends Date {
+        constructor(...args) { super(...(args.length ? args : [fakeNow])); }
+        static now() { return fakeNow; }
+      },
+      crypto: { getRandomValues: arr => { for (let i = 0; i < arr.length; i += 1) arr[i] = (i + 7) & 0xff; return arr; } },
+      navigator: {
+        locks: {
+          held: [],
+          request(name, cb) { this.held.push({ name }); cb(); return new Promise(() => {}); },
+          async query() {
+            return { held: [...this.held, ...activeLockWindowIds.map(id => ({ name: `offline-md-editor-window:${id}` }))] };
+          },
+        },
+      },
+      indexedDB: { open() { const r = {}; queueMicrotask(() => { r.result = fakeDb; r.onsuccess?.(); }); return r; } },
+      setTimeout, clearTimeout,
+      isTauri,
+      documentStates,
+      dirState,
+      activeDocumentId: "blank-0",
+      source: { value: "", selectionStart: 0, selectionEnd: 0, scrollTop: 0, scrollLeft: 0, setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; } },
+      preview: { scrollTop: 0 },
+      t: (_g, k) => k,
+      setStatus: () => {},
+      getPathBaseName: p => String(p).split(/[\\/]/).filter(Boolean).pop() || "",
+      getPathFileName: p => String(p).split(/[\\/]/).filter(Boolean).pop() || "",
+      isPathInsideDirectory: (p, d) => p === d || p.startsWith(`${d}/`),
+      isSameBrowserHandle: async (a, b) => (a && b ? (typeof a.isSameEntry === "function" ? a.isSameEntry(b) : a === b) : false),
+      getNestedFileHandle: async (dir, rel) => dir._nested?.get(rel) || null,
+      normalizePathForCompare: p => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase(),
+      collectDirectoryHandleFiles: async h => [{ name: "a.md", from: h.name }],
+      collectTauriShallowFiles: async () => ({ files: [] }),
+      showDirectoryFiles: (files, name, handle, opts) => { shownDirs.push({ files, name, handle, opts }); },
+      showNotice: n => { notices.push(n); },
+      removeNotice: k => { removed.push(k); },
+      getDocumentState: (id = ctx.activeDocumentId) => documentStates.get(id) || null,
+      closeDocumentState: id => { closedTabs.push(id); const s = documentStates.get(id); if (s) s.closed = true; documentStates.delete(id); },
+      selectDocumentTab: id => {
+        selectedTabs.push(id);
+        ctx.activeDocumentId = id;
+        const s = documentStates.get(id);
+        if (s) {
+          ctx.source.value = s.text || "";
+          ctx.source.selectionStart = s.selectionStart || 0;
+          ctx.source.selectionEnd = s.selectionEnd || 0;
+          ctx.source.scrollTop = s.sourceScrollTop || 0;
+          ctx.preview.scrollTop = s.previewScrollTop || 0;
+        }
+        return true;
+      },
+      openStoredDocument: async (doc, opts) => {
+        openedCalls.push({ doc, opts });
+        if (doc._permNeeded && opts.requestPermission === false) {
+          throw Object.assign(new Error("need permission"), { code: "PERMISSION_DENIED" });
+        }
+        if (doc._missing) {
+          throw Object.assign(new Error("missing"), { code: "FILE_NOT_FOUND" });
+        }
+        if (doc._onOpen) await doc._onOpen();
+        const id = `opened-${openedCalls.length}`;
+        const state = {
+          id, name: doc.fileName, handle: doc.fileHandle || { name: doc.fileName, tauriPath: doc.tauriPath || "" },
+          text: doc._text || "0123456789abcdefghij", hasContent: true, unsaved: false, closed: false,
+          selectionStart: 0, selectionEnd: 0, sourceScrollTop: 0, sourceScrollLeft: 0, previewScrollTop: 0,
+        };
+        documentStates.set(id, state);
+        return state;
+      },
+    });
+    vm.runInContext(`
+      const RECOVERY_DB_NAME = "offline-md-editor-recovery";
+      const RECOVERY_DB_VERSION = 1;
+      const RECOVERY_SCHEMA_VERSION = 1;
+      const RECOVERY_STORES = ["recent", "drafts", "sessions"];
+      let recoveryDatabase;
+      let recentClearGeneration = 0;
+      let draftClearGeneration = 0;
+      let directoryStartupGeneration = 0;
+      let directoryStartupOwner = "initial";
+      let lastSessionNoticeMode = "";
+      let keepWorkEnabled = true;
+      function isKeepWorkEnabled() { return keepWorkEnabled; }
+      const DRAFT_LOCK_PREFIX = "offline-md-editor-window:";
+      const SESSION_DEBOUNCE_MS = 1000;
+      const SESSION_MAX_RECORDS = 3;
+      let sessionClearGeneration = 0;
+      let sessionStoreQueue = Promise.resolve();
+      let sessionSaveTimer = null;
+      let sessionHasRecord = false;
+      let sessionRecordingFrozen = false;
+      let resumingLastSession = false;
+    `, ctx);
+    for (const name of [
+      "beginDirectoryStartupIntent", "isDirectoryStartupIntentCurrent",
+      "idbResult", "recoveryDb", "recoveryTransaction", "buildStoredDocumentRecord",
+      "recoveryStoreReadAll", "recoveryStoreGet", "recoveryStorePut", "recoveryStoreDelete", "clearRecoveryStores",
+      "createWindowInstanceId", "acquireWindowRecoveryLock", "listActiveRecoveryWindowIds",
+      "queueSessionStoreWork", "clearSessionSaveTimer", "resetSessionTracking",
+      "captureCurrentSessionRecord", "scheduleSessionSave", "flushSessionSave",
+      "freezeSessionForExit", "unfreezeSessionAfterCanceledExit",
+      "collectStoredSessionMoveMatches", "applyStoredSessionMoveMatches",
+      "loadLastSession", "formatLastSessionSummary", "applySessionDocumentPosition",
+      "renderSessionFollowupNotice", "resumeLastSession", "renderLastSessionNotice", "checkStartupLastSession",
+    ]) {
+      vm.runInContext(extractFunction(name), ctx);
+    }
+    vm.runInContext("const windowInstanceId = createWindowInstanceId(); let windowLockHeld = false; acquireWindowRecoveryLock();", ctx);
+    documentStates.set("blank-0", { id: "blank-0", name: "", handle: null, buffer: null, text: "", hasContent: false, unsaved: false, closed: false });
+    return { ctx, stores, notices, removed, openedCalls, selectedTabs, closedTabs, shownDirs, documentStates, dirState };
+  };
+
+  // 1. Resume restores 3 tabs in exact order, activates yesterday's active tab, clamps cursor/scroll, and closes blank untitled tab.
+  {
+    const h = makeSessionHarness();
+    const folderH = { kind: "directory", name: "club-notes", queryPermission: async () => "prompt", requestPermission: async () => "granted" };
+    const session = {
+      id: "old-win", windowId: "old-win", updatedAt: 1766660000000,
+      folder: { isTauri: false, handle: folderH, name: "club-notes" },
+      activeIndex: 1,
+      documents: [
+        { fileName: "a.md", fileHandle: { name: "a.md" }, selectionStart: 2, selectionEnd: 4, sourceScrollTop: 10, sourceScrollLeft: 0, previewScrollTop: 20, _text: "hello world" },
+        { fileName: "b.md", fileHandle: { name: "b.md" }, selectionStart: 999, selectionEnd: 999, sourceScrollTop: 55, sourceScrollLeft: 0, previewScrollTop: 80, _text: "short" },
+        { fileName: "c.md", fileHandle: { name: "c.md" }, selectionStart: 1, selectionEnd: 1, sourceScrollTop: 0, sourceScrollLeft: 0, previewScrollTop: 0, _text: "third" },
+      ],
+    };
+    await h.ctx.recoveryStorePut("sessions", session);
+    const loaded = await h.ctx.checkStartupLastSession();
+    assert.ok(loaded, "loads dead window's session");
+    assert.equal(h.notices[0].kind, "lastSession");
+    await h.ctx.resumeLastSession(loaded);
+    assert.equal(h.shownDirs.length, 1, "reopens folder once");
+    assert.deepEqual(h.openedCalls.map(c => c.doc.fileName), ["a.md", "b.md", "c.md"], "opens tabs in original order");
+    assert.ok(h.openedCalls.every(c => c.opts.beginIntent === false && c.opts.activate === false), "passes beginIntent:false and activate:false");
+    assert.equal(h.documentStates.get(h.selectedTabs.at(-1)).name, "b.md", "activates yesterday's active tab");
+    assert.equal(h.ctx.source.selectionStart, 5, "clamps cursor to shortened file length");
+    assert.equal(h.ctx.source.scrollTop, 55, "restores source scroll position");
+    assert.equal(h.ctx.preview.scrollTop, 80, "restores preview scroll position");
+    assert.ok(h.closedTabs.includes("blank-0"), "closes untouched initial untitled tab");
+  }
+
+  // 2. Partial permission leaves remaining docs as per-file buttons and lists missing files.
+  {
+    const h = makeSessionHarness();
+    const docPerm = { fileName: "locked.md", fileHandle: { name: "locked.md" }, _permNeeded: true };
+    const session = {
+      id: "old-win-2", windowId: "old-win-2", updatedAt: 1766660000000,
+      folder: null, activeIndex: 0,
+      documents: [
+        { fileName: "ok.md", fileHandle: { name: "ok.md" } },
+        docPerm,
+        { fileName: "gone.md", fileHandle: { name: "gone.md" }, _missing: true },
+      ],
+    };
+    const res = await h.ctx.resumeLastSession(session);
+    assert.equal(res.opened.length, 1);
+    assert.equal(res.needsPermission.length, 1);
+    assert.equal(res.missing.length, 1);
+    const follow = h.notices.at(-1);
+    assert.equal(follow.kind, "lastSession");
+    assert.equal(follow.actions.length, 1, "leaves 1 button for the doc needing permission");
+    assert.equal(follow.text(), "sessionMissingFiles", "mentions missing file name");
+    // Clicking the button opens the remaining doc with requestPermission:true.
+    await follow.actions[0].run();
+    assert.equal(h.openedCalls.at(-1).opts.requestPermission, true);
+  }
+
+  // 3. Desktop exit freeze preserves tabs even as confirmAllUnsavedDocumentsForExit closes them one by one.
+  {
+    const h = makeSessionHarness({ isTauri: true });
+    h.documentStates.set("d1", {
+      id: "d1", closed: false, name: "one.md", handle: { name: "one.md", tauriPath: "C:\\work\\one.md" },
+      directoryRootHandle: "C:\\work", directoryRootPath: "C:\\work", directoryRootName: "work", directoryEntryPath: "one.md",
+    });
+    h.documentStates.set("d2", {
+      id: "d2", closed: false, name: "two.md", handle: { name: "two.md", tauriPath: "C:\\work\\two.md" },
+      directoryRootHandle: "C:\\work", directoryRootPath: "C:\\work", directoryRootName: "work", directoryEntryPath: "two.md",
+    });
+    h.ctx.activeDocumentId = "d2";
+    await h.ctx.freezeSessionForExit();
+    // Simulate closing all tabs during exit confirmation.
+    h.documentStates.clear();
+    await h.ctx.flushSessionSave(); // must be ignored while frozen!
+    const stored = Array.from(h.stores.get("sessions").values())[0];
+    assert.deepEqual(Array.from(stored.documents, d => d.fileName), ["one.md", "two.md"], "frozen session retains tabs closed during Desktop exit");
+    assert.equal(stored.activeIndex, 1);
+  }
+
+  // 4. Opening another folder mid-resume aborts opening remaining tabs.
+  {
+    const h = makeSessionHarness();
+    const session = {
+      id: "old-win-3", windowId: "old-win-3", updatedAt: 1766660000000,
+      folder: null, activeIndex: 0,
+      documents: [
+        { fileName: "first.md", fileHandle: { name: "first.md" }, _onOpen: async () => { h.ctx.beginDirectoryStartupIntent("open-folder"); } },
+        { fileName: "second.md", fileHandle: { name: "second.md" } },
+      ],
+    };
+    await h.ctx.resumeLastSession(session);
+    assert.deepEqual(h.openedCalls.map(c => c.doc.fileName), ["first.md"], "stops restoring remaining tabs when user opens another folder mid-resume");
+  }
+
+  // 5. Desktop and Browser rename updates stored sessions so reopening uses the new name/path/handle.
+  {
+    const dt = makeSessionHarness({ isTauri: true });
+    dt.dirState.handle = "C:\\work";
+    await dt.ctx.recoveryStorePut("sessions", {
+      id: "prev-dt", windowId: "prev-dt", updatedAt: 1766660000000,
+      folder: { isTauri: true, path: "C:\\work", name: "work" }, activeIndex: 0,
+      documents: [{ fileName: "old.md", fileHandle: null, tauriPath: "C:\\work\\old.md", rootHandle: "C:\\work", rootPath: "C:\\work", rootName: "work", entryPath: "old.md" }],
+    });
+    await dt.ctx.applyStoredSessionMoveMatches(
+      { isTauri: true, kind: "file", oldTauriPath: "C:\\work\\old.md", oldDisplayPath: "old.md" },
+      { newTauriPath: "C:\\work\\new.md", newDisplayPath: "new.md", newName: "new.md" }
+    );
+    const dtSess = dt.stores.get("sessions").get("prev-dt");
+    assert.equal(dtSess.documents[0].fileName, "new.md");
+    assert.equal(dtSess.documents[0].tauriPath, "C:\\work\\new.md");
+
+    const br = makeSessionHarness({ isTauri: false });
+    const rootH = { kind: "directory", name: "work", isSameEntry: async o => o === rootH };
+    const oldH = { kind: "file", name: "old.md", isSameEntry: async o => o === oldH };
+    const newH = { kind: "file", name: "new.md", isSameEntry: async o => o === newH };
+    br.dirState.handle = rootH;
+    await br.ctx.recoveryStorePut("sessions", {
+      id: "prev-br", windowId: "prev-br", updatedAt: 1766660000000,
+      folder: { isTauri: false, handle: rootH, name: "work" }, activeIndex: 0,
+      documents: [{ fileName: "old.md", fileHandle: oldH, tauriPath: "", rootHandle: rootH, rootPath: "", rootName: "work", entryPath: "old.md" }],
+    });
+    const m = await br.ctx.collectStoredSessionMoveMatches({ kind: "file", oldHandle: oldH, oldDisplayPath: "old.md" });
+    await br.ctx.applyStoredSessionMoveMatches(m, { newHandle: newH, newDisplayPath: "new.md", newName: "new.md" });
+    const brSess = br.stores.get("sessions").get("prev-br");
+    assert.strictEqual(brSess.documents[0].fileHandle, newH);
+    assert.equal(brSess.documents[0].fileName, "new.md");
+  }
+}
+
 console.log("OK browser file operation contracts");

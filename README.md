@@ -141,7 +141,7 @@ The exe is portable: no installation required, and it runs from a USB drive. The
 - Double-click `offline-md-editor-viewer.exe` to launch (no installation required)
 - Open a file or folder from the toolbar, then edit and save
 
-Folder access is smoother than the browser edition: the last folder path is remembered and reopened without re-prompting. If you do not need to carry settings over, the exe works by itself. On first launch, an `offline-md-editor-viewer-userdata/` directory is created next to the exe for WebView2 user data. To carry settings to another PC or USB drive, move the exe and `offline-md-editor-viewer-userdata/` together. Unsigned executables may show a SmartScreen warning on first launch.
+Folder access is smoother than the browser edition: the last folder path is remembered and reopened without re-prompting, and `Reopen last session` restores your previous tabs, cursor, and scroll position without permission prompts. If you do not need to carry settings over, the exe works by itself. On first launch, an `offline-md-editor-viewer-userdata/` directory is created next to the exe for WebView2 user data. To carry settings to another PC or USB drive, move the exe and `offline-md-editor-viewer-userdata/` together. Unsigned executables may show a SmartScreen warning on first launch.
 
 There are no plans for a macOS desktop package, so please use the browser edition on macOS. A Linux desktop package is under consideration; use the browser edition on Linux in the meantime.
 
@@ -252,7 +252,7 @@ The app remembers some preferences in your browser's local storage so you don't 
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
 - Outline panel visibility
-- Recent files list, backup copies of unsaved text, and last open tabs (stored in IndexedDB). Backup copies hold the document text itself and are removed when you save, choose "Discard and close", turn off "Remember drafts and open documents" in Settings, use "Clear now", or after 30 days. When served from a web server, other pages on the same origin can read this storage; in Chrome, even when opened as a local HTML file (`file://`), other local HTML files opened in the same browser profile can read it. In the Windows desktop edition, this data stays inside `offline-md-editor-viewer-userdata`.
+- Recent files list, backup copies of unsaved text, and last open tabs (stored in IndexedDB; up to 3 recent window sessions are kept so `Reopen last session` can restore your previous folder, tabs, and reading position). Backup copies hold the document text itself and are removed when you save, choose "Discard and close", turn off "Remember drafts and open documents" in Settings, use "Clear now", or after 30 days. When served from a web server, other pages on the same origin can read this storage; in Chrome, even when opened as a local HTML file (`file://`), other local HTML files opened in the same browser profile can read it. In the Windows desktop edition, this data stays inside `offline-md-editor-viewer-userdata`.
 - Print settings (color, dark page, text size) and the preview reading layout
 - Heading bookmarks (stored in IndexedDB)
 - Earlier versions of the documents whose save history you turned on. This is the document text itself, stored in IndexedDB and removed after 7 days, when the app next starts; to delete it sooner, use "Delete this file’s history" in the save history window. Reset settings does not remove it.

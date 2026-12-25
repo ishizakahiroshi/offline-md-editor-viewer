@@ -6103,7 +6103,7 @@ The exe is portable: no installation required, and it runs from a USB drive. The
 - Double-click \`offline-md-editor-viewer.exe\` to launch (no installation required)
 - Open a file or folder from the toolbar, then edit and save
 
-Folder access is smoother than the browser edition: the last folder path is remembered and reopened without re-prompting. If you do not need to carry settings over, the exe works by itself. On first launch, an \`offline-md-editor-viewer-userdata/\` directory is created next to the exe for WebView2 user data. To carry settings to another PC or USB drive, move the exe and \`offline-md-editor-viewer-userdata/\` together. Unsigned executables may show a SmartScreen warning on first launch.
+Folder access is smoother than the browser edition: the last folder path is remembered and reopened without re-prompting, and \`Reopen last session\` restores your previous tabs, cursor, and scroll position without permission prompts. If you do not need to carry settings over, the exe works by itself. On first launch, an \`offline-md-editor-viewer-userdata/\` directory is created next to the exe for WebView2 user data. To carry settings to another PC or USB drive, move the exe and \`offline-md-editor-viewer-userdata/\` together. Unsigned executables may show a SmartScreen warning on first launch.
 
 There are no plans for a macOS desktop package, so please use the browser edition on macOS. A Linux desktop package is under consideration; use the browser edition on Linux in the meantime.
 
@@ -6214,7 +6214,7 @@ The app remembers some preferences in your browser's local storage so you don't 
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
 - Outline panel visibility
-- Recent files list, backup copies of unsaved text, and last open tabs (stored in IndexedDB). Backup copies hold the document text itself and are removed when you save, choose "Discard and close", turn off "Remember drafts and open documents" in Settings, use "Clear now", or after 30 days. When served from a web server, other pages on the same origin can read this storage; in Chrome, even when opened as a local HTML file (\`file://\`), other local HTML files opened in the same browser profile can read it. In the Windows desktop edition, this data stays inside \`offline-md-editor-viewer-userdata\`.
+- Recent files list, backup copies of unsaved text, and last open tabs (stored in IndexedDB; up to 3 recent window sessions are kept so \`Reopen last session\` can restore your previous folder, tabs, and reading position). Backup copies hold the document text itself and are removed when you save, choose "Discard and close", turn off "Remember drafts and open documents" in Settings, use "Clear now", or after 30 days. When served from a web server, other pages on the same origin can read this storage; in Chrome, even when opened as a local HTML file (\`file://\`), other local HTML files opened in the same browser profile can read it. In the Windows desktop edition, this data stays inside \`offline-md-editor-viewer-userdata\`.
 - Print settings (color, dark page, text size) and the preview reading layout
 - Heading bookmarks (stored in IndexedDB)
 - Earlier versions of the documents whose save history you turned on. This is the document text itself, stored in IndexedDB and removed after 7 days, when the app next starts; to delete it sooner, use "Delete this file’s history" in the save history window. Reset settings does not remove it.
@@ -6355,7 +6355,7 @@ exe はポータブルです。インストール不要で、USB メモリから
 - \`offline-md-editor-viewer.exe\` をダブルクリックで起動（インストール不要）
 - ツールバーからファイルやフォルダを開き、編集・保存します
 
-直近のフォルダパスを覚えているので、ブラウザ版のような再許可プロンプトなしで前回の続きから開けます。設定を引き継ぐ必要がなければ、exe 単体で利用できます。初回起動時に、WebView2 のユーザーデータ保存用として exe と同じ階層へ \`offline-md-editor-viewer-userdata/\` ディレクトリが自動作成されます。設定も一緒に持ち運びたい場合は、exe と \`offline-md-editor-viewer-userdata/\` を同じフォルダに入れたまま移動してください。未署名の実行ファイルなので、初回起動時に SmartScreen 警告が出ることがあります。
+直近のフォルダパスを覚えているので、ブラウザ版のような再許可プロンプトなしで前回のフォルダを開け、「続きを開く」から前回開いていたタブ・カーソル・読んでいた場所も許可の確認なしで戻せます。設定を引き継ぐ必要がなければ、exe 単体で利用できます。初回起動時に、WebView2 のユーザーデータ保存用として exe と同じ階層へ \`offline-md-editor-viewer-userdata/\` ディレクトリが自動作成されます。設定も一緒に持ち運びたい場合は、exe と \`offline-md-editor-viewer-userdata/\` を同じフォルダに入れたまま移動してください。未署名の実行ファイルなので、初回起動時に SmartScreen 警告が出ることがあります。
 
 macOS 版のデスクトップアプリを作る予定はありません。macOS ではブラウザ版をご利用ください。Linux 版は検討中です。それまではブラウザ版をご利用ください。
 
@@ -6460,7 +6460,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 - ファイル一覧の並び順、ツール行の表示/非表示
 - カード（ファイル一覧 / ソース / プレビュー）の表示/非表示と幅
 - アウトラインパネルの表示/非表示
-- 最近使ったファイルの一覧・書きかけの控え・前回の続き（IndexedDB に保存）。書きかけの控えは文書の本文そのものを保存し、保存したとき、「破棄して閉じる」を選んだとき、設定の「書きかけと開いていた文書を覚えておく」を切ったとき、「今すぐ消す」を押したとき、または 30 日を過ぎたときに消えます。Web サーバーに置いたときは同じ配信元のほかのページからも読めます。Chrome では、手元の HTML ファイル（\`file://\`）として開いた場合も、同じブラウザプロファイルで開いた別の手元の HTML ファイルから読めます。Windows デスクトップ版では \`offline-md-editor-viewer-userdata\` の中に残ります。
+- 最近使ったファイルの一覧・書きかけの控え・前回の続き（IndexedDB に保存。前回の続きは直近 3 窓ぶんまで保持し、「続きを開く」から前回のフォルダ・タブ・読んでいた場所へ戻せます）。書きかけの控えは文書の本文そのものを保存し、保存したとき、「破棄して閉じる」を選んだとき、設定の「書きかけと開いていた文書を覚えておく」を切ったとき、「今すぐ消す」を押したとき、または 30 日を過ぎたときに消えます。Web サーバーに置いたときは同じ配信元のほかのページからも読めます。Chrome では、手元の HTML ファイル（\`file://\`）として開いた場合も、同じブラウザプロファイルで開いた別の手元の HTML ファイルから読めます。Windows デスクトップ版では \`offline-md-editor-viewer-userdata\` の中に残ります。
 - 印刷の設定（カラー・ダーク背景・文字サイズ）とプレビューの読みやすさの設定
 - 見出しのしおり（IndexedDB に保存）
 - 保存履歴を有効にした文書の、以前の版。文書の本文そのものを IndexedDB に保存し、7 日を過ぎると、次にアプリを開いたときに消えます。先に消すときは、保存履歴の画面の「この文書の履歴を消去」を使います。「設定をリセット」では消えません。
@@ -6795,6 +6795,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (fallback) activateDocumentState(fallback);
         }
         renderDocumentTabs();
+        if (typeof scheduleSessionSave === "function") scheduleSessionSave();
         return true;
       }
       let wrapEnabled = safeLocalStorageGet(STORAGE_WRAP_ENABLED_KEY) !== "false";
@@ -7227,6 +7228,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.draftDiscard": ["Discard", "捨てる", "捨棄", "丢弃", "Descartar", "Verwerfen", "버리기", "Descartar", "Удалить", "Bỏ", "Supprimer", "Scarta", "Buang"],
         "ui.reopenLastFolder": ["Open previous folder \"{name}\"", "前回のフォルダ「{name}」を開く", "開啟上次的資料夾「{name}」", "打开上次的文件夹“{name}”", "Abrir la carpeta anterior «{name}»", "Vorherigen Ordner „{name}“ öffnen", "이전 폴더 \"{name}\" 열기", "Abrir a pasta anterior \"{name}\"", "Открыть предыдущую папку «{name}»", "Mở thư mục trước \"{name}\"", "Ouvrir le dossier précédent « {name} »", "Apri la cartella precedente \"{name}\"", "Buka folder sebelumnya \"{name}\""],
         "ui.reselectFolder": ["Choose folder again", "フォルダを選び直す", "重新選擇資料夾", "重新选择文件夹", "Volver a elegir la carpeta", "Ordner erneut auswählen", "폴더 다시 선택", "Escolher a pasta novamente", "Выбрать папку снова", "Chọn lại thư mục", "Choisir à nouveau le dossier", "Scegli di nuovo la cartella", "Pilih folder lagi"],
+        "ui.resumeLastSession": ["Reopen last session", "続きを開く", "開啟上次工作階段", "打开上次会话", "Reabrir sesión anterior", "Letzte Sitzung öffnen", "이전 작업 이어서 열기", "Reabrir última sessão", "Открыть прошлую сессию", "Mở lại phiên trước", "Rouvrir la dernière session", "Riapri l’ultima sessione", "Buka kembali sesi terakhir"],
+        "ui.sessionOpenDocBtn": ["Open {name}", "{name} を開く", "開啟 {name}", "打开 {name}", "Abrir {name}", "{name} öffnen", "{name} 열기", "Abrir {name}", "Открыть {name}", "Mở {name}", "Ouvrir {name}", "Apri {name}", "Buka {name}"],
         "ui.fontSizeSmall": ["Small", "小", "小", "小", "Pequeña", "Klein", "작게", "Pequena", "Мелкий", "Nhỏ", "Petit", "Piccolo", "Kecil"],
         "ui.fontSizeMedium": ["Medium", "中", "中", "中", "Mediana", "Mittel", "보통", "Media", "Средний", "Vừa", "Moyen", "Medio", "Sedang"],
         "ui.fontSizeLarge": ["Large", "大", "大", "大", "Grande", "Gross", "크게", "Grande", "Крупный", "Lớn", "Grand", "Grande", "Besar"],
@@ -7620,6 +7623,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.draftExpiresNextLaunch": ["Will be removed after this", "この後、消えます", "此後將會清除", "此后将会清除", "Se eliminará después de esto", "Wird danach entfernt", "다음에 삭제됩니다", "Será removido depois disso", "Будет удалено при следующем запуске", "Sẽ bị xóa sau lần này", "Sera supprimé après ceci", "Verrà rimosso dopo questo avvio", "Akan dihapus setelah ini"],
         "status.draftMoreCount": ["{count} more", "ほか {count} 件", "另有 {count} 筆", "另有 {count} 条", "{count} más", "{count} weitere", "외 {count}건", "mais {count}", "ещё {count}", "còn {count} mục nữa", "{count} de plus", "altri {count}", "{count} lainnya"],
         "status.draftDiscardConfirm": ["Discard the unsaved backup of {name}? This cannot be undone.", "「{name}」の保存していない控えを捨てますか？元には戻せません。", "要捨棄「{name}」尚未儲存的備份嗎？此操作無法復原。", "要丢弃“{name}”尚未保存的备份吗？此操作无法撤销。", "¿Descartar la copia sin guardar de {name}? Esta acción no se puede deshacer.", "Ungespeicherte Sicherung von {name} verwerfen? Dies kann nicht rückgängig gemacht werden.", "{name}의 저장하지 않은 백업을 버릴까요? 되돌릴 수 없습니다.", "Descartar a cópia não salva de {name}? Isso não pode ser desfeito.", "Удалить несохранённую копию {name}? Это действие нельзя отменить.", "Bỏ bản sao chưa lưu của {name}? Không thể hoàn tác thao tác này.", "Supprimer la copie non enregistrée de {name} ? Cette action est irréversible.", "Scartare la copia non salvata di {name}? Questa azione non può essere annullata.", "Buang salinan belum tersimpan untuk {name}? Tindakan ini tidak dapat dibatalkan."],
+        "status.lastSessionTitle": ["Last session: {summary}", "前回の続き: {summary}", "上次工作階段：{summary}", "上次会话：{summary}", "Última sesión: {summary}", "Letzte Sitzung: {summary}", "이전 작업: {summary}", "Última sessão: {summary}", "Прошлая сессия: {summary}", "Phiên trước: {summary}", "Dernière session : {summary}", "Ultima sessione: {summary}", "Sesi terakhir: {summary}"],
+        "status.lastSessionMoreTabs": ["{name} and {count} more", "{name} ほか {count} 枚", "{name} 與其他 {count} 份", "{name} 及其他 {count} 份", "{name} y {count} más", "{name} und {count} weitere", "{name} 외 {count}개", "{name} e mais {count}", "{name} и ещё {count}", "{name} và {count} tệp khác", "{name} et {count} de plus", "{name} e altri {count}", "{name} dan {count} lainnya"],
+        "status.sessionNeedsPermissionTitle": ["Some documents from the last session need permission to open.", "前回の続きの文書を開くには許可が必要です。", "開啟上次工作階段的部分文件需要授權。", "打开上次会话的部分文档需要授权。", "Algunos documentos de la última sesión necesitan permiso para abrirse.", "Für einige Dokumente der letzten Sitzung ist eine Berechtigung erforderlich.", "이전 작업의 일부 문서를 열려면 권한이 필요합니다.", "Alguns documentos da última sessão precisam de permissão para abrir.", "Для открытия некоторых документов прошлой сессии требуется разрешение.", "Một số tài liệu từ phiên trước cần cấp quyền để mở.", "Certains documents de la dernière session nécessitent une autorisation pour s’ouvrir.", "Alcuni documenti dell’ultima sessione richiedono l’autorizzazione per aprirsi.", "Beberapa dokumen dari sesi terakhir memerlukan izin untuk dibuka."],
+        "status.sessionMissingFiles": ["Could not be found: {names}", "見つかりませんでした: {names}", "找不到：{names}", "找不到：{names}", "No se encontraron: {names}", "Nicht gefunden: {names}", "찾을 수 없음: {names}", "Não encontrado: {names}", "Не найдено: {names}", "Không tìm thấy: {names}", "Introuvable : {names}", "Non trovato: {names}", "Tidak ditemukan: {names}"],
         "status.undoSaveDone": ["The file is back to how it was before the save. The text on screen was kept.", "ファイルを保存前の中身に戻しました。画面の文章はそのままです。", "已將檔案還原到儲存前的內容。畫面上的文字保持不變。", "已将文件恢复到保存前的内容。屏幕上的文字保持不变。", "El archivo volvió a estar como antes de guardar. El texto en pantalla se conserva.", "Die Datei ist wieder auf dem Stand vor dem Speichern. Der Text auf dem Bildschirm bleibt erhalten.", "파일을 저장 전 내용으로 되돌렸습니다. 화면의 글은 그대로입니다.", "O arquivo voltou a ser como era antes de salvar. O texto na tela foi mantido.", "Файл снова такой, каким был до сохранения. Текст на экране остался.", "Tệp đã trở lại như trước khi lưu. Văn bản trên màn hình vẫn giữ nguyên.", "Le fichier est redevenu tel qu’avant l’enregistrement. Le texte à l’écran est conservé.", "Il file è tornato com’era prima del salvataggio. Il testo sullo schermo è rimasto.", "Berkas sudah kembali seperti sebelum disimpan. Teks di layar tetap ada."],
         "status.undoSaveNotDone": ["{name} was not put back to how it was before the save.", "「{name}」を保存前に戻していません。", "「{name}」未還原到儲存前。", "“{name}”未恢复到保存前。", "No se ha deshecho el guardado de {name}.", "Das Speichern von {name} wurde nicht rückgängig gemacht.", "{name} 문서를 저장 전으로 되돌리지 않았습니다.", "O salvamento de {name} não foi desfeito.", "Документ {name} не возвращён к состоянию до сохранения.", "Chưa hoàn tác lần lưu {name}.", "{name} n’est pas revenu à son état d’avant l’enregistrement.", "{name} non è tornato com’era prima del salvataggio.", "{name} tidak dikembalikan ke keadaan sebelum disimpan."],
         "status.undoSaveChanged": ["Another app has changed the file since that save.", "保存した後に、ほかのアプリがファイルを書き換えています。", "儲存之後，其他應用程式變更了此檔案。", "保存之后，其他应用更改了此文件。", "Otra aplicación ha cambiado el archivo después de guardarlo.", "Eine andere App hat die Datei seit dem Speichern geändert.", "저장한 뒤에 다른 앱이 파일을 변경했습니다.", "Outro aplicativo alterou o arquivo depois do salvamento.", "После сохранения файл изменило другое приложение.", "Ứng dụng khác đã thay đổi tệp sau lần lưu đó.", "Une autre application a modifié le fichier depuis cet enregistrement.", "Un’altra app ha modificato il file dopo quel salvataggio.", "Aplikasi lain sudah mengubah berkas ini setelah disimpan."],
@@ -8184,6 +8191,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
         }
         if (typeof checkActiveDocumentExternalChange === "function") checkActiveDocumentExternalChange();
+        if (typeof scheduleSessionSave === "function") scheduleSessionSave();
         return true;
       }
 
@@ -13081,9 +13089,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             exitConfirmInProgress = true;
             let canExit = false;
             try {
+              if (typeof freezeSessionForExit === "function") await freezeSessionForExit().catch(() => {});
               canExit = await confirmAllUnsavedDocumentsForExit();
             } finally {
               exitConfirmInProgress = false;
+              if (!canExit && typeof unfreezeSessionAfterCanceledExit === "function") {
+                unfreezeSessionAfterCanceledExit();
+              }
             }
             if (!canExit) return;
             if (typeof waitForPendingDraftDeletes === "function") {
@@ -13094,6 +13106,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               await invokeTauri("desktop_force_close_window");
             } catch (err) {
               closingAfterUnsavedConfirm = false;
+              if (typeof unfreezeSessionAfterCanceledExit === "function") unfreezeSessionAfterCanceledExit();
               const message = err && err.message ? err.message : String(err);
               setStatus(t("status", "closeFailed") + message, true);
             }
@@ -13745,8 +13758,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
         if (existing) {
           updateDocumentDirectoryMetadata(existing, metadata);
-          selectDocumentTab(existing.id, { focus: false });
+          if (options.activate !== false) selectDocumentTab(existing.id, { focus: false });
           if (typeof rememberDocumentAsRecent === "function") Promise.resolve(rememberDocumentAsRecent(existing)).catch(() => {});
+          if (typeof scheduleSessionSave === "function") scheduleSessionSave();
           if (options.statusMessage) setStatus(options.statusMessage, options.statusIsError || false);
           return existing;
         }
@@ -13771,7 +13785,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             return null;
           }
           updateDocumentDirectoryMetadata(state, metadata);
-          if (activeDocumentId === activeAtStart) {
+          if (options.activate !== false && activeDocumentId === activeAtStart) {
             if (!activateDocumentState(state.id)) {
               closeDocumentState(state.id);
               return null;
@@ -13785,6 +13799,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             setStatus(getLoadedStatus(options.fileHandle || null), false);
           }
           if (typeof rememberDocumentAsRecent === "function") Promise.resolve(rememberDocumentAsRecent(state)).catch(() => {});
+          if (typeof scheduleSessionSave === "function") scheduleSessionSave();
           return state;
         } catch (err) {
           if (getDocumentState(state.id)) closeDocumentState(state.id);
@@ -14186,6 +14201,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!names.length) return;
         if (names.includes("recent")) recentClearGeneration += 1;
         if (names.includes("drafts") && typeof draftClearGeneration !== "undefined") draftClearGeneration += 1;
+        if (names.includes("sessions") && typeof sessionClearGeneration !== "undefined") sessionClearGeneration += 1;
         const db = await recoveryDb();
         const tx = db.transaction(names, "readwrite");
         const done = recoveryTransaction(tx);
@@ -15071,6 +15087,590 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return result;
       }
 
+      const SESSION_DEBOUNCE_MS = 1000;
+      const SESSION_MAX_RECORDS = 3;
+      let sessionClearGeneration = 0;
+      let sessionStoreQueue = Promise.resolve();
+      let sessionSaveTimer = null;
+      let sessionHasRecord = false;
+      let sessionRecordingFrozen = false;
+      let resumingLastSession = false;
+
+      function queueSessionStoreWork(work) {
+        const run = sessionStoreQueue.catch(() => {}).then(work);
+        sessionStoreQueue = run.catch(() => {});
+        return run;
+      }
+
+      function clearSessionSaveTimer() {
+        if (sessionSaveTimer) {
+          clearTimeout(sessionSaveTimer);
+          sessionSaveTimer = null;
+        }
+      }
+
+      function resetSessionTracking() {
+        clearSessionSaveTimer();
+        sessionHasRecord = false;
+        sessionRecordingFrozen = false;
+      }
+
+      function captureCurrentSessionRecord() {
+        if (typeof documentStates === "undefined" || !documentStates) return null;
+        const documents = [];
+        let activeIndex = -1;
+        for (const state of documentStates.values()) {
+          if (!state || state.closed || !state.handle) continue;
+          const stored = buildStoredDocumentRecord(state);
+          if (!stored) continue;
+          const isActive = state.id === activeDocumentId;
+          if (isActive) activeIndex = documents.length;
+          documents.push({
+            ...stored,
+            selectionStart: isActive && typeof source !== "undefined" && source ? (source.selectionStart || 0) : (state.selectionStart || 0),
+            selectionEnd: isActive && typeof source !== "undefined" && source ? (source.selectionEnd || 0) : (state.selectionEnd || 0),
+            sourceScrollTop: isActive && typeof source !== "undefined" && source ? (source.scrollTop || 0) : (state.sourceScrollTop || 0),
+            sourceScrollLeft: isActive && typeof source !== "undefined" && source ? (source.scrollLeft || 0) : (state.sourceScrollLeft || 0),
+            previewScrollTop: isActive && typeof preview !== "undefined" && preview ? (preview.scrollTop || 0) : (state.previewScrollTop || 0),
+          });
+        }
+        if (!documents.length) return null;
+        let folder = null;
+        if (typeof dirState !== "undefined" && dirState && dirState.handle) {
+          if (isTauri && typeof dirState.handle === "string") {
+            folder = {
+              isTauri: true,
+              path: dirState.handle,
+              name: dirState.displayName || dirState.path || (typeof getPathBaseName === "function" ? getPathBaseName(dirState.handle) : dirState.handle),
+            };
+          } else if (!isTauri && typeof dirState.handle === "object" && dirState.handle.kind === "directory") {
+            folder = {
+              isTauri: false,
+              handle: dirState.handle,
+              name: dirState.handle.name || dirState.path || "",
+            };
+          }
+        }
+        return {
+          id: windowInstanceId,
+          windowId: windowInstanceId,
+          updatedAt: Date.now(),
+          folder,
+          documents,
+          activeIndex,
+        };
+      }
+
+      function scheduleSessionSave() {
+        if (sessionRecordingFrozen) return;
+        if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) return;
+        clearSessionSaveTimer();
+        sessionSaveTimer = setTimeout(() => {
+          sessionSaveTimer = null;
+          flushSessionSave().catch(() => {});
+        }, SESSION_DEBOUNCE_MS);
+      }
+
+      async function flushSessionSave(options = {}) {
+        clearSessionSaveTimer();
+        if (sessionRecordingFrozen && !options.ignoreFrozen) return false;
+        if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) return false;
+        const clearGen = sessionClearGeneration;
+        const record = captureCurrentSessionRecord();
+        if (!record) {
+          if (!sessionHasRecord && !options.deleteIfEmpty) return false;
+          sessionHasRecord = false;
+          return await queueSessionStoreWork(async () => {
+            if (clearGen !== sessionClearGeneration) return false;
+            await recoveryStoreDelete("sessions", windowInstanceId).catch(() => {});
+            return false;
+          });
+        }
+        sessionHasRecord = true;
+        return await queueSessionStoreWork(async () => {
+          if (clearGen !== sessionClearGeneration || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled())) {
+            return false;
+          }
+          try {
+            const existing = await recoveryStoreReadAll("sessions");
+            if (clearGen !== sessionClearGeneration || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled())) {
+              return false;
+            }
+            const others = existing.filter((row) => row && row.id !== record.id);
+            const dropIds = [];
+            if (others.length + 1 > SESSION_MAX_RECORDS) {
+              const { activeIds } = await listActiveRecoveryWindowIds();
+              if (clearGen !== sessionClearGeneration || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled())) {
+                return false;
+              }
+              const sorted = others.slice().sort((a, b) => {
+                const aActive = activeIds.has(a.windowId) ? 1 : 0;
+                const bActive = activeIds.has(b.windowId) ? 1 : 0;
+                if (aActive !== bActive) return aActive - bActive;
+                return (Number(a.updatedAt) || 0) - (Number(b.updatedAt) || 0);
+              });
+              let excess = others.length + 1 - SESSION_MAX_RECORDS;
+              for (const row of sorted) {
+                if (excess <= 0) break;
+                dropIds.push(row.id);
+                excess -= 1;
+              }
+            }
+            const db = await recoveryDb();
+            if (clearGen !== sessionClearGeneration || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled())) {
+              return false;
+            }
+            const tx = db.transaction("sessions", "readwrite");
+            const done = recoveryTransaction(tx);
+            const store = tx.objectStore("sessions");
+            for (const id of dropIds) store.delete(id);
+            store.put({ ...record, schema: RECOVERY_SCHEMA_VERSION });
+            await done;
+            return true;
+          } catch (_err) {
+            return false;
+          }
+        });
+      }
+
+      async function freezeSessionForExit() {
+        await flushSessionSave({ ignoreFrozen: true }).catch(() => {});
+        sessionRecordingFrozen = true;
+        clearSessionSaveTimer();
+      }
+
+      function unfreezeSessionAfterCanceledExit() {
+        sessionRecordingFrozen = false;
+        scheduleSessionSave();
+      }
+
+      async function collectStoredSessionMoveMatches(info = {}) {
+        if (isTauri) {
+          return {
+            isTauri: true,
+            kind: info.kind || "file",
+            oldTauriPath: info.oldTauriPath || "",
+            oldDisplayPath: info.oldDisplayPath || "",
+          };
+        }
+        const rows = await recoveryStoreReadAll("sessions").catch(() => []);
+        if (!rows.length) return null;
+        const kind = info.kind || "file";
+        const matchedSessions = [];
+        for (const row of rows) {
+          if (!row || !Array.isArray(row.documents)) continue;
+          const docMatches = [];
+          for (let i = 0; i < row.documents.length; i += 1) {
+            const doc = row.documents[i];
+            if (!doc || doc.tauriPath || !doc.fileHandle) continue;
+            const sameRoot = !!(doc.rootHandle && dirState.handle
+              && await isSameBrowserHandle(doc.rootHandle, dirState.handle));
+            if (kind === "file") {
+              const hit = (info.oldHandle && await isSameBrowserHandle(doc.fileHandle, info.oldHandle))
+                || (sameRoot && info.oldDisplayPath && doc.entryPath === info.oldDisplayPath);
+              if (hit) docMatches.push({ index: i, sameRoot });
+            } else if (kind === "dir") {
+              let relative = "";
+              if (sameRoot && doc.entryPath && info.oldDisplayPath && isPathInsideDirectory(doc.entryPath, info.oldDisplayPath)) {
+                relative = doc.entryPath === info.oldDisplayPath ? "" : doc.entryPath.slice(info.oldDisplayPath.length + 1);
+              }
+              if (!relative && info.oldDirHandle && typeof info.oldDirHandle.resolve === "function") {
+                try {
+                  const parts = await info.oldDirHandle.resolve(doc.fileHandle);
+                  if (Array.isArray(parts) && parts.length) relative = parts.join("/");
+                } catch (_err) {
+                  // Unrelated handle.
+                }
+              }
+              const rootMatchedMovedDir = !!(doc.rootHandle && info.oldDirHandle
+                && await isSameBrowserHandle(doc.rootHandle, info.oldDirHandle));
+              if (relative) docMatches.push({ index: i, relative, sameRoot, rootMatchedMovedDir });
+            }
+          }
+          const folderMatched = kind === "dir" && !!(row.folder && !row.folder.isTauri && row.folder.handle
+            && info.oldDirHandle && await isSameBrowserHandle(row.folder.handle, info.oldDirHandle));
+          if (docMatches.length || folderMatched) {
+            matchedSessions.push({ id: row.id, docMatches, folderMatched });
+          }
+        }
+        return matchedSessions.length ? { isTauri: false, kind, matchedSessions } : null;
+      }
+
+      async function applyStoredSessionMoveMatches(matches, update = {}) {
+        if (!matches) return;
+        const clearGen = sessionClearGeneration;
+        const isStale = () => clearGen !== sessionClearGeneration
+          || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled());
+        await queueSessionStoreWork(async () => {
+          if (isStale()) return;
+          const rows = await recoveryStoreReadAll("sessions");
+          if (!rows.length || isStale()) return;
+          if (matches.isTauri) {
+            const oldNorm = normalizePathForCompare(matches.oldTauriPath);
+            if (!oldNorm || !update.newTauriPath) return;
+            const replacePrefix = (path, oldPath, nextPath) => {
+              const val = String(path || "").replace(/\\/g, "/");
+              const oldVal = String(oldPath || "").replace(/\\/g, "/").replace(/\/+$/, "");
+              const nextVal = String(nextPath || "").replace(/\\/g, "/").replace(/\/+$/, "");
+              return `${nextVal}${val.slice(oldVal.length)}`;
+            };
+            const curRootNorm = typeof dirState.handle === "string" ? normalizePathForCompare(dirState.handle) : "";
+            const oldDispNorm = matches.oldDisplayPath ? normalizePathForCompare(matches.oldDisplayPath) : "";
+            const oldDispLen = matches.oldDisplayPath ? String(matches.oldDisplayPath).replace(/\\/g, "/").replace(/\/+$/, "").length : 0;
+            for (const row of rows) {
+              if (isStale() || !row || !Array.isArray(row.documents)) continue;
+              let changed = false;
+              let nextFolder = row.folder;
+              if (matches.kind === "dir" && row.folder && row.folder.isTauri && row.folder.path) {
+                const fNorm = normalizePathForCompare(row.folder.path);
+                if (fNorm === oldNorm || fNorm.startsWith(`${oldNorm}/`)) {
+                  const nextPath = replacePrefix(row.folder.path, matches.oldTauriPath, update.newTauriPath);
+                  nextFolder = { ...row.folder, path: nextPath, name: fNorm === oldNorm && update.newName ? update.newName : row.folder.name };
+                  changed = true;
+                }
+              }
+              const nextDocs = row.documents.map((doc) => {
+                if (!doc || !doc.tauriPath) return doc;
+                const docNorm = normalizePathForCompare(doc.tauriPath);
+                const sameRoot = !!(curRootNorm && doc.rootPath && normalizePathForCompare(doc.rootPath) === curRootNorm);
+                if (matches.kind === "file") {
+                  if (docNorm !== oldNorm) return doc;
+                  changed = true;
+                  const next = { ...doc, tauriPath: update.newTauriPath, fileName: update.newName || doc.fileName };
+                  if (sameRoot && update.newDisplayPath) next.entryPath = update.newDisplayPath;
+                  return next;
+                }
+                if (matches.kind === "dir") {
+                  if (docNorm !== oldNorm && !docNorm.startsWith(`${oldNorm}/`)) return doc;
+                  changed = true;
+                  const next = { ...doc, tauriPath: replacePrefix(doc.tauriPath, matches.oldTauriPath, update.newTauriPath) };
+                  if (sameRoot && oldDispNorm && update.newDisplayPath && doc.entryPath) {
+                    const rowEntrySlash = String(doc.entryPath).replace(/\\/g, "/");
+                    const rowEntryNorm = normalizePathForCompare(rowEntrySlash);
+                    if (rowEntryNorm === oldDispNorm || rowEntryNorm.startsWith(`${oldDispNorm}/`)) {
+                      const suffix = rowEntrySlash.slice(oldDispLen);
+                      next.entryPath = `${String(update.newDisplayPath).replace(/\\/g, "/").replace(/\/+$/, "")}${suffix}`;
+                    }
+                  }
+                  const docRootNorm = doc.rootPath ? normalizePathForCompare(doc.rootPath) : "";
+                  if (docRootNorm && (docRootNorm === oldNorm || docRootNorm.startsWith(`${oldNorm}/`))) {
+                    const nextRoot = replacePrefix(doc.rootPath, matches.oldTauriPath, update.newTauriPath);
+                    next.rootPath = nextRoot;
+                    next.rootHandle = nextRoot;
+                    if (docRootNorm === oldNorm && update.newName) next.rootName = update.newName;
+                  }
+                  return next;
+                }
+                return doc;
+              });
+              if (changed && !isStale()) {
+                await recoveryStorePut("sessions", { ...row, folder: nextFolder, documents: nextDocs });
+              }
+            }
+            return;
+          }
+          const byId = new Map(rows.map((r) => [r.id, r]));
+          for (const sessMatch of matches.matchedSessions || []) {
+            if (isStale()) return;
+            const row = byId.get(sessMatch.id);
+            if (!row || !Array.isArray(row.documents)) continue;
+            let changed = false;
+            let nextFolder = row.folder;
+            if (sessMatch.folderMatched && update.newDirHandle) {
+              nextFolder = { ...row.folder, handle: update.newDirHandle, name: update.newName || row.folder.name };
+              changed = true;
+            }
+            const nextDocs = row.documents.slice();
+            for (const item of sessMatch.docMatches || []) {
+              if (isStale()) return;
+              const doc = nextDocs[item.index];
+              if (!doc) continue;
+              if (matches.kind === "file" && update.newHandle) {
+                const next = { ...doc, fileHandle: update.newHandle, fileName: update.newName || doc.fileName };
+                if (item.sameRoot) {
+                  next.rootHandle = dirState.handle;
+                  if (update.newDisplayPath) next.entryPath = update.newDisplayPath;
+                }
+                nextDocs[item.index] = next;
+                changed = true;
+              } else if (matches.kind === "dir" && update.newDirHandle && item.relative) {
+                const nested = await getNestedFileHandle(update.newDirHandle, item.relative).catch(() => null);
+                if (!nested || isStale()) continue;
+                const next = { ...doc, fileHandle: nested };
+                if (item.sameRoot && update.newDisplayPath) {
+                  next.rootHandle = dirState.handle;
+                  next.entryPath = `${update.newDisplayPath}/${item.relative}`;
+                } else if (item.rootMatchedMovedDir) {
+                  next.rootHandle = update.newDirHandle;
+                }
+                nextDocs[item.index] = next;
+                changed = true;
+              }
+            }
+            if (changed && !isStale()) {
+              await recoveryStorePut("sessions", { ...row, folder: nextFolder, documents: nextDocs });
+            }
+          }
+        });
+      }
+
+      async function loadLastSession() {
+        if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) return null;
+        const clearGen = sessionClearGeneration;
+        const { supported: locksSupported, activeIds } = await listActiveRecoveryWindowIds();
+        if (clearGen !== sessionClearGeneration || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled())) {
+          return null;
+        }
+        const rows = await recoveryStoreReadAll("sessions").catch(() => []);
+        if (clearGen !== sessionClearGeneration || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled())) {
+          return null;
+        }
+        const candidates = rows.filter((row) => {
+          if (!row || !row.id || row.windowId === windowInstanceId) return false;
+          if (locksSupported && row.windowId && activeIds.has(row.windowId)) return false;
+          return Array.isArray(row.documents) && row.documents.length > 0;
+        });
+        candidates.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+        return candidates[0] || null;
+      }
+
+      function formatLastSessionSummary(session) {
+        if (!session || !Array.isArray(session.documents) || !session.documents.length) return "";
+        const activeIdx = (session.activeIndex >= 0 && session.activeIndex < session.documents.length)
+          ? session.activeIndex
+          : 0;
+        const firstDoc = session.documents[activeIdx] || session.documents[0];
+        const firstName = firstDoc.fileName || (firstDoc.tauriPath && typeof getPathFileName === "function" ? getPathFileName(firstDoc.tauriPath) : "") || t("ui", "untitledDocument");
+        const rest = session.documents.length - 1;
+        const docsPart = rest > 0
+          ? t("status", "lastSessionMoreTabs").replace("{name}", () => firstName).replace("{count}", () => String(rest))
+          : firstName;
+        const folderName = session.folder && session.folder.name ? session.folder.name : "";
+        return folderName ? `${folderName} · ${docsPart}` : docsPart;
+      }
+
+      function applySessionDocumentPosition(state, doc) {
+        if (!state || !doc) return;
+        const len = (state.text || "").length;
+        const start = Math.max(0, Math.min(len, Number(doc.selectionStart) || 0));
+        const end = Math.max(start, Math.min(len, Number(doc.selectionEnd) || 0));
+        state.selectionStart = start;
+        state.selectionEnd = end;
+        state.sourceScrollTop = Math.max(0, Number(doc.sourceScrollTop) || 0);
+        state.sourceScrollLeft = Math.max(0, Number(doc.sourceScrollLeft) || 0);
+        state.previewScrollTop = Math.max(0, Number(doc.previewScrollTop) || 0);
+        if (state.id === activeDocumentId && typeof source !== "undefined" && source) {
+          if (typeof source.setSelectionRange === "function") source.setSelectionRange(start, end);
+          source.scrollTop = state.sourceScrollTop;
+          source.scrollLeft = state.sourceScrollLeft;
+          if (typeof preview !== "undefined" && preview) preview.scrollTop = state.previewScrollTop;
+        }
+      }
+
+      function renderSessionFollowupNotice(needsPermission, missing, intent) {
+        if (!isDirectoryStartupIntentCurrent(intent)) return;
+        if (!needsPermission.length && !missing.length) {
+          if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "session") {
+            lastSessionNoticeMode = "";
+          }
+          if (typeof removeNotice === "function") removeNotice("lastSession");
+          return;
+        }
+        if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "session";
+        if (typeof showNotice !== "function") return;
+        showNotice({
+          kind: "lastSession",
+          title: () => needsPermission.length
+            ? t("status", "sessionNeedsPermissionTitle")
+            : t("status", "sessionMissingFiles").replace("{names}", () => missing.map((d) => d.fileName || d.tauriPath || "").filter(Boolean).join(", ")),
+          text: () => (needsPermission.length && missing.length)
+            ? t("status", "sessionMissingFiles").replace("{names}", () => missing.map((d) => d.fileName || d.tauriPath || "").filter(Boolean).join(", "))
+            : "",
+          actions: needsPermission.map((doc) => ({
+            label: () => t("ui", "sessionOpenDocBtn").replace("{name}", () => doc.fileName || t("ui", "untitledDocument")),
+            run: async () => {
+              if (!isDirectoryStartupIntentCurrent(intent)) {
+                if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "";
+                removeNotice("lastSession");
+                return;
+              }
+              try {
+                const opened = await openStoredDocument(doc, { beginIntent: false, requestPermission: true });
+                if (opened) {
+                  applySessionDocumentPosition(opened, doc);
+                  const idx = needsPermission.indexOf(doc);
+                  if (idx >= 0) needsPermission.splice(idx, 1);
+                  renderSessionFollowupNotice(needsPermission, missing, intent);
+                }
+              } catch (err) {
+                if (err && err.code === "PERMISSION_DENIED") {
+                  setStatus(t("status", "permissionDenied"), false);
+                  return;
+                }
+                const idx = needsPermission.indexOf(doc);
+                if (idx >= 0) needsPermission.splice(idx, 1);
+                missing.push(doc);
+                renderSessionFollowupNotice(needsPermission, missing, intent);
+              }
+            },
+          })),
+          onClose: () => {
+            if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "session") {
+              lastSessionNoticeMode = "";
+            }
+          },
+        });
+      }
+
+      async function resumeLastSession(session, options = {}) {
+        if (!session || !Array.isArray(session.documents) || !session.documents.length || resumingLastSession) {
+          return { opened: [], needsPermission: [], missing: [] };
+        }
+        const intent = options.intent !== undefined ? options.intent : directoryStartupGeneration;
+        if (!isDirectoryStartupIntentCurrent(intent)) {
+          return { opened: [], needsPermission: [], missing: [] };
+        }
+        resumingLastSession = true;
+        try {
+          const initialActive = getDocumentState();
+          const initialBlankId = (initialActive
+            && !initialActive.hasContent
+            && !initialActive.unsaved
+            && !initialActive.name
+            && !initialActive.handle
+            && !initialActive.buffer
+            && !initialActive.text
+            && (typeof source === "undefined" || !source || !source.value))
+            ? initialActive.id
+            : null;
+          if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "session") {
+            lastSessionNoticeMode = "";
+          }
+          if (typeof removeNotice === "function") removeNotice("lastSession");
+
+          // Step 1: Restore folder first (1 permission prompt on Browser, silent on Desktop if authorized).
+          if (session.folder) {
+            if (isTauri && session.folder.isTauri && session.folder.path) {
+              try {
+                const listing = await collectTauriShallowFiles(session.folder.path);
+                if (!isDirectoryStartupIntentCurrent(intent)) return { opened: [], needsPermission: [], missing: [] };
+                showDirectoryFiles(listing.files, session.folder.path, session.folder.path, { revealFileList: true });
+              } catch (_dirErr) {
+                // Folder unavailable or unauthorized: continue reopening documents.
+              }
+            } else if (!isTauri && !session.folder.isTauri && session.folder.handle && session.folder.handle.kind === "directory") {
+              try {
+                let granted = true;
+                if (typeof session.folder.handle.queryPermission === "function") {
+                  granted = (await session.folder.handle.queryPermission({ mode: "read" })) === "granted";
+                }
+                if (!granted && typeof session.folder.handle.requestPermission === "function") {
+                  granted = (await session.folder.handle.requestPermission({ mode: "read" })) === "granted";
+                }
+                if (!isDirectoryStartupIntentCurrent(intent)) return { opened: [], needsPermission: [], missing: [] };
+                if (granted) {
+                  const files = await collectDirectoryHandleFiles(session.folder.handle);
+                  if (!isDirectoryStartupIntentCurrent(intent)) return { opened: [], needsPermission: [], missing: [] };
+                  showDirectoryFiles(files, session.folder.handle.name, session.folder.handle, { revealFileList: true });
+                }
+              } catch (_dirErr) {
+                // Folder unavailable or declined: continue reopening documents.
+              }
+            }
+          }
+
+          // Step 2: Open documents in original tab order without re-prompting for permission.
+          const opened = [];
+          const needsPermission = [];
+          const missing = [];
+          for (let i = 0; i < session.documents.length; i += 1) {
+            if (!isDirectoryStartupIntentCurrent(intent)) {
+              return { opened, needsPermission, missing };
+            }
+            const doc = session.documents[i];
+            try {
+              const state = await openStoredDocument(doc, {
+                beginIntent: false,
+                activate: false,
+                requestPermission: false,
+                showLoadedStatus: false,
+              });
+              if (!isDirectoryStartupIntentCurrent(intent)) {
+                return { opened, needsPermission, missing };
+              }
+              if (state) {
+                applySessionDocumentPosition(state, doc);
+                opened.push({ index: i, state, doc });
+              } else {
+                missing.push(doc);
+              }
+            } catch (err) {
+              if (!isDirectoryStartupIntentCurrent(intent)) {
+                return { opened, needsPermission, missing };
+              }
+              if (err && err.code === "PERMISSION_DENIED") {
+                needsPermission.push(doc);
+              } else {
+                missing.push(doc);
+              }
+            }
+          }
+
+          // Step 3: Close untouched initial untitled tab and activate yesterday's active tab.
+          if (!isDirectoryStartupIntentCurrent(intent)) {
+            return { opened, needsPermission, missing };
+          }
+          if (opened.length > 0) {
+            if (initialBlankId) {
+              const blank = getDocumentState(initialBlankId);
+              if (blank && !blank.closed && !blank.hasContent && !blank.unsaved && !blank.name && !blank.handle && !blank.text) {
+                closeDocumentState(initialBlankId);
+              }
+            }
+            const desired = opened.find((item) => item.index === session.activeIndex) || opened[0];
+            selectDocumentTab(desired.state.id, { focus: false });
+          }
+
+          // Step 4: Show follow-up banner for documents still needing permission or missing.
+          if (needsPermission.length || missing.length) {
+            renderSessionFollowupNotice(needsPermission, missing, intent);
+          }
+          return { opened, needsPermission, missing };
+        } finally {
+          resumingLastSession = false;
+        }
+      }
+
+      function renderLastSessionNotice(session, options = {}) {
+        const intent = options.intent !== undefined ? options.intent : directoryStartupGeneration;
+        if (!session || !isDirectoryStartupIntentCurrent(intent)) return false;
+        if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) return false;
+        if (typeof showNotice !== "function") return false;
+        if (typeof lastSessionNoticeMode !== "undefined") lastSessionNoticeMode = "session";
+        showNotice({
+          kind: "lastSession",
+          title: () => t("status", "lastSessionTitle").replace("{summary}", () => formatLastSessionSummary(session)),
+          actions: [{
+            label: () => t("ui", "resumeLastSession"),
+            run: () => { resumeLastSession(session, { intent }).catch(() => {}); },
+          }],
+          onClose: () => {
+            if (typeof lastSessionNoticeMode !== "undefined" && lastSessionNoticeMode === "session") {
+              lastSessionNoticeMode = "";
+            }
+          },
+        });
+        return true;
+      }
+
+      async function checkStartupLastSession(options = {}) {
+        const intent = options.intent !== undefined ? options.intent : directoryStartupGeneration;
+        const session = await loadLastSession();
+        if (!session || !isDirectoryStartupIntentCurrent(intent)) return null;
+        renderLastSessionNotice(session, { intent });
+        return session;
+      }
+
       async function historyDocument(handle) {
         if (!handle) return null;
         const db = await historyDb();
@@ -15610,6 +16210,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           target.unsaved = !isSaveSnapshotCurrent(target, snapshot);
           if (!target.unsaved) Object.assign(target, { encoding: snapshot.encoding, bom: snapshot.bom, lineEnding: snapshot.lineEnding });
           if (typeof rememberDocumentAsRecent === "function") Promise.resolve(rememberDocumentAsRecent(target)).catch(() => {});
+          if (typeof scheduleSessionSave === "function") scheduleSessionSave();
           if (activeDocumentId === saveDocumentId) {
             setAppDocumentTitle(target.name);
             if (!target.unsaved && !target.encodingChangeInProgress) setEncodingSelectValue(target.encoding);
@@ -16920,6 +17521,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         rescanDirBtn.hidden = !directoryHandle;
         const fileCount = flattenTreeFiles(dirState.files).length;
         setStatus(t("status", "folderLoaded"));
+        if (typeof scheduleSessionSave === "function") scheduleSessionSave();
       }
 
       function positionContextMenu(menuEl, x, y) {
@@ -17970,6 +18572,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               { newTauriPath: result.tauriPath, newDisplayPath, newName: entry.name }
             ).catch(() => {});
           }
+          if (typeof applyStoredSessionMoveMatches === "function") {
+            await applyStoredSessionMoveMatches(
+              { isTauri: true, kind: entry.kind, oldTauriPath, oldDisplayPath },
+              { newTauriPath: result.tauriPath, newDisplayPath, newName: entry.name }
+            ).catch(() => {});
+          }
+          if (typeof scheduleSessionSave === "function") scheduleSessionSave();
           renderFileList();
           setStatus(t("status", "moveDone"), false);
           return;
@@ -18015,6 +18624,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               oldDisplayPath,
             }).catch(() => null)
           : null;
+        const sessionMoveMatches = typeof collectStoredSessionMoveMatches === "function"
+          ? await collectStoredSessionMoveMatches({
+              kind: entry.kind,
+              oldHandle,
+              oldDirHandle: entry.kind === "dir" ? entry.directoryHandle : null,
+              oldDisplayPath,
+            }).catch(() => null)
+          : null;
         const result = await fsMoveEntry(entry, targetEntry);
         removeFileNode(dirState.files, entry);
         updateWebMovedNode(entry, targetEntry, result.handle);
@@ -18039,6 +18656,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             newName: entry.name,
           }).catch(() => {});
         }
+        if (sessionMoveMatches && typeof applyStoredSessionMoveMatches === "function") {
+          await applyStoredSessionMoveMatches(sessionMoveMatches, {
+            newHandle: entry.kind === "file" ? result.handle : null,
+            newDirHandle: entry.kind === "dir" ? result.handle : null,
+            newDisplayPath: entry.path,
+            newName: entry.name,
+          }).catch(() => {});
+        }
+        if (typeof scheduleSessionSave === "function") scheduleSessionSave();
         renderFileList();
         setStatus(t("status", "moveDone"), false);
       }
@@ -18428,6 +19054,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const draftMoveMatches = (!isTauri && typeof collectStoredDraftMoveMatches === "function")
           ? await collectStoredDraftMoveMatches({ kind: "file", oldHandle, oldDisplayPath }).catch(() => null)
           : null;
+        const sessionMoveMatches = (!isTauri && typeof collectStoredSessionMoveMatches === "function")
+          ? await collectStoredSessionMoveMatches({ kind: "file", oldHandle, oldDisplayPath }).catch(() => null)
+          : null;
         let result;
         try {
           result = await fsRenameEntry(entry, trimmedName);
@@ -18472,6 +19101,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               { newTauriPath: result.tauriPath, newDisplayPath: entry.path, newName: trimmedName }
             ).catch(() => {});
           }
+          if (typeof applyStoredSessionMoveMatches === "function") {
+            await applyStoredSessionMoveMatches(
+              { isTauri: true, kind: entry.kind, oldTauriPath, oldDisplayPath },
+              { newTauriPath: result.tauriPath, newDisplayPath: entry.path, newName: trimmedName }
+            ).catch(() => {});
+          }
         } else {
           const basePath = oldDisplayPath.includes("/") ? oldDisplayPath.slice(0, oldDisplayPath.lastIndexOf("/") + 1) : "";
           entry.name = trimmedName;
@@ -18496,12 +19131,20 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               newName: trimmedName,
             }).catch(() => {});
           }
+          if (sessionMoveMatches && typeof applyStoredSessionMoveMatches === "function") {
+            await applyStoredSessionMoveMatches(sessionMoveMatches, {
+              newHandle: result.handle,
+              newDisplayPath: entry.path,
+              newName: trimmedName,
+            }).catch(() => {});
+          }
           if (fileState.handle === oldHandle || dirState.entryPath === oldDisplayPath) {
             fileState.handle = result.handle;
             dirState.entryPath = entry.path;
             setAppDocumentTitle(trimmedName);
           }
         }
+        if (typeof scheduleSessionSave === "function") scheduleSessionSave();
         dirState.selectedPaths.clear();
         dirState.lastSelectedPath = "";
         renderFileList();
@@ -22234,10 +22877,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       });
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") checkActiveDocumentExternalChange();
-        else if (document.visibilityState === "hidden") flushAllDirtyDrafts();
+        else if (document.visibilityState === "hidden") {
+          flushAllDirtyDrafts();
+          flushSessionSave().catch(() => {});
+        }
       });
       window.addEventListener("pagehide", () => {
         flushAllDirtyDrafts();
+        flushSessionSave().catch(() => {});
       });
 
       window.addEventListener("keydown", (e) => {
@@ -22456,14 +23103,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!keepWorkEnabled) {
           recentClearGeneration += 1;
           if (typeof draftClearGeneration !== "undefined") draftClearGeneration += 1;
+          if (typeof sessionClearGeneration !== "undefined") sessionClearGeneration += 1;
           if (typeof resetAllOpenDraftTracking === "function") resetAllOpenDraftTracking();
+          if (typeof resetSessionTracking === "function") resetSessionTracking();
           if (typeof safeLocalStorageRemove === "function" && typeof STORAGE_RECENT_FILES_KEY === "string") {
             safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
           }
           if (typeof legacyRecentMigrated !== "undefined") legacyRecentMigrated = true;
           if (typeof clearRecoveryStores === "function") {
             const runClear = () => clearRecoveryStores(["recent", "drafts", "sessions"]);
-            const runInDraftQueue = () => typeof queueDraftStoreWork === "function" ? queueDraftStoreWork(runClear) : runClear();
+            const runInSessionQueue = () => typeof queueSessionStoreWork === "function" ? queueSessionStoreWork(runClear) : runClear();
+            const runInDraftQueue = () => typeof queueDraftStoreWork === "function" ? queueDraftStoreWork(runInSessionQueue) : runInSessionQueue();
             await (typeof queueRecentStoreWork === "function" ? queueRecentStoreWork(runInDraftQueue) : runInDraftQueue()).catch(() => {});
           }
           if (typeof removeNotice === "function") {
@@ -22477,10 +23127,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (typeof recentOverlay !== "undefined" && recentOverlay && !recentOverlay.hidden && typeof openRecentFiles === "function") {
             openRecentFiles().catch(() => {});
           }
-        } else if (typeof documentStates !== "undefined" && documentStates && typeof scheduleDocumentDraftSave === "function") {
-          for (const state of documentStates.values()) {
-            if (state && !state.closed && state.unsaved && state.hasContent) scheduleDocumentDraftSave(state);
+        } else {
+          if (typeof documentStates !== "undefined" && documentStates && typeof scheduleDocumentDraftSave === "function") {
+            for (const state of documentStates.values()) {
+              if (state && !state.closed && state.unsaved && state.hasContent) scheduleDocumentDraftSave(state);
+            }
           }
+          if (typeof scheduleSessionSave === "function") scheduleSessionSave();
         }
         return true;
       }
@@ -22491,14 +23144,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!confirmed) return false;
         recentClearGeneration += 1;
         if (typeof draftClearGeneration !== "undefined") draftClearGeneration += 1;
+        if (typeof sessionClearGeneration !== "undefined") sessionClearGeneration += 1;
         if (typeof resetAllOpenDraftTracking === "function") resetAllOpenDraftTracking();
+        if (typeof resetSessionTracking === "function") resetSessionTracking();
         if (typeof safeLocalStorageRemove === "function" && typeof STORAGE_RECENT_FILES_KEY === "string") {
           safeLocalStorageRemove(STORAGE_RECENT_FILES_KEY);
         }
         if (typeof legacyRecentMigrated !== "undefined") legacyRecentMigrated = true;
         if (typeof clearRecoveryStores === "function") {
           const runClear = () => clearRecoveryStores(["recent", "drafts", "sessions"]);
-          const runInDraftQueue = () => typeof queueDraftStoreWork === "function" ? queueDraftStoreWork(runClear) : runClear();
+          const runInSessionQueue = () => typeof queueSessionStoreWork === "function" ? queueSessionStoreWork(runClear) : runClear();
+          const runInDraftQueue = () => typeof queueDraftStoreWork === "function" ? queueDraftStoreWork(runInSessionQueue) : runInSessionQueue();
           await (typeof queueRecentStoreWork === "function" ? queueRecentStoreWork(runInDraftQueue) : runInDraftQueue()).catch(() => {});
         }
         if (typeof storeLastDirectoryHandle === "function") {
@@ -23014,6 +23670,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       restoreLastDirectory().catch((err) => {
         setStatus(t("status", "folderRestoreFailed") + (err && err.message ? err.message : String(err)), true);
       });
+      checkStartupLastSession().catch(() => {});
       checkStartupRecoveryDrafts().catch(() => {});
 
       if (isTauri) {

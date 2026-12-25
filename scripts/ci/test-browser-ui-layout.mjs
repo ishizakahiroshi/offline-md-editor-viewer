@@ -28,6 +28,36 @@ assert.match(html, /<button id="versionHistoryBtn"[^>]*>[\s\S]*?class="app-menu-
   "save history action includes the standard icon and text layout");
 assert.ok(!html.includes('document.getElementById("versionHistoryBtn").textContent'), "history text targets its content span");
 
+// Static check: every non-print UI font-size declaration must use --app-font-scale, --pane-font-scale, --source-font-size, em, or inherit.
+{
+  const styleStart = html.indexOf("<style>");
+  const styleEnd = html.indexOf("</style>", styleStart);
+  assert.ok(styleStart >= 0 && styleEnd > styleStart, "<style> block exists");
+  const lines = html.slice(styleStart, styleEnd).split("\n");
+  let inPrint = false;
+  let braceDepth = 0;
+  let printDepth = -1;
+  const unscaled = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/@media\s+print/.test(line)) { inPrint = true; printDepth = braceDepth; }
+    if (line.includes("{")) braceDepth += (line.match(/\{/g) || []).length;
+    for (const m of line.matchAll(/font-size\s*:\s*([^;}]+)/g)) {
+      const val = m[1].trim();
+      if (inPrint || line.includes("sharing-print") || line.includes("#sharingPaper")) continue;
+      const isScaled = /--app-font-scale|--pane-font-scale|--source-font-size|--sharing-print-scale/.test(val);
+      const isRelativeEm = /(?:^|[\s(])\d*\.?\d+em\b/.test(val);
+      const isInherit = /^inherit\b/.test(val);
+      if (!isScaled && !isRelativeEm && !isInherit) unscaled.push(line.trim());
+    }
+    if (line.includes("}")) {
+      braceDepth -= (line.match(/\}/g) || []).length;
+      if (inPrint && braceDepth <= printDepth) { inPrint = false; printDepth = -1; }
+    }
+  }
+  assert.deepEqual(unscaled, [], `unscaled UI font-size rules found: ${unscaled.join(" | ")}`);
+}
+
 // Verify positionAnchoredPopover clamps all 4 edges inside the viewport for every width/height combination.
 {
   const ctx = vm.createContext({ Number, Math, window: { innerWidth: 0, innerHeight: 0 }, document: { documentElement: {} } });
@@ -593,6 +623,202 @@ if (process.argv[2] === "--chromium") {
           html.replace("</body>", `<script>window.addEventListener("load", () => setTimeout(() => { (${headerFn.toString()})()${report} }, 100));</script></body>`),
         ];
       }),
+      (() => {
+        const themeScaleFontFn = async function() {
+          const check = (condition, message) => { if (!condition) throw new Error(message); };
+          const byId = (id) => document.getElementById(id);
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          const source = byId("source");
+          source.value = "# Heading\n\n日本語の本文テスト。\n\nLine 2\nLine 3\n";
+          source.dispatchEvent(new Event("input", { bubbles: true }));
+          await wait(200);
+
+          // 1. Compare medium (1.0) vs xlarge (1.3) computed font sizes across visible chrome elements
+          byId("fontSizeSelect").value = "medium";
+          byId("fontSizeSelect").dispatchEvent(new Event("change", { bubbles: true }));
+          await wait(40);
+          byId("appMenuBtn").click();
+          await wait(30);
+          const sampleSelectors = [
+            "#appTitle",
+            "#openBtn",
+            "#langSelect",
+            "#themeSelect",
+            "#fontSizeSelect",
+            "#densitySelect",
+            "#sourceZoomIndicator",
+            "#previewZoomIndicator",
+            "#encodingSelect",
+            "#lineEndingSelect",
+            "#fileStatusBar .status-metric",
+            "#fileStatusBar",
+          ];
+          const mediumSizes = sampleSelectors.map((sel) => {
+            const el = document.querySelector(sel);
+            check(el, "missing element: " + sel);
+            return [sel, parseFloat(getComputedStyle(el).fontSize)];
+          });
+          byId("fontSizeSelect").value = "xlarge";
+          byId("fontSizeSelect").dispatchEvent(new Event("change", { bubbles: true }));
+          await wait(40);
+          for (const [sel, medPx] of mediumSizes) {
+            const el = document.querySelector(sel);
+            const xlPx = parseFloat(getComputedStyle(el).fontSize);
+            const expected = medPx * 1.3;
+            check(Math.abs(xlPx - expected) <= 0.55, `${sel}: medium=${medPx}px xlarge=${xlPx}px expected=${expected.toFixed(2)}px`);
+          }
+          // Verify no text clipping on xlarge selects & status metrics
+          for (const sel of ["#langSelect", "#themeSelect", "#fontSizeSelect", "#densitySelect", "#encodingSelect", "#fileStatusBar .status-metric"]) {
+            const el = document.querySelector(sel);
+            const r = el.getBoundingClientRect();
+            const fs = parseFloat(getComputedStyle(el).fontSize);
+            check(r.height >= fs + 2, `${sel}: height (${r.height.toFixed(1)}) clips font-size (${fs.toFixed(1)})`);
+          }
+          byId("appMenuBtn").click();
+          await wait(20);
+
+          // 2. Verify >= 4.5:1 WCAG contrast across dark, blue, and light themes
+          function parseRgba(str) {
+            const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.]+))?\s*\)/.exec(str);
+            if (!m) return [0, 0, 0, 1];
+            return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1];
+          }
+          function composite(fg, bg) {
+            const a = fg[3];
+            return [
+              Math.round(fg[0] * a + bg[0] * (1 - a)),
+              Math.round(fg[1] * a + bg[1] * (1 - a)),
+              Math.round(fg[2] * a + bg[2] * (1 - a)),
+              1,
+            ];
+          }
+          function relLum([r, g, b]) {
+            const c = [r, g, b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+          }
+          function contrastRatio(fg, bg) {
+            const l1 = relLum(fg), l2 = relLum(bg);
+            return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+          }
+
+          // Open find bar with invalid regex so .find-count.error is active, and click line 1 so .line-number.is-selected is active
+          source.focus();
+          source.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true }));
+          await wait(30);
+          byId("findRegexToggle").checked = true;
+          byId("findRegexToggle").dispatchEvent(new Event("change", { bubbles: true }));
+          byId("findInput").value = "[";
+          byId("findInput").dispatchEvent(new Event("input", { bubbles: true }));
+          await wait(50);
+          const firstLineNum = document.querySelector(".line-number");
+          if (firstLineNum) {
+            firstLineNum.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+            window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0 }));
+          }
+          await wait(30);
+
+          const findBar = byId("findReplaceBar");
+          const findCount = byId("findCount");
+          const gutter = document.querySelector(".line-number-gutter");
+          const dropZone = byId("dropZone");
+          dropZone.style.transition = "none";
+
+          for (const theme of ["dark", "blue", "light"]) {
+            byId("themeSelect").value = theme;
+            byId("themeSelect").dispatchEvent(new Event("change", { bubbles: true }));
+            await wait(30);
+            const panelBg = parseRgba(getComputedStyle(findBar).backgroundColor);
+            const findBarBg = parseRgba(getComputedStyle(findBar).backgroundColor);
+            const errFg = parseRgba(getComputedStyle(findCount).color);
+            const errRatio = contrastRatio(errFg, findBarBg);
+            check(errRatio >= 4.5, `${theme} .find-count.error contrast ${errRatio.toFixed(2)} < 4.5`);
+
+            const selLine = document.querySelector(".line-number.is-selected");
+            check(selLine, `${theme} missing .line-number.is-selected`);
+            const gutterRaw = parseRgba(getComputedStyle(gutter).backgroundColor);
+            const gutterEff = composite(gutterRaw, panelBg);
+            const selLineBg = composite(parseRgba(getComputedStyle(selLine).backgroundColor), gutterEff);
+            const selLineFg = parseRgba(getComputedStyle(selLine).color);
+            const lineRatio = contrastRatio(selLineFg, selLineBg);
+            check(lineRatio >= 4.5, `${theme} .line-number.is-selected contrast ${lineRatio.toFixed(2)} < 4.5`);
+
+            dropZone.classList.add("active");
+            const actBg = composite(parseRgba(getComputedStyle(dropZone).backgroundColor), findBarBg);
+            const actFg = parseRgba(getComputedStyle(dropZone).color);
+            const actRatio = contrastRatio(actFg, actBg);
+            dropZone.classList.remove("active");
+            check(actRatio >= 4.5, `${theme} .drop.active contrast ${actRatio.toFixed(2)} < 4.5`);
+
+            dropZone.classList.add("reject");
+            const rejBg = composite(parseRgba(getComputedStyle(dropZone).backgroundColor), findBarBg);
+            const rejFg = parseRgba(getComputedStyle(dropZone).color);
+            const rejRatio = contrastRatio(rejFg, rejBg);
+            dropZone.classList.remove("reject");
+            check(rejRatio >= 4.5, `${theme} .drop.reject contrast ${rejRatio.toFixed(2)} < 4.5`);
+          }
+          dropZone.style.transition = "";
+          byId("findCloseBtn").click();
+          await wait(20);
+
+          // 3. Language-specific --ui-font changes while document font (--doc-font on #preview and .readme-body) stays identical
+          const preview = byId("preview");
+          const readmeBody = byId("readmeBody");
+          const langFontChecks = [
+            ["ja", "BIZ UDGothic"],
+            ["en", "Segoe UI"],
+            ["ru", "Segoe UI"],
+            ["zh-CN", "Microsoft YaHei"],
+            ["zh-TW", "Microsoft JhengHei"],
+            ["ko", "Malgun Gothic"],
+          ];
+          let baselinePreviewFont = "";
+          let baselineReadmeFont = "";
+          for (const [lang, expectedUiPrefix] of langFontChecks) {
+            byId("langSelect").value = lang;
+            byId("langSelect").dispatchEvent(new Event("change", { bubbles: true }));
+            await wait(30);
+            const uiFont = getComputedStyle(document.body).fontFamily;
+            check(uiFont.includes(expectedUiPrefix), `${lang}: body font-family (${uiFont}) should include ${expectedUiPrefix}`);
+            const pFont = getComputedStyle(preview).fontFamily;
+            const rFont = getComputedStyle(readmeBody).fontFamily;
+            if (!baselinePreviewFont) {
+              baselinePreviewFont = pFont;
+              baselineReadmeFont = rFont;
+            } else {
+              check(pFont === baselinePreviewFont, `${lang}: #preview font-family changed (${pFont} !== ${baselinePreviewFont})`);
+              check(rFont === baselineReadmeFont, `${lang}: .readme-body font-family changed (${rFont} !== ${baselineReadmeFont})`);
+            }
+          }
+
+          // 4. Russian + medium at 1440x900 keeps toolbar single-row; Russian + xlarge preserves menu/header/focus-exit layout
+          byId("langSelect").value = "ru";
+          byId("langSelect").dispatchEvent(new Event("change", { bubbles: true }));
+          byId("fontSizeSelect").value = "medium";
+          byId("fontSizeSelect").dispatchEvent(new Event("change", { bubbles: true }));
+          await wait(50);
+          const toolbar = document.querySelector(".toolbar");
+          check(toolbar.getBoundingClientRect().height <= 80, `ru+medium toolbar wrapped (${toolbar.getBoundingClientRect().height}px)`);
+
+          byId("fontSizeSelect").value = "xlarge";
+          byId("fontSizeSelect").dispatchEvent(new Event("change", { bubbles: true }));
+          await wait(50);
+          const modeVisible = !byId("modeToggleWrap").classList.contains("is-overflowed");
+          const moreVisible = !byId("sourceHeaderMoreBtn").hidden;
+          check(modeVisible !== moreVisible, "ru+xlarge: exactly one of modeToggle or overflow button is visible");
+          check(byId("wrapToggleWrap").parentElement === byId("fileStatusBar"), "ru+xlarge: wrap toggle stays in status bar");
+          byId("appMenuBtn").click();
+          await wait(30);
+          const mRect = byId("appMenuPanel").getBoundingClientRect();
+          check(mRect.bottom <= window.innerHeight - 6 && mRect.right <= window.innerWidth - 6, "ru+xlarge: app menu stays within viewport");
+          byId("appMenuBtn").click();
+          await wait(20);
+        };
+        return [
+          "contrast (>=4.5:1), 1.3x xlarge scaling, and per-language UI vs doc fonts",
+          "1440,900",
+          html.replace("</body>", `<script>window.addEventListener("load", () => setTimeout(() => { (${themeScaleFontFn.toString()})()${report} }, 100));</script></body>`),
+        ];
+      })(),
     ].entries()) {
       const fixture = join(temp, "ui-layout.html");
       writeFileSync(fixture, page);

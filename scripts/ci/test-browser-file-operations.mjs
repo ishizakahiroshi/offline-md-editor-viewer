@@ -531,6 +531,13 @@ await assert.rejects(saveContext.saveFile(), { message: "saveCauseNotFound", cod
 assert.equal(b.baselineText, "B before");
 assert.equal(b.unsaved, true);
 saveContext.readSaveTarget = async () => new TextEncoder().encode("changed by another editor").buffer;
+// Refusing the browser's permission question is a failure too, not a silent return.
+const grantB = b.handle.requestPermission;
+b.handle.requestPermission = async () => "denied";
+await assert.rejects(saveContext.saveFile(), { message: "saveCausePermission", code: "PERMISSION_DENIED" });
+assert.equal(b.unsaved, true);
+assert.equal(b.saveInProgress, false);
+b.handle.requestPermission = grantB;
 
 // A Save As picker can return another handle for the file already open.
 const pickerClone = { requestPermission: async () => "granted" };
@@ -759,15 +766,21 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   const shown = [];
   const failure = vm.createContext({
     t: (_group, key) => key, editingText: key => key,
-    setStatus: (text, level) => { shown.push({ text, level }); },
+    activeDocumentId: "doc", getDocumentState: id => ({ id }), getDocumentTabLabel: state => state.id,
+    setStatus: text => assert.fail("a document in front uses the notice, not the toast: " + text),
+    showNotice: ({ kind, documentId, title, text, details }) => {
+      shown.push({ kind, documentId, title: title(), text: text(), details });
+    },
   });
   const tableStart = html.indexOf("const SAVE_ERROR_NAMES = {");
   assert.notEqual(tableStart, -1, "save error table not found");
   vm.runInContext(html.slice(tableStart, html.indexOf("function createSaveError(", tableStart)), failure);
-  for (const name of ["parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError", "reportSaveFailure"]) {
+  for (const name of ["parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError",
+    "getSaveErrorDetails", "reportSaveFailure"]) {
     vm.runInContext(extractFunction(name), failure);
   }
   const named = name => Object.assign(new Error("English text from the browser"), { name, code: 8 });
+  const notice = (text, details) => ({ kind: "saveFailed", documentId: "doc", title: "saveNotDone", text, details });
   const osError = number => `Der Prozess kann nicht auf die Datei zugreifen. (os error ${number})`;
   for (const [cause, text, errors] of [
     ["PERMISSION_DENIED", "saveCausePermission", [named("NotAllowedError")]],
@@ -780,23 +793,157 @@ vm.runInNewContext(extractFunction("ensureWritableHandle"), saveContext);
   ]) {
     for (const error of errors) {
       assert.equal(failure.getSaveErrorCode(error), cause, `cause of ${error}`);
-      failure.reportSaveFailure(error);
-      assert.deepEqual(shown.pop(), { text: "saveFailed" + text, level: true }, `text for ${error}`);
+      failure.reportSaveFailure(error, "doc");
+      // The untranslated text goes to the details; errors made by the page have none.
+      const details = typeof error === "string" ? error : typeof error.code === "string" ? "" : `${error.name}: ${error.message}`;
+      assert.deepEqual(shown.pop(), notice(text, details), `text for ${error}`);
     }
   }
   // An unknown failure keeps its own text, and a second save while one is running says nothing.
   for (const error of [new Error("Symbolic links are not supported."), "Symbolic links are not supported."]) {
     assert.equal(failure.getSaveErrorCode(error), "");
-    failure.reportSaveFailure(error);
-    assert.deepEqual(shown.pop(), { text: "saveFailedSymbolic links are not supported.", level: true });
+    failure.reportSaveFailure(error, "doc");
+    assert.deepEqual(shown.pop(), notice("", "Symbolic links are not supported."));
   }
-  failure.reportSaveFailure(failure.createSaveError("SAVE_IN_PROGRESS", "stale"));
+  // The file the browser emptied: what to do is on the notice itself, the browser's reason in the details.
+  const emptied = Object.assign(failure.createSaveError("ORIGINAL_EMPTIED", "text"), { cause: named("NoModificationAllowedError") });
+  failure.reportSaveFailure(emptied, "doc");
+  assert.deepEqual(shown.pop(), notice("originalEmptied", "NoModificationAllowedError: English text from the browser"));
+  failure.reportSaveFailure(failure.createSaveError("SAVE_IN_PROGRESS", "stale"), "doc");
   assert.deepEqual(shown, [], "pressing Ctrl+S twice is not a failure");
 
-  // The save buttons, the shortcut and the closing tab all report through this one function.
+  // The save buttons, the shortcut, the closing tab and the notice all save through runSave,
+  // so none of them can fail without the notice.
   assert.equal(html.match(/t\("status", "saveFailed"\)/g).length, 1, "save failures are shown in one place");
-  assert.equal(html.match(/\.catch\(reportSaveFailure\)/g).length, 3);
-  assert.match(extractFunction("requestCloseDocument"), /catch \(err\) \{\s*reportSaveFailure\(err\);/);
+  assert.equal(html.match(/\bsaveFile\(/g).length, 2, "only runSave calls saveFile");
+  assert.match(extractFunction("runSave"), /await saveFile\([\s\S]*catch \(err\) \{[\s\S]*reportSaveFailure\(err, documentId\);/);
+  assert.match(html, /saveBtn\.addEventListener\("click", \(\) => \{\s*runSave\(\);/);
+  assert.match(html, /saveAsBtn\.addEventListener\("click", \(\) => \{\s*runSave\(\{ forcePick: true \}\);/);
+  assert.match(html, /runSave\(\{ forcePick: e\.shiftKey \}\);/);
+  assert.match(extractFunction("requestCloseDocument"), /await runSave\(\{ documentId, showDocumentOnFailure: true \}\);/);
+}
+
+// A failed save stays above the text of its document until it is dismissed or a save succeeds.
+{
+  class FakeElement {
+    constructor(tag) { Object.assign(this, { tag, children: [], parent: null, attributes: {}, listeners: {}, own: "", hidden: false }); }
+    get textContent() { return this.own + this.children.map(child => typeof child === "string" ? child : child.textContent).join(""); }
+    set textContent(value) { this.own = value; this.children = []; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    addEventListener(type, listener) { this.listeners[type] = listener; }
+    append(...nodes) { nodes.forEach(node => { if (typeof node !== "string") node.parent = this; this.children.push(node); }); }
+    remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
+    insertBefore(node, before) {
+      node.parent = this;
+      this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, node);
+    }
+    querySelectorAll(tag) {
+      return this.children.filter(child => typeof child !== "string")
+        .flatMap(child => [...(child.tag === tag ? [child] : []), ...child.querySelectorAll(tag)]);
+    }
+    focus() { page.document.activeElement = this; }
+    click() { return this.listeners.click(); }
+  }
+  const saves = [];
+  const toasts = [];
+  let failWith = null;
+  const docs = new Map(["a", "b"].map(id => [id, { id, notices: [], closed: false, unsaved: true }]));
+  const page = vm.createContext({
+    Promise, activeDocumentId: "a", appNotices: [], noticeArea: new FakeElement("div"), source: new FakeElement("textarea"),
+    document: { createElement: tag => new FakeElement(tag), activeElement: null },
+    t: (_group, key) => key, editingText: key => key,
+    getDocumentState: (id = page.activeDocumentId) => docs.get(id) || null,
+    getDocumentTabLabel: state => state.id + ".md",
+    setUiTooltip: (element, text) => { element.tooltip = text; },
+    setStatus: (text, level) => { toasts.push({ text, level }); },
+    saveFile: async options => { saves.push({ ...options }); if (failWith) throw failWith; return true; },
+    captureActiveDocumentState: () => {}, openDocumentCloseDialog: async () => "save",
+    selectDocumentTab: id => { page.activeDocumentId = id; page.renderNotices(); },
+  });
+  const tables = html.indexOf("const SAVE_ERROR_NAMES = {");
+  vm.runInContext(html.slice(tables, html.indexOf("function createSaveError(", tables)), page);
+  vm.runInContext(/const NOTICE_KINDS = \[.*\];/.exec(html)[0], page);
+  for (const name of ["showNotice", "removeNotice", "getNoticeList", "createNoticeElement", "renderNotices",
+    "parseTauriErrorCode", "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
+    "reportSaveFailure", "runSave", "requestCloseDocument"]) {
+    vm.runInContext(extractFunction(name), page);
+  }
+  const area = page.noticeArea;
+  const button = (label, index = 0) => area.children[index].querySelectorAll("button")
+    .find(item => item.textContent === label || item.tooltip === label);
+
+  assert.equal(await page.runSave(), true);
+  assert.deepEqual(saves.pop(), { documentId: "a", forcePick: false });
+  assert.equal(area.children.length, 0, "a save that works leaves no notice");
+
+  failWith = "FILE_LOCKED: The file is in use";
+  assert.equal(await page.runSave(), false);
+  assert.equal(area.children.length, 1, "a failed save leaves a notice");
+  assert.equal(area.children[0].attributes.role, "alert");
+  assert.deepEqual(area.children[0].querySelectorAll("button").map(item => item.textContent),
+    ["saveAgain", "saveAs", "noticeDetails", "×"]);
+  const [detailsText] = area.children[0].querySelectorAll("p");
+  assert.equal(detailsText.hidden, true, "the untranslated text is hidden at first");
+  assert.equal(detailsText.textContent, failWith);
+  button("noticeDetails").click();
+  assert.equal(detailsText.hidden, false, "Details shows it");
+  assert.deepEqual(toasts, [], "nothing that disappears by itself is used");
+
+  // Failing again keeps one notice, and the focus stays on the button that was pressed.
+  button("saveAgain").focus();
+  await button("saveAgain").click();
+  assert.equal(area.children.length, 1);
+  assert.equal(page.document.activeElement, button("saveAgain"));
+
+  // Another tab does not show it. Its button still saves the document it belongs to.
+  const again = button("saveAgain");
+  page.selectDocumentTab("b");
+  assert.equal(area.children.length, 0, "the notice belongs to its own document");
+  page.selectDocumentTab("a");
+  assert.equal(area.children.length, 1, "it is there again on return");
+  page.selectDocumentTab("b");
+  failWith = null;
+  saves.length = 0;
+  await again.click();
+  assert.deepEqual(saves, [{ documentId: "a", forcePick: false }], "Save again saves the document that failed");
+  assert.notEqual(page.document.activeElement, page.source, "another document in front keeps the focus where it is");
+  page.selectDocumentTab("a");
+  assert.equal(area.children.length, 0, "a save that works takes the notice away");
+
+  failWith = new Error("unknown");
+  await page.runSave();
+  failWith = null;
+  await button("saveAs").click();
+  assert.deepEqual(saves.pop(), { documentId: "a", forcePick: true }, "Save As asks for a place");
+  assert.equal(area.children.length, 0);
+  assert.equal(page.document.activeElement, page.source, "typing can go on after that");
+
+  // Closing a tab in the background: the document comes to the front with its notice.
+  failWith = page.createSaveError("PERMISSION_DENIED", "text");
+  assert.equal(await page.requestCloseDocument("b"), false);
+  assert.equal(page.activeDocumentId, "b", "the document that could not be saved comes to the front");
+  assert.equal(area.children[0].querySelectorAll("strong")[0].textContent, "saveNotDone");
+  assert.match(area.children[0].textContent, /saveCausePermission/);
+  assert.deepEqual(toasts, []);
+  button("noticeClose").click();
+  assert.equal(area.children.length, 0, "the notice can be dismissed");
+
+  // The tab was left, or closed, while the save was still running.
+  await page.runSave({ documentId: "a" });
+  assert.deepEqual(toasts.pop(), { text: "saveNotDone saveCausePermission", level: true });
+  assert.equal(area.children.length, 0);
+  docs.delete("a");
+  await page.runSave({ documentId: "a" });
+  assert.deepEqual(toasts.pop(), { text: "saveFailedsaveCausePermission", level: true });
+
+  // Notices for the whole app come last and stay in every document.
+  const plain = kind => ({ kind, title: () => kind });
+  page.showNotice(plain("lastSession"));
+  page.showNotice({ ...plain("fileChanged"), documentId: "b" });
+  await page.runSave();
+  assert.deepEqual(area.children.map(element => element.children[0].children[0].textContent),
+    ["saveNotDone", "fileChanged", "lastSession"]);
+  assert.deepEqual(area.children.map(element => element.attributes.role), ["alert", "status", "status"]);
 }
 
 // Exercise a full successful legacy-encoding save with the bundled codec and

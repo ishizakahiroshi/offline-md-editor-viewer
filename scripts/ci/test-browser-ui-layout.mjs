@@ -7,6 +7,13 @@ import { pathToFileURL } from "node:url";
 
 const html = readFileSync(new URL("../../apps/browser/offline-md-editor-viewer.html", import.meta.url), "utf8");
 
+// Top-level functions of the page's script are indented by six spaces.
+function extractFunction(name) {
+  const source = new RegExp(`^ {6}function ${name}\\([\\s\\S]*?^ {6}\\}$`, "m").exec(html)?.[0];
+  assert.ok(source, `${name} not found`);
+  return source;
+}
+
 assert.match(html, /\.document-tabs\s*\{[^}]*overflow-y:\s*hidden;/s, "tab strip hides unnecessary vertical scrolling");
 assert.match(html, /\.icon-btn\.document-tab-add\s*\{[^}]*height:\s*var\(--control-height\);/s, "new-tab button has a square control height");
 assert.match(html, /\.find-replace-bar\s*\{[^}]*z-index:\s*20;/s, "find and replace controls stack above the editor text");
@@ -36,6 +43,30 @@ if (process.argv[2] === "--chromium") {
               "active tab meets the document bar bottom border");
             check(getComputedStyle(activeTab).borderTopStyle === "solid" && tabRect.top >= tabs.getBoundingClientRect().top,
               "active tab top border is not clipped");
+            const notices = document.getElementById("noticeArea");
+            check(notices.getBoundingClientRect().height === 0, "the notice area takes no space while it is empty");
+            const layoutTop = document.querySelector(".layout").getBoundingClientRect().top;
+            const t = (_group, key) => key;
+            const setUiTooltip = () => {};
+            ${extractFunction("createNoticeElement")}
+            for (let i = 0; i < 5; i += 1) {
+              notices.append(createNoticeElement({
+                kind: "saveFailed", title: () => "note.md has not been saved.", text: () => "There is not enough free space.",
+                details: "QuotaExceededError", actions: [{ label: () => "Save again" }, { label: () => "Save As" }]
+              }, () => {}));
+            }
+            const row = notices.firstElementChild.getBoundingClientRect().height;
+            const noticesHeight = notices.getBoundingClientRect().height;
+            check(noticesHeight <= row * 3 + 1 && noticesHeight <= innerHeight / 4 + 1,
+              "five notices are " + noticesHeight + "px high, one is " + row + "px");
+            check(noticesHeight > row * 2, "more than two notices are visible at once");
+            check(notices.scrollHeight > notices.clientHeight, "the other notices can be reached by scrolling");
+            check(document.querySelector(".layout").getBoundingClientRect().top - layoutTop <= noticesHeight + 6,
+              "the text moves down by the height of the notices only");
+            check(document.getElementById("source").getBoundingClientRect().height > innerHeight / 3,
+              "the text stays visible below five notices");
+            notices.replaceChildren();
+            check(document.querySelector(".layout").getBoundingClientRect().top === layoutTop, "the text moves back up");
             const findBar = document.getElementById("findReplaceBar");
             const editorBody = document.querySelector(".editor-body");
             findBar.classList.remove("hidden");

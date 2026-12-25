@@ -434,6 +434,97 @@
       display: none;
     }
 
+    /* 閉じるまで残る知らせ。空のときの高さは 0。多いときは 3 行ぶんで止め、中で動かす。 */
+    .notice-area {
+      --notice-row: 40px;
+      max-height: min(calc(var(--notice-row) * 3), 25vh);
+      margin: 0 -16px;
+      overflow-y: auto;
+    }
+
+    .notice-area:not(:empty) {
+      margin-top: 5px;
+    }
+
+    [data-density="compact"] .notice-area {
+      margin-right: -12px;
+      margin-left: -12px;
+    }
+
+    .notice {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+      min-height: var(--notice-row);
+      padding: 4px 48px 4px 16px;
+      border-top: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--text);
+      font-size: calc(0.85rem * var(--app-font-scale));
+      line-height: 1.45;
+      animation: notice-in 0.4s ease-out;
+    }
+
+    .notice.is-error {
+      background-image: linear-gradient(rgba(220, 70, 90, 0.2), rgba(220, 70, 90, 0.2));
+    }
+
+    @keyframes notice-in {
+      from { opacity: 0.2; }
+    }
+
+    .notice-text {
+      flex: 1 1 16em;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .notice-details {
+      flex: 1 0 100%;
+      margin: 0;
+      color: var(--muted);
+      font-family: var(--mono-font);
+      overflow-wrap: anywhere;
+    }
+
+    .notice-details[hidden] {
+      display: none;
+    }
+
+    .notice button {
+      min-height: 30px;
+      padding: 2px 12px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--btn-bg);
+      color: var(--text);
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .notice button:hover {
+      border-color: var(--accent);
+    }
+
+    .notice button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .notice .notice-close {
+      position: absolute;
+      top: 4px;
+      right: 8px;
+      width: 30px;
+      padding: 0;
+      border-color: transparent;
+      background: transparent;
+      font-size: 1.2rem;
+      line-height: 1;
+    }
+
     .document-path-row .current-document-copy {
       width: auto;
       max-width: 100%;
@@ -3931,6 +4022,27 @@
         padding-left: 10px;
       }
 
+      .notice-area,
+      [data-density="compact"] .notice-area {
+        margin-right: -10px;
+        margin-left: -10px;
+      }
+
+      .notice {
+        padding-right: 10px;
+        padding-left: 10px;
+      }
+
+      .notice-text {
+        flex-basis: 100%;
+        padding-right: 38px;
+      }
+
+      .notice button {
+        padding-right: 8px;
+        padding-left: 8px;
+      }
+
       .document-tab-list {
         flex-basis: 150px;
       }
@@ -3984,6 +4096,18 @@
       .file-list-dir,
       .context-menu button {
         min-height: 40px;
+      }
+
+      .notice-area {
+        --notice-row: 50px;
+      }
+
+      .notice button {
+        min-height: 40px;
+      }
+
+      .notice .notice-close {
+        width: 40px;
       }
 
       .find-action-btn,
@@ -4683,6 +4807,7 @@
           </svg>
         </button>
       </div>
+      <div id="noticeArea" class="notice-area"></div>
     </div>
 
     <div id="documentTabContextMenu" class="context-menu hidden" role="menu">
@@ -5442,6 +5567,7 @@
       const tabCopyPathMenuBtn = document.getElementById("tabCopyPathMenuBtn");
       const tabOpenInExplorerMenuBtn = document.getElementById("tabOpenInExplorerMenuBtn");
       const currentDocumentPathRow = document.getElementById("currentDocumentPathRow");
+      const noticeArea = document.getElementById("noticeArea");
       const currentDocumentName = document.getElementById("currentDocumentName");
       const currentDocumentPath = document.getElementById("currentDocumentPath");
       const copyCurrentDocumentPathBtn = document.getElementById("copyCurrentDocumentPathBtn");
@@ -6303,11 +6429,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           undoStack: [],
           redoStack: [],
           compositionSnapshot: null,
+          notices: [],                    // messages about this document that stay until dismissed
           closed: false,
           ...overrides,
         };
       }
       const documentStates = new Map();
+      const appNotices = [];
       let nextDocumentId = 1;
       let nextUntitledNumber = 1;
       let activeDocumentId = `document-${nextDocumentId++}`;
@@ -6396,6 +6524,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setAppDocumentTitle(next.name || (next.handle && next.handle.name) || null);
         if (typeof syncDirectorySelectionForDocument === "function") syncDirectorySelectionForDocument(next);
         if (typeof renderDocumentTabs === "function") renderDocumentTabs();
+        if (typeof renderNotices === "function") renderNotices();
         return true;
       }
       function closeDocumentState(documentId) {
@@ -6585,6 +6714,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.copyDocumentPath": ["Copy path", "パスをコピー", "複製路徑", "复制路径", "Copiar ruta", "Pfad kopieren", "경로 복사", "Copiar caminho", "Копировать путь", "Sao chép đường dẫn", "Copier le chemin", "Copia percorso", "Salin jalur"],
         "ui.openDocumentInExplorer": ["Open in Explorer", "エクスプローラーで開く", "在檔案總管中開啟", "在资源管理器中打开", "Abrir en el Explorador de archivos", "Im Explorer öffnen", "탐색기에서 열기", "Abrir no Explorador de Arquivos", "Открыть в Проводнике", "Mở trong File Explorer", "Ouvrir dans l’Explorateur", "Apri in Esplora file", "Buka di File Explorer"],
         "ui.untitledDocument": ["Untitled", "無題", "未命名", "未命名", "Sin título", "Unbenannt", "제목 없음", "Sem título", "Без названия", "Chưa đặt tên", "Sans titre", "Senza titolo", "Tanpa judul"],
+        "ui.noticeClose": ["Close this notice", "この知らせを閉じる", "關閉此通知", "关闭此通知", "Cerrar este aviso", "Diese Meldung schließen", "이 알림 닫기", "Fechar este aviso", "Закрыть это уведомление", "Đóng thông báo này", "Fermer cet avis", "Chiudi questo avviso", "Tutup pemberitahuan ini"],
+        "ui.noticeDetails": ["Details", "詳しく", "詳細資訊", "详细信息", "Detalles", "Einzelheiten", "자세히", "Detalhes", "Подробнее", "Chi tiết", "Détails", "Dettagli", "Rincian"],
+        "ui.saveAgain": ["Save again", "もう一度保存", "再儲存一次", "再次保存", "Volver a guardar", "Erneut speichern", "다시 저장", "Salvar novamente", "Сохранить ещё раз", "Lưu lại", "Enregistrer à nouveau", "Salva di nuovo", "Simpan lagi"],
         "ui.unsavedDocument": ["Unsaved", "未保存", "未儲存", "未保存", "Sin guardar", "Nicht gespeichert", "저장되지 않음", "Não salvo", "Не сохранено", "Chưa lưu", "Non enregistré", "Non salvato", "Belum disimpan"],
         "ui.saveAndClose": ["Save and close", "保存して閉じる", "儲存並關閉", "保存并关闭", "Guardar y cerrar", "Speichern und schließen", "저장하고 닫기", "Salvar e fechar", "Сохранить и закрыть", "Lưu và đóng", "Enregistrer et fermer", "Salva e chiudi", "Simpan dan tutup"],
         "ui.discardAndClose": ["Discard and close", "破棄して閉じる", "捨棄並關閉", "放弃并关闭", "Descartar y cerrar", "Verwerfen und schließen", "저장하지 않고 닫기", "Descartar e fechar", "Закрыть без сохранения", "Bỏ thay đổi và đóng", "Fermer sans enregistrer", "Scarta e chiudi", "Buang dan tutup"],
@@ -7195,6 +7327,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.fileReadFailed": ["File read failed: ", "ファイル読み込み失敗: ", "檔案讀取失敗：", "文件读取失败: ", "Error al leer el archivo: ", "Datei konnte nicht gelesen werden: ", "파일 읽기 실패: ", "Falha ao ler arquivo: ", "Не удалось прочитать файл: ", "Đọc tệp thất bại: ", "Échec de la lecture du fichier : ", "Lettura file fallita: ", "Pembacaan file gagal: "],
         "status.loadFailed": ["Load failed: ", "読み込みに失敗しました: ", "載入失敗：", "加载失败: ", "Error al cargar: ", "Laden fehlgeschlagen: ", "불러오기 실패: ", "Falha ao carregar: ", "Не удалось загрузить: ", "Tải thất bại: ", "Échec du chargement : ", "Caricamento fallito: ", "Pemuatan gagal: "],
         "status.dropReadFailed": ["Drag-and-drop read failed: ", "ドラッグ＆ドロップ読み込み失敗: ", "拖放讀取失敗：", "拖放读取失败: ", "Error al leer al arrastrar y soltar: ", "Lesen per Drag-and-drop fehlgeschlagen: ", "드래그 앤 드롭 읽기 실패: ", "Falha ao ler por arrastar e soltar: ", "Не удалось прочитать при перетаскивании: ", "Đọc bằng kéo thả thất bại: ", "Échec de la lecture par glisser-déposer : ", "Lettura tramite trascinamento fallita: ", "Pembacaan seret-dan-lepas gagal: "],
+        "status.saveNotDone": ["{name} has not been saved.", "「{name}」を保存できていません。", "「{name}」未能儲存。", "“{name}”未能保存。", "No se ha guardado {name}.", "{name} wurde nicht gespeichert.", "{name} 문서를 저장하지 못했습니다.", "{name} não foi salvo.", "Документ {name} не сохранён.", "Chưa lưu được {name}.", "{name} n’a pas été enregistré.", "{name} non è stato salvato.", "{name} belum tersimpan."],
         "status.saveCausePermission": ["Writing to this file is not allowed.", "このファイルへの書き込みが許可されていません。", "未獲准寫入此檔案。", "未获准写入此文件。", "No hay permiso para escribir en este archivo.", "Das Schreiben in diese Datei ist nicht erlaubt.", "이 파일에 쓰는 것이 허용되지 않았습니다.", "Não há permissão para gravar neste arquivo.", "Запись в этот файл не разрешена.", "Không có quyền ghi vào tệp này.", "L’écriture dans ce fichier n’est pas autorisée.", "La scrittura in questo file non è consentita.", "Menulis ke berkas ini tidak diizinkan."],
         "status.saveCauseLocked": ["Another app is using the file, or the file is write-protected.", "ほかのアプリがこのファイルを使っているか、書き込みが禁止されています。", "其他應用程式正在使用此檔案，或此檔案禁止寫入。", "其他应用正在使用此文件，或此文件禁止写入。", "Otra aplicación está usando el archivo o el archivo está protegido contra escritura.", "Eine andere App verwendet die Datei, oder die Datei ist schreibgeschützt.", "다른 앱이 이 파일을 사용 중이거나 파일에 쓰기가 금지되어 있습니다.", "Outro aplicativo está usando o arquivo ou o arquivo está protegido contra gravação.", "Файл занят другим приложением или защищён от записи.", "Ứng dụng khác đang dùng tệp này hoặc tệp bị chặn ghi.", "Une autre application utilise le fichier, ou le fichier est protégé en écriture.", "Un’altra app sta usando il file oppure il file è protetto da scrittura.", "Aplikasi lain sedang memakai berkas ini, atau berkas ini dilindungi dari penulisan."],
         "status.saveCauseNotFound": ["The original file cannot be found.", "元のファイルが見つかりません。", "找不到原始檔案。", "找不到原文件。", "No se encuentra el archivo original.", "Die Originaldatei wurde nicht gefunden.", "원본 파일을 찾을 수 없습니다.", "O arquivo original não foi encontrado.", "Исходный файл не найден.", "Không tìm thấy tệp gốc.", "Le fichier d’origine est introuvable.", "Il file originale non è stato trovato.", "Berkas asli tidak ditemukan."],
@@ -8561,6 +8694,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           preview.textContent = t("preview", "initial");
         }
         setDirtyState(fileState.unsaved);
+        renderNotices();
         if (!fileState.hasContent) {
           setStatus(t("status", "default"), false);
         }
@@ -11313,6 +11447,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         updateEncodingControls();
         updateFileStatusBarVisibility();
         fileState.unsaved = false;
+        removeNotice("saveFailed", activeDocumentId);
         setBaselineText(text);
         setReadOnlyMode(false);
         setDirtyState(false);
@@ -11915,6 +12050,106 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         statusText.classList.remove("show");
       });
 
+      // 閉じるまで残る知らせ（タブの下の帯）。すぐ消えてよい知らせは setStatus を使う。
+      // 上から出す順。ここに無い種類は使わない。
+      const NOTICE_KINDS = ["saveFailed", "fileChanged", "recovery", "lastSession"];
+
+      // documentId を付けると、その文書が前にあるときだけ出る。付けなければ、いつも出る。
+      // title・text・actions[].label は文を返す関数で渡す（言語を替えたときに読み直す）。
+      // details は、ブラウザや Windows が返した訳の無い文。「詳しく」を押したときだけ見せる。
+      // 同じ文書の同じ種類は 1 本にまとめ、新しい方に替える。
+      function showNotice({ documentId, ...notice }) {
+        const list = getNoticeList(documentId);
+        if (!list) return;
+        const index = list.findIndex((item) => item.kind === notice.kind);
+        const previous = index >= 0 ? list.splice(index, 1)[0].element : null;
+        notice.element = createNoticeElement(notice, () => {
+          removeNotice(notice.kind, documentId);
+          source.focus({ preventScroll: true });
+        });
+        // ボタンを押した結果で替わったときは、枠を同じボタンに残す。
+        const focused = previous ? Array.from(previous.querySelectorAll("button")).indexOf(document.activeElement) : -1;
+        list.push(notice);
+        renderNotices();
+        if (focused >= 0) notice.element.querySelectorAll("button")[focused]?.focus({ preventScroll: true });
+      }
+
+      function removeNotice(kind, documentId) {
+        const list = getNoticeList(documentId);
+        const index = list ? list.findIndex((item) => item.kind === kind) : -1;
+        if (index < 0) return;
+        list.splice(index, 1);
+        renderNotices();
+      }
+
+      function getNoticeList(documentId) {
+        if (!documentId) return appNotices;
+        return getDocumentState(documentId)?.notices || null;
+      }
+
+      function createNoticeElement(notice, onClose) {
+        const element = document.createElement("div");
+        const isError = notice.kind === "saveFailed";
+        element.className = `notice${isError ? " is-error" : ""}`;
+        element.setAttribute("role", isError ? "alert" : "status");
+        const text = document.createElement("span");
+        text.className = "notice-text";
+        const title = document.createElement("strong");
+        const body = document.createElement("span");
+        text.append(title, " ", body);
+        element.append(text);
+        const addButton = (onClick) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.addEventListener("click", onClick);
+          element.append(button);
+          return button;
+        };
+        const buttons = (notice.actions || []).map((action) => addButton(action.run));
+        let detailsBtn = null;
+        let details = null;
+        if (notice.details) {
+          detailsBtn = addButton(() => {
+            details.hidden = !details.hidden;
+            detailsBtn.setAttribute("aria-expanded", String(!details.hidden));
+          });
+          detailsBtn.setAttribute("aria-expanded", "false");
+        }
+        const closeBtn = addButton(onClose);
+        closeBtn.className = "notice-close";
+        closeBtn.textContent = "×";
+        if (notice.details) {
+          details = document.createElement("p");
+          details.className = "notice-details";
+          details.textContent = notice.details;
+          details.hidden = true;
+          element.append(details);
+        }
+        notice.applyTexts = () => {
+          title.textContent = notice.title();
+          body.textContent = notice.text ? notice.text() : "";
+          buttons.forEach((button, index) => { button.textContent = notice.actions[index].label(); });
+          if (detailsBtn) detailsBtn.textContent = t("ui", "noticeDetails");
+          setUiTooltip(closeBtn, t("ui", "noticeClose"));
+        };
+        notice.applyTexts();
+        return element;
+      }
+
+      // 残す帯は動かさない（外して入れ直すと、押していたボタンの枠と、開いた「詳しく」が消える）。
+      function renderNotices() {
+        const shown = [...(getDocumentState()?.notices || []), ...appNotices]
+          .sort((a, b) => NOTICE_KINDS.indexOf(a.kind) - NOTICE_KINDS.indexOf(b.kind));
+        const elements = shown.map((notice) => notice.element);
+        Array.from(noticeArea.children).forEach((element) => { if (!elements.includes(element)) element.remove(); });
+        shown.forEach((notice, index) => {
+          notice.applyTexts();
+          if (noticeArea.children[index] !== notice.element) {
+            noticeArea.insertBefore(notice.element, noticeArea.children[index] || null);
+          }
+        });
+      }
+
       function waitForPaint() {
         return new Promise((resolve) => {
           requestAnimationFrame(() => setTimeout(resolve, 0));
@@ -12120,11 +12355,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const choice = await openDocumentCloseDialog(state);
           if (choice === "cancel") return false;
           if (choice === "save") {
-            try {
-              await saveFile({ documentId, forcePick: false });
-            } catch (err) {
-              reportSaveFailure(err);
-            }
+            await runSave({ documentId, showDocumentOnFailure: true });
             const savedState = getDocumentState(documentId);
             if (!savedState || savedState.unsaved) return false;
           }
@@ -13062,7 +13293,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           state.unsaved = true;
           if (state.id === activeDocumentId) setDirtyState(true);
           else renderDocumentTabs();
-          throw new Error(t("status", "originalEmptied"), { cause: err });
+          throw Object.assign(createSaveError("ORIGINAL_EMPTIED", t("status", "originalEmptied")), { cause: err });
         }
       }
 
@@ -13322,6 +13553,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         DISK_FULL: () => t("status", "saveCauseDiskFull"),
         FILE_CHANGED: () => editingText("conflict"),
         NOT_AUTHORIZED: () => t("status", "saveCauseNotAuthorized"),
+        ORIGINAL_EMPTIED: () => t("status", "originalEmptied"),
       };
 
       function createSaveError(code, message) {
@@ -13338,23 +13570,57 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return (osError && SAVE_ERROR_OS_NUMBERS[osError[1]]) || "";
       }
 
+      // 使う人の言葉で書いた原因。分からないときは空の文字。
       function describeSaveError(err) {
         const cause = SAVE_ERROR_TEXTS[getSaveErrorCode(err)];
-        return cause ? cause() : (err && err.message ? err.message : String(err));
+        return cause ? cause() : "";
       }
 
-      function reportSaveFailure(err) {
+      // ブラウザや Windows が返した、訳の無い文。画面で作った例外（code が文字）には無い。
+      function getSaveErrorDetails(err) {
+        if (err && typeof err.code === "string") return err.cause ? getSaveErrorDetails(err.cause) : "";
+        if (!err || !err.message) return String(err);
+        return err.name && err.name !== "Error" ? `${err.name}: ${err.message}` : err.message;
+      }
+
+      function reportSaveFailure(err, documentId) {
         // 保存中にもう一度保存を押しただけ。先の保存が続いている。
         if (getSaveErrorCode(err) === "SAVE_IN_PROGRESS") return;
-        setStatus(t("status", "saveFailed") + describeSaveError(err), true);
+        const state = getDocumentState(documentId);
+        const title = () => t("status", "saveNotDone").replace("{name}", () => getDocumentTabLabel(state));
+        const text = () => describeSaveError(err);
+        const details = getSaveErrorDetails(err);
+        const save = (forcePick) => async () => {
+          if (await runSave({ documentId, forcePick }) && activeDocumentId === documentId) source.focus({ preventScroll: true });
+        };
+        if (state) {
+          showNotice({
+            kind: "saveFailed", documentId, title, text, details,
+            actions: [
+              { label: () => t("ui", "saveAgain"), run: save(false) },
+              { label: () => t("ui", "saveAs"), run: save(true) },
+            ],
+          });
+        }
+        // 帯は、その文書が前にあるときしか見えない。後ろにあるか、もう閉じたときは、お知らせでも出す。
+        if (documentId !== activeDocumentId) {
+          setStatus(state ? `${title()} ${text()}` : t("status", "saveFailed") + (text() || details), true);
+        }
       }
 
-      async function saveToCurrentFile() {
-        return saveFile({ forcePick: false });
-      }
-
-      async function saveAsFile() {
-        return saveFile({ forcePick: true });
+      // 保存を始める所（ボタン・キー・閉じるとき・知らせの帯）は、どれもここを通す。
+      // 失敗は、その文書の帯に残す。保存できたときだけ true を返す。
+      async function runSave(options = {}) {
+        const documentId = options.documentId || activeDocumentId;
+        try {
+          if (!await saveFile({ documentId, forcePick: !!options.forcePick })) return false;
+          removeNotice("saveFailed", documentId);
+          return true;
+        } catch (err) {
+          if (options.showDocumentOnFailure) selectDocumentTab(documentId);
+          reportSaveFailure(err, documentId);
+          return false;
+        }
       }
 
       async function writeFileHandleBytes(targetHandle, data, expected) {
@@ -13449,8 +13715,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (!target || target.closed) return;
           const destination = handleState.handle;
           if (!isTauri && await destination.requestPermission({ mode: "readwrite" }) !== "granted") {
-            if (saveDocumentId === activeDocumentId) setStatus(t("status", "permissionDenied"), true);
-            return;
+            throw createSaveError("PERMISSION_DENIED", t("status", "saveCausePermission"));
           }
           const original = await readSaveTarget(destination);
           // 開いた後に消えたファイル。「別名で保存」で同じ場所を選び直したときだけ、作り直す。
@@ -13484,7 +13749,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               "x-expected-version": original === null ? "new" : await hashFileBytes(original)
             });
           } else await writeFileHandleBytes(destination, bytes, original);
-          if (!getDocumentState(saveDocumentId)) return;
+          if (!getDocumentState(saveDocumentId)) return true;
           if (!handleState.existing) {
             const dir = destination.tauriPath ? getPathDirectoryName(destination.tauriPath) : "";
             Object.assign(target, { handle: destination, name: destination.name,
@@ -13508,6 +13773,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             setDirtyState(target.unsaved);
             setStatus(t("status", forcePick ? "saveAsDone" : "saveDone"), false);
           } else renderDocumentTabs();
+          return true;
         } finally { state.saveInProgress = false; }
       }
 
@@ -17001,11 +17267,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       });
 
       saveBtn.addEventListener("click", () => {
-        saveToCurrentFile().catch(reportSaveFailure);
+        runSave();
       });
 
       saveAsBtn.addEventListener("click", () => {
-        saveAsFile().catch(reportSaveFailure);
+        runSave({ forcePick: true });
       });
 
       encodingSelect.addEventListener("change", async () => {
@@ -18204,8 +18470,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
           e.preventDefault();
           if (!fileState.unsaved && !e.shiftKey) return;
-          const action = e.shiftKey ? saveAsFile : saveToCurrentFile;
-          action().catch(reportSaveFailure);
+          runSave({ forcePick: e.shiftKey });
           return;
         }
         // --- Ctrl/Cmd+F/H/R: find bar ---

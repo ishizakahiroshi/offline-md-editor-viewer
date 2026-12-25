@@ -1806,7 +1806,7 @@
       width: min(760px, 100%);
       max-height: min(860px, calc(100vh - 36px));
       display: grid;
-      grid-template-rows: auto 1fr;
+      grid-template-rows: auto 1fr auto;
       border: 1px solid var(--line);
       border-radius: 8px;
       background: var(--panel-bg);
@@ -1836,6 +1836,37 @@
       font-family: var(--doc-font);
       font-size: calc(1rem * var(--app-font-scale));
       line-height: 1.7;
+    }
+
+    .readme-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 10px 16px;
+      border-top: 1px solid var(--line);
+      background: var(--panel-bg);
+    }
+
+    .readme-footer-btn {
+      padding: 6px 12px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--bg-elev);
+      color: var(--text);
+      font-family: var(--ui-font);
+      font-size: calc(0.86rem * var(--app-font-scale));
+      line-height: 1.4;
+      cursor: pointer;
+    }
+
+    .readme-footer-btn:hover {
+      border-color: var(--accent);
+    }
+
+    .readme-footer-btn[hidden] {
+      display: none;
     }
 
     .readme-body > :first-child { margin-top: 0; }
@@ -5174,6 +5205,7 @@
       #sharingPaper :is(blockquote,pre,img) { break-inside:avoid; page-break-inside:avoid; }
       #sharingPaper pre { border:1px solid #ccc; background:#f5f5f5; padding:.7em; font-family:"Cascadia Mono",Consolas,monospace; font-size:calc(9pt * var(--sharing-print-scale, 1)); line-height:1.45; }
       #sharingPaper table { border-collapse:collapse; }
+      #sharingPaper tr { break-inside:avoid; page-break-inside:avoid; }
       #sharingPaper :is(th,td) { border:1px solid #888; padding:.3em .45em; }
       #sharingPaper th { background:#eee; }
       #sharingPaper a { color:#111; }
@@ -5535,6 +5567,11 @@
           </button>
         </div>
         <div id="readmeBody" class="readme-body"></div>
+        <div id="readmeFooter" class="readme-footer">
+          <button id="readmeShortcutsBtn" class="readme-footer-btn" type="button"></button>
+          <button id="readmeDetailedBtn" class="readme-footer-btn" type="button"></button>
+          <button id="readmeBackBtn" class="readme-footer-btn" type="button" hidden></button>
+        </div>
       </section>
     </div>
 
@@ -6240,6 +6277,10 @@
       const readmeTitle = document.getElementById("readmeTitle");
       const readmeCloseBtn = document.getElementById("readmeCloseBtn");
       const readmeBody = document.getElementById("readmeBody");
+      const readmeFooter = document.getElementById("readmeFooter");
+      const readmeShortcutsBtn = document.getElementById("readmeShortcutsBtn");
+      const readmeDetailedBtn = document.getElementById("readmeDetailedBtn");
+      const readmeBackBtn = document.getElementById("readmeBackBtn");
       const shortcutsOverlay = document.getElementById("shortcutsOverlay");
       const shortcutsTitle = document.getElementById("shortcutsTitle");
       const shortcutsCloseBtn = document.getElementById("shortcutsCloseBtn");
@@ -7828,7 +7869,119 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.bomLabel": ["BOM", "BOM", "BOM", "BOM", "BOM", "BOM", "BOM", "BOM", "BOM", "BOM", "BOM", "BOM", "BOM"],
         "ui.cardVisibilityAria": ["Card visibility", "カード表示", "卡片顯示狀態", "卡片显示", "Visibilidad de tarjetas", "Karten-Sichtbarkeit", "카드 표시", "Visibilidade dos cartões", "Видимость карточек", "Hiển thị thẻ", "Visibilité des panneaux", "Visibilità schede", "Visibilitas kartu"],
         "ui.readmeTitle": ["How to use", "使い方", "使用說明", "使用说明", "Cómo usar", "Anleitung", "사용 방법", "Como usar", "Как использовать", "Cách sử dụng", "Mode d'emploi", "Come usare", "Cara menggunakan"],
-        "ui.readmeButtonTitle": ["How to use (README)", "使い方（README）", "使用說明 (README)", "使用说明 (README)", "Cómo usar (README)", "Anleitung (README)", "사용 방법 (README)", "Como usar (README)", "Как использовать (README)", "Cách sử dụng (README)", "Mode d'emploi (README)", "Come usare (README)", "Cara menggunakan (README)"],
+        "ui.readmeButtonTitle": ["How to use", "使い方", "使用說明", "使用说明", "Cómo usar", "Anleitung", "사용 방법", "Como usar", "Как использовать", "Cách sử dụng", "Mode d'emploi", "Come usare", "Cara menggunakan"],
+        "ui.guideOpenHeading": ["Open", "開く", "開啟", "打开", "Abrir", "Öffnen", "열기", "Abrir", "Открыть", "Mở", "Ouvrir", "Apri", "Buka"],
+        "ui.guideOpenBody": [
+          "Open a Markdown file or an entire folder, or drop files directly onto the window. All processing stays on this computer and nothing is uploaded. Opened documents appear as tabs so you can switch between them.",
+          "Markdown ファイルやフォルダを開くか、画面へ直接ドラッグ＆ドロップして読み込みます。処理はすべてこのパソコン内で完結し、外部へ送信されません。開いた文書はタブに並び、自由に切り替えられます。",
+          "開啟 Markdown 檔案或整個資料夾，或直接將檔案拖放到視窗中。所有處理都在這台電腦上完成，不會上傳任何內容。開啟的文件會顯示為分頁，方便切換。",
+          "打开 Markdown 文件或整个文件夹，或直接将文件拖放到窗口中。所有处理都在此电脑上完成，不会上传任何内容。打开的文档会显示为标签页，方便切换。",
+          "Abre un archivo Markdown o una carpeta completa, o suelta archivos directamente en la ventana. Todo el procesamiento ocurre en este equipo y nada se sube. Los documentos abiertos aparecen como pestañas para cambiar entre ellos.",
+          "Öffnen Sie eine Markdown-Datei oder einen ganzen Ordner, oder ziehen Sie Dateien direkt in das Fenster. Alle Verarbeitung erfolgt lokal auf diesem Computer und nichts wird hochgeladen. Geöffnete Dokumente erscheinen als Tabs zum schnellen Wechseln.",
+          "Markdown 파일이나 폴더 전체를 열거나 창으로 직접 끌어다 놓으세요. 모든 처리는 이 컴퓨터에서만 이루어지며 외부로 전송되지 않습니다. 열린 문서는 탭으로 표시되어 손쉽게 전환할 수 있습니다.",
+          "Abra um arquivo Markdown ou uma pasta inteira, ou solte arquivos diretamente na janela. Todo o processamento fica neste computador e nada é enviado. Os documentos abertos aparecem como abas para alternar entre eles.",
+          "Откройте файл Markdown или целую папку, либо перетащите файлы прямо в окно. Вся обработка выполняется локально на этом компьютере, ничего не отправляется. Открытые документы отображаются во вкладках для удобного переключения.",
+          "Mở tệp Markdown hoặc cả thư mục, hay kéo thả tệp trực tiếp vào cửa sổ. Mọi xử lý đều diễn ra cục bộ trên máy tính này và không tải dữ liệu lên mạng. Các tài liệu đang mở hiện dưới dạng thẻ để bạn chuyển đổi dễ dàng.",
+          "Ouvrez un fichier Markdown ou un dossier entier, ou déposez des fichiers directement dans la fenêtre. Tout le traitement reste local sur cet ordinateur et rien n'est envoyé. Les documents ouverts s'affichent en onglets pour passer de l'un à l'autre.",
+          "Apri un file Markdown o un'intera cartella, oppure trascina i file direttamente nella finestra. Tutta l'elaborazione rimane su questo computer e nulla viene caricato. I documenti aperti compaiono come schede per passare da uno all'altro.",
+          "Buka file Markdown atau seluruh folder, atau jatuhkan file langsung ke jendela. Semua pemrosesan tetap di komputer ini dan tidak ada yang diunggah. Dokumen yang terbuka tampil sebagai tab agar mudah berpindah."
+        ],
+        "ui.guideWriteHeading": ["Write", "書く", "撰寫", "编写", "Escribir", "Schreiben", "작성", "Escrever", "Писать", "Viết", "Écrire", "Scrivi", "Menulis"],
+        "ui.guideWriteBody": [
+          "Switch to edit mode to write Markdown while the preview updates as you type. Press Tab to indent and Shift+Tab to outdent lines or list items; press Esc and then Tab to leave the editor with the keyboard. You can also adjust text size per pane with Ctrl + scroll wheel.",
+          "編集モードに切り替えると、入力しながら右側のプレビューが即座に更新されます。Tab で字下げ、Shift+Tab で 1 段戻し、Esc の後に Tab を押すとキーボードで編集欄から出られます。Ctrl＋ホイールで各欄の文字サイズも個別に調整できます。",
+          "切換到編輯模式即可在輸入 Markdown 時即時查看預覽更新。按 Tab 縮排、Shift+Tab 減少縮排；按 Esc 再按 Tab 可用鍵盤離開編輯區。也能用 Ctrl＋滾輪分別調整各窗格的文字大小。",
+          "切换到编辑模式即可在输入 Markdown 时实时查看预览更新。按 Tab 缩进、Shift+Tab 减少缩进；按 Esc 再按 Tab 可用键盘离开编辑区。也可以用 Ctrl+滚轮分别调整各窗格的文字大小。",
+          "Cambia al modo edición para escribir Markdown mientras la vista previa se actualiza al instante. Pulsa Tab para aumentar sangría y Shift+Tab para reducirla; pulsa Esc y después Tab para salir del editor con el teclado. También puedes ajustar el tamaño del texto por panel con Ctrl + rueda.",
+          "Wechseln Sie in den Bearbeitungsmodus, um Markdown mit Live-Vorschau zu schreiben. Mit Tab rücken Sie ein und mit Shift+Tab wieder aus; mit Esc und danach Tab verlassen Sie den Editor per Tastatur. Mit Strg + Mausrad lässt sich die Textgröße je Bereich anpassen.",
+          "편집 모드로 전환하면 입력하는 즉시 미리보기가 갱신됩니다. Tab으로 들여쓰기, Shift+Tab으로 내어쓰기하며 Esc 다음에 Tab을 누르면 키보드로 편집기를 벗어날 수 있습니다. Ctrl+휠로 각 창의 글자 크기도 따로 조절할 수 있습니다.",
+          "Mude para o modo de edição para escrever Markdown com atualização imediata da prévia. Pressione Tab para aumentar recuo e Shift+Tab para diminuir; pressione Esc e depois Tab para sair do editor pelo teclado. Você também pode ajustar o tamanho do texto por painel com Ctrl + roda do mouse.",
+          "Переключитесь в режим редактирования, чтобы писать Markdown с мгновенным обновлением предпросмотра. Нажимайте Tab для отступа и Shift+Tab для уменьшения отступа; чтобы выйти из редактора с клавиатуры, нажмите Esc, затем Tab. Размер текста каждой панели также можно менять с помощью Ctrl + колесо мыши.",
+          "Chuyển sang chế độ chỉnh sửa để viết Markdown với bản xem trước cập nhật ngay khi gõ. Nhấn Tab để thụt lề, Shift+Tab để giảm thụt lề; nhấn Esc rồi Tab để rời khỏi trình soạn thảo bằng bàn phím. Bạn cũng có thể chỉnh cỡ chữ riêng từng khung bằng Ctrl + cuộn chuột.",
+          "Passez en mode édition pour écrire en Markdown avec mise à jour immédiate de l'aperçu. Appuyez sur Tab pour indenter et Shift+Tab pour désindenter ; appuyez sur Échap puis sur Tab pour quitter l'éditeur au clavier. Vous pouvez aussi ajuster la taille du texte par volet avec Ctrl + molette.",
+          "Passa alla modalità modifica per scrivere in Markdown mentre l'anteprima si aggiorna in tempo reale. Premi Tab per rientrare e Shift+Tab per ridurre il rientro; premi Esc e poi Tab per uscire dall'editor da tastiera. Puoi anche regolare la dimensione del testo di ogni pannello con Ctrl + rotella.",
+          "Beralih ke mode edit untuk menulis Markdown sementara pratinjau diperbarui secara langsung. Tekan Tab untuk indentasi dan Shift+Tab untuk mengurangi indentasi; tekan Esc lalu Tab untuk keluar dari editor dengan keyboard. Anda juga dapat mengatur ukuran teks tiap panel dengan Ctrl + roda gulir."
+        ],
+        "ui.guideSaveHeading": ["Save", "保存する", "儲存", "保存", "Guardar", "Speichern", "저장", "Salvar", "Сохранить", "Lưu", "Enregistrer", "Salva", "Simpan"],
+        "ui.guideSaveBodyDirect": [
+          "Press Ctrl/Cmd+S to save directly back to the original file without an overwrite prompt. The status bar shows whether changes are unsaved or the time of the last save, along with Undo save to restore the previous file contents. Use Save As to write to a new file.",
+          "Ctrl/Cmd+S を押すと、上書き確認なしで元のファイルへ直接保存できます。ステータスバーに未保存か保存時刻が表示され、「保存前に戻す」で直前の保存前の状態へ戻せます。別の名前で残したいときは「別名で保存」を使います。",
+          "按 Ctrl/Cmd+S 可直接存回原始檔案，無需覆寫確認。狀態列會顯示尚未儲存或上次儲存時間，並提供「還原儲存」以恢復儲存前的檔案內容。需要另存新檔時請使用「另存新檔」。",
+          "按 Ctrl/Cmd+S 可直接保存回原文件，无需覆盖确认。状态栏会显示未保存或上次保存时间，并提供“撤销保存”以恢复保存前的文件内容。需要另存为其他文件时请使用“另存为”。",
+          "Pulsa Ctrl/Cmd+S para guardar directamente en el archivo original sin confirmación de sobrescritura. La barra de estado muestra si hay cambios sin guardar o la hora del último guardado, junto con Deshacer el guardado para restaurar el archivo anterior. Usa Guardar como para crear otra copia.",
+          "Drücken Sie Strg/Cmd+S, um ohne Rückfrage direkt in die Originaldatei zu speichern. Die Statusleiste zeigt ungespeicherte Änderungen oder die letzte Speicherzeit sowie „Speichern rückgängig machen“ an. Verwenden Sie „Speichern unter“, um eine neue Datei zu schreiben.",
+          "Ctrl/Cmd+S를 누르면 덮어쓰기 확인 없이 원본 파일에 바로 저장됩니다. 상태 표시줄에 미저장 여부나 저장 시각이 표시되며, 저장 되돌리기로 직전 파일 내용을 복원할 수 있습니다. 다른 이름으로 남기려면 다른 이름으로 저장을 사용하세요.",
+          "Pressione Ctrl/Cmd+S para salvar diretamente no arquivo original sem pedir confirmação de sobrescrita. A barra de status mostra se há alterações não salvas ou o horário do salvamento, junto com Desfazer o salvamento. Use Salvar como para gravar em outro arquivo.",
+          "Нажмите Ctrl/Cmd+S, чтобы сохранить прямо в исходный файл без подтверждения перезаписи. Строка состояния показывает несохранённые изменения или время сохранения и кнопку отмены сохранения. Для записи в новый файл используйте «Сохранить как».",
+          "Nhấn Ctrl/Cmd+S để lưu trực tiếp vào tệp gốc mà không cần xác nhận ghi đè. Thanh trạng thái hiển thị chưa lưu hoặc thời điểm lưu gần nhất cùng nút Hoàn tác lưu để khôi phục tệp trước đó. Dùng Lưu thành để lưu sang tệp mới.",
+          "Appuyez sur Ctrl/Cmd+S pour enregistrer directement dans le fichier d'origine sans confirmation d'écrasement. La barre d'état indique les modifications non enregistrées ou l'heure de sauvegarde, ainsi que Revenir avant l'enregistrement. Utilisez Enregistrer sous pour écrire un nouveau fichier.",
+          "Premi Ctrl/Cmd+S per salvare direttamente nel file originale senza richieste di sovrascrittura. La barra di stato mostra le modifiche non salvate o l'ora dell'ultimo salvataggio, insieme a Torna a prima del salvataggio. Usa Salva con nome per salvare in un nuovo file.",
+          "Tekan Ctrl/Cmd+S untuk menyimpan langsung ke file asli tanpa konfirmasi timpa. Bilah status menampilkan status belum disimpan atau waktu penyimpanan terakhir beserta Urungkan penyimpanan. Gunakan Simpan sebagai untuk menulis ke file baru."
+        ],
+        "ui.guideSaveBodyDownload": [
+          "This browser cannot overwrite local files directly, so Download (or Ctrl/Cmd+S) saves your edited document as a downloaded copy using your chosen encoding and line endings. The original file on disk stays unchanged. Verify the downloaded file before closing the tab.",
+          "このブラウザでは元のファイルへ直接上書きできないため、「ダウンロード」（または Ctrl/Cmd+S）で選んだ文字コード・改行コードのまま編集後のファイルをダウンロード保存します。元のファイルは変更されません。タブを閉じる前にダウンロードできたかご確認ください。",
+          "此瀏覽器無法直接覆寫本機檔案，因此「下載」（或 Ctrl/Cmd+S）會以您選擇的編碼與換行符號將編輯後的文件下載為新複本。磁碟上的原始檔案不會改變。關閉分頁前請先確認檔案已下載完成。",
+          "此浏览器无法直接覆盖本地文件，因此“下载”（或 Ctrl/Cmd+S）会按您选择的编码和换行符将编辑后的文档下载为副本。磁盘上的原文件保持不变。关闭标签页前请确认已收到下载的文件。",
+          "Este navegador no puede sobrescribir archivos locales directamente, por lo que Descargar (o Ctrl/Cmd+S) guarda una copia descargada con la codificación y los saltos de línea elegidos. El archivo original no cambia. Comprueba el archivo descargado antes de cerrar la pestaña.",
+          "Dieser Browser kann lokale Dateien nicht direkt überschreiben, daher speichert Herunterladen (oder Strg/Cmd+S) eine heruntergeladene Kopie mit Ihrer gewählten Kodierung und dem Zeilenende. Die Originaldatei bleibt unverändert. Prüfen Sie die Datei vor dem Schließen des Tabs.",
+          "이 브라우저에서는 로컬 파일을 직접 덮어쓸 수 없으므로 다운로드(또는 Ctrl/Cmd+S)로 선택한 인코딩과 줄 끝 문자가 적용된 사본을 내려받습니다. 디스크의 원본 파일은 바뀌지 않습니다. 탭을 닫기 전에 다운로드된 파일을 확인하세요.",
+          "Este navegador não pode sobrescrever arquivos locais diretamente; por isso, Baixar (ou Ctrl/Cmd+S) salva uma cópia baixada com a codificação e o fim de linha escolhidos. O arquivo original no disco permanece inalterado. Confirme o arquivo baixado antes de fechar a aba.",
+          "Этот браузер не может напрямую перезаписывать локальные файлы, поэтому «Скачать» (или Ctrl/Cmd+S) сохраняет отредактированный документ в виде загруженной копии с выбранной кодировкой и концом строк. Исходный файл на диске не меняется. Проверьте загруженный файл перед закрытием вкладки.",
+          "Trình duyệt này không thể ghi đè trực tiếp tệp cục bộ, vì vậy Tải xuống (hoặc Ctrl/Cmd+S) sẽ lưu bản sao đã chỉnh sửa với mã ký tự và ký tự xuống dòng bạn chọn. Tệp gốc trên đĩa vẫn giữ nguyên. Hãy kiểm tra tệp đã tải trước khi đóng thẻ.",
+          "Ce navigateur ne peut pas écraser directement les fichiers locaux : Télécharger (ou Ctrl/Cmd+S) enregistre donc une copie téléchargée avec l'encodage et les fins de ligne choisis. Le fichier d'origine reste inchangé. Vérifiez le fichier téléchargé avant de fermer l'onglet.",
+          "Questo browser non può sovrascrivere direttamente i file locali, quindi Scarica (o Ctrl/Cmd+S) salva una copia scaricata con la codifica e il fine riga scelti. Il file originale sul disco resta invariato. Verifica il file scaricato prima di chiudere la scheda.",
+          "Browser ini tidak dapat menimpa file lokal secara langsung, sehingga Unduh (atau Ctrl/Cmd+S) menyimpan salinan hasil edit dengan pengodean dan akhir baris pilihan Anda. File asli di disk tidak berubah. Periksa file yang diunduh sebelum menutup tab."
+        ],
+        "ui.guideSaveBodyDesktop": [
+          "Press Ctrl/Cmd+S to save directly back to the original file on disk without an overwrite prompt. Opened folders stay authorized across launches, and Undo save restores the file to its previous state while keeping your text on screen. Use Save As to save a separate copy.",
+          "Ctrl/Cmd+S を押すと、上書き確認なしで元のファイルへ直接保存できます。一度開いたフォルダは次回起動時も自動で開き直され、「保存前に戻す」で画面の文章を残したままファイルだけを保存前の状態へ戻せます。別名で残すときは「別名で保存」を使います。",
+          "按 Ctrl/Cmd+S 可直接存回磁碟上的原始檔案，無需覆寫確認。開啟過的資料夾會在下次啟動時保持授權，並可用「還原儲存」復原檔案內容同時保留畫面文字。需要另存複本時請使用「另存新檔」。",
+          "按 Ctrl/Cmd+S 可直接保存回磁盘上的原文件，无需覆盖确认。打开过的文件夹在下次启动时保持授权，并可用“撤销保存”还原文件内容同时保留屏幕上的文字。需要另存副本时请使用“另存为”。",
+          "Pulsa Ctrl/Cmd+S para guardar directamente en el archivo original sin confirmación de sobrescritura. Las carpetas abiertas siguen autorizadas al reiniciar y Deshacer el guardado restaura el archivo anterior conservando tu texto en pantalla. Usa Guardar como para guardar otra copia.",
+          "Drücken Sie Strg/Cmd+S, um ohne Rückfrage direkt in die Originaldatei zu speichern. Geöffnete Ordner bleiben beim nächsten Start freigegeben, und „Speichern rückgängig machen“ stellt die vorherige Datei wieder her. Verwenden Sie „Speichern unter“ für eine eigene Kopie.",
+          "Ctrl/Cmd+S를 누르면 덮어쓰기 확인 없이 디스크의 원본 파일에 바로 저장됩니다. 연 폴더는 다시 실행해도 권한이 유지되며, 저장 되돌리기로 화면 텍스트를 유지한 채 이전 파일 상태로 복원할 수 있습니다. 별도 사본은 다른 이름으로 저장을 사용하세요.",
+          "Pressione Ctrl/Cmd+S para salvar diretamente no arquivo original sem confirmação de sobrescrita. Pastas abertas continuam autorizadas nas próximas execuções, e Desfazer o salvamento restaura o arquivo mantendo seu texto na tela. Use Salvar como para gravar uma cópia separada.",
+          "Нажмите Ctrl/Cmd+S, чтобы сохранить прямо в исходный файл на диске без подтверждения перезаписи. Открытые папки сохраняют доступ при следующем запуске, а отмена сохранения восстанавливает файл, оставляя текст на экране. Для отдельной копии используйте «Сохранить как».",
+          "Nhấn Ctrl/Cmd+S để lưu trực tiếp vào tệp gốc trên đĩa mà không cần xác nhận ghi đè. Thư mục đã mở vẫn giữ quyền khi khởi động lại, và Hoàn tác lưu khôi phục tệp trước đó mà vẫn giữ văn bản trên màn hình. Dùng Lưu thành để lưu bản sao riêng.",
+          "Appuyez sur Ctrl/Cmd+S pour enregistrer directement dans le fichier d'origine sans confirmation d'écrasement. Les dossiers ouverts restent autorisés au lancement suivant et Revenir avant l'enregistrement restaure le fichier tout en gardant votre texte à l'écran. Utilisez Enregistrer sous pour une copie séparée.",
+          "Premi Ctrl/Cmd+S per salvare direttamente nel file originale su disco senza richieste di sovrascrittura. Le cartelle aperte restano autorizzate al riavvio e Torna a prima del salvataggio ripristina il file mantenendo il testo sullo schermo. Usa Salva con nome per una copia separata.",
+          "Tekan Ctrl/Cmd+S untuk menyimpan langsung ke file asli di disk tanpa konfirmasi timpa. Folder yang dibuka tetap diizinkan saat dijalankan ulang, dan Urungkan penyimpanan memulihkan file sambil mempertahankan teks di layar. Gunakan Simpan sebagai untuk salinan terpisah."
+        ],
+        "ui.guideFindHeading": ["Find", "探す", "尋找", "查找", "Buscar", "Suchen", "찾기", "Localizar", "Найти", "Tìm kiếm", "Rechercher", "Trova", "Cari"],
+        "ui.guideFindBody": [
+          "Press Ctrl/Cmd+F to search in the visible pane, including read-only and preview-only views, or Ctrl/Cmd+H to replace text in edit mode. Use Enter and Shift+Enter to step through matches with case, whole-word, or regular-expression options. Open the command palette with Ctrl/Cmd+K to search folders or jump to commands.",
+          "Ctrl/Cmd+F で表示中の欄（読み取り専用やプレビューのみ表示を含む）を検索でき、編集モードでは Ctrl/Cmd+H で置換もできます。Enter / Shift+Enter で一致箇所を移動し、大文字小文字・単語単位・正規表現を切り替えられます。Ctrl/Cmd+K のコマンドパレットからフォルダ内検索や各種操作も素早く呼び出せます。",
+          "按 Ctrl/Cmd+F 可在目前顯示的窗格（包含唯讀與僅預覽模式）中搜尋，編輯模式下按 Ctrl/Cmd+H 可取代文字。用 Enter 與 Shift+Enter 逐一跳轉，並支援大小寫、全字與正規表示式。按 Ctrl/Cmd+K 開啟命令面板即可搜尋資料夾或執行操作。",
+          "按 Ctrl/Cmd+F 可在当前显示的窗格（含只读和仅预览视图）中搜索，编辑模式下按 Ctrl/Cmd+H 可替换文本。使用 Enter 和 Shift+Enter 跳转匹配项，并支持区分大小写、全词和正则表达式。按 Ctrl/Cmd+K 打开命令面板可搜索文件夹或执行操作。",
+          "Pulsa Ctrl/Cmd+F para buscar en el panel visible, incluso en solo lectura o solo vista previa, o Ctrl/Cmd+H para reemplazar en modo edición. Usa Enter y Shift+Enter para recorrer coincidencias con opciones de mayúsculas, palabra completa o expresión regular. Abre la paleta de comandos con Ctrl/Cmd+K para buscar en carpetas o ejecutar acciones.",
+          "Drücken Sie Strg/Cmd+F, um im sichtbaren Bereich (auch im Lese- oder reinen Vorschaumodus) zu suchen, oder Strg/Cmd+H zum Ersetzen im Bearbeitungsmodus. Mit Enter und Shift+Enter springen Sie zwischen Treffern mit Groß-/Kleinschreibung, Ganzes Wort oder Regex. Öffnen Sie mit Strg/Cmd+K die Befehlspalette für Ordnersuche und Befehle.",
+          "Ctrl/Cmd+F로 현재 보이는 창(읽기 전용 및 미리보기 전용 포함)에서 검색하고, 편집 모드에서는 Ctrl/Cmd+H로 바꿀 수 있습니다. Enter와 Shift+Enter로 일치 항목을 이동하며 대소문자, 전체 단어, 정규식을 지원합니다. Ctrl/Cmd+K 명령 팔레트로 폴더 검색과 주요 기능을 빠르게 실행하세요.",
+          "Pressione Ctrl/Cmd+F para pesquisar no painel visível, inclusive em leitura ou somente prévia, ou Ctrl/Cmd+H para substituir no modo de edição. Use Enter e Shift+Enter para percorrer ocorrências com maiúsculas, palavra inteira ou expressão regular. Abra a paleta de comandos com Ctrl/Cmd+K para pesquisar na pasta ou executar ações.",
+          "Нажмите Ctrl/Cmd+F для поиска в видимой панели (включая режим чтения и только предпросмотр) или Ctrl/Cmd+H для замены в режиме редактирования. Клавиши Enter и Shift+Enter переключают совпадения с учётом регистра, целых слов и регулярных выражений. Палитра команд (Ctrl/Cmd+K) позволяет искать по папке и запускать действия.",
+          "Nhấn Ctrl/Cmd+F để tìm trong khung đang hiển thị (kể cả chế độ chỉ đọc hoặc chỉ xem trước), hoặc Ctrl/Cmd+H để thay thế khi đang chỉnh sửa. Dùng Enter và Shift+Enter để duyệt kết quả với tùy chọn phân biệt hoa thường, nguyên từ hoặc biểu thức chính quy. Mở bảng lệnh bằng Ctrl/Cmd+K để tìm trong thư mục hoặc chạy thao tác.",
+          "Appuyez sur Ctrl/Cmd+F pour rechercher dans le volet visible (y compris en lecture seule ou aperçu seul), ou Ctrl/Cmd+H pour remplacer en mode édition. Utilisez Entrée et Maj+Entrée pour parcourir les résultats avec casse, mot entier ou expression régulière. Ouvrez la palette de commandes avec Ctrl/Cmd+K pour chercher dans le dossier ou lancer une action.",
+          "Premi Ctrl/Cmd+F per cercare nel pannello visibile, anche in sola lettura o solo anteprima, oppure Ctrl/Cmd+H per sostituire in modalità modifica. Usa Invio e Maiusc+Invio per scorrere le occorrenze con opzioni di maiuscole, parola intera o espressione regolare. Apri il riquadro comandi con Ctrl/Cmd+K per cercare nella cartella o eseguire azioni.",
+          "Tekan Ctrl/Cmd+F untuk mencari di panel yang terlihat (termasuk mode baca saja dan pratinjau saja), atau Ctrl/Cmd+H untuk mengganti teks di mode edit. Gunakan Enter dan Shift+Enter untuk berpindah kecocokan dengan opsi huruf besar/kecil, kata utuh, atau regex. Buka palet perintah dengan Ctrl/Cmd+K untuk mencari di folder atau menjalankan tindakan."
+        ],
+        "ui.guidePrintHeading": ["Print", "印刷する", "列印", "打印", "Imprimir", "Drucken", "인쇄", "Imprimir", "Печать", "In", "Imprimer", "Stampa", "Cetak"],
+        "ui.guidePrintBody": [
+          "Press Ctrl/Cmd+P or choose Print / PDF to print the rendered Markdown as a clean page without the editor around it. Print settings let you switch between color and grayscale, enable a dark page, and scale printed text size. When the document has a top heading, it is suggested as the PDF file name.",
+          "Ctrl/Cmd+P または「印刷 / PDF」で、エディタの枠を除いた整形済みの本文だけを印刷・PDF 保存できます。印刷設定からカラー／グレースケール、ダーク背景、印刷時の文字サイズを調整できます。文書に大見出しがあるときは PDF のファイル名候補に使われます。",
+          "按 Ctrl/Cmd+P 或選擇「列印 / PDF」，即可將排版後的 Markdown 乾淨地列印或存為 PDF，不含編輯器介面。在列印設定中可切換彩色與灰階、啟用深色頁面或調整列印文字大小。若文件有第一層標題，會自動作為 PDF 檔名建議。",
+          "按 Ctrl/Cmd+P 或选择“打印 / PDF”，即可将渲染后的 Markdown 干净地打印或保存为 PDF，不含编辑器界面。在打印设置中可切换彩色与灰度、启用深色页面或调整打印文字大小。文档含有一级标题时，会自动用作 PDF 文件名建议。",
+          "Pulsa Ctrl/Cmd+P o elige Imprimir / PDF para imprimir el Markdown renderizado como una página limpia sin el editor alrededor. Los ajustes de impresión permiten cambiar entre color y escala de grises, activar fondo oscuro y ajustar el tamaño del texto impreso. Si el documento tiene un título principal, se sugiere como nombre del PDF.",
+          "Drücken Sie Strg/Cmd+P oder wählen Sie „Drucken / PDF“, um das formatierte Markdown sauber ohne den Editor zu drucken. In den Druckeinstellungen können Sie Farbe oder Graustufen, dunklen Hintergrund und die Drucktextgröße wählen. Eine Hauptüberschrift wird als PDF-Dateiname vorgeschlagen.",
+          "Ctrl/Cmd+P를 누르거나 인쇄 / PDF를 선택하면 편집기 UI 없이 서식이 적용된 Markdown만 깔끔하게 인쇄하거나 PDF로 저장할 수 있습니다. 인쇄 설정에서 컬러/흑백, 어두운 배경, 인쇄 글자 크기를 조절할 수 있습니다. 첫 번째 큰 제목이 있으면 PDF 파일 이름 후보로 제안됩니다.",
+          "Pressione Ctrl/Cmd+P ou escolha Imprimir / PDF para imprimir o Markdown formatado como uma página limpa, sem o editor ao redor. As configurações de impressão permitem alternar entre cores e escala de cinza, ativar fundo escuro e ajustar o tamanho do texto impresso. Se houver um título principal, ele é sugerido como nome do PDF.",
+          "Нажмите Ctrl/Cmd+P или выберите «Печать / PDF», чтобы распечатать оформленный Markdown чистой страницей без интерфейса редактора. В настройках печати можно выбрать цвет или оттенки серого, тёмный фон и масштаб текста. Если у документа есть главный заголовок, он предлагается как имя файла PDF.",
+          "Nhấn Ctrl/Cmd+P hoặc chọn In / PDF để in nội dung Markdown đã định dạng thành trang gọn gàng không kèm giao diện soạn thảo. Cài đặt in cho phép chuyển giữa màu và thang xám, bật nền tối và chỉnh cỡ chữ khi in. Nếu tài liệu có tiêu đề chính, nó sẽ được gợi ý làm tên tệp PDF.",
+          "Appuyez sur Ctrl/Cmd+P ou choisissez Imprimer / PDF pour imprimer le Markdown mis en forme sur une page épurée, sans l'éditeur autour. Les paramètres d'impression permettent de choisir couleur ou niveaux de gris, fond sombre et taille du texte imprimé. Un titre principal est proposé comme nom de fichier PDF.",
+          "Premi Ctrl/Cmd+P o scegli Stampa / PDF per stampare il Markdown formattato come una pagina pulita senza l'editor intorno. Le impostazioni di stampa permettono di scegliere colore o scala di grigi, sfondo scuro e dimensione del testo stampato. Se il documento ha un titolo principale, viene proposto come nome del PDF.",
+          "Tekan Ctrl/Cmd+P atau pilih Cetak / PDF untuk mencetak Markdown terformat sebagai halaman bersih tanpa antarmuka editor. Pengaturan cetak memungkinkan peralihan warna dan skala abu-abu, halaman gelap, serta ukuran teks cetak. Jika dokumen memiliki judul utama, judul tersebut disarankan sebagai nama file PDF."
+        ],
+        "ui.guideDetailedBtn": ["Detailed guide", "くわしい説明", "詳細說明", "详细说明", "Guía detallada", "Ausführliche Anleitung", "자세한 안내", "Guia detalhado", "Подробное руководство", "Hướng dẫn chi tiết", "Guide détaillé", "Guida dettagliata", "Panduan lengkap"],
+        "ui.guideBackBtn": ["Back to quick guide", "短い使い方に戻る", "返回簡易指南", "返回简明指南", "Volver a la guía rápida", "Zurück zur Kurzanleitung", "간단한 안내로 돌아가기", "Voltar ao guia rápido", "Назад к краткому руководству", "Quay lại hướng dẫn nhanh", "Retour au guide rapide", "Torna alla guida rapida", "Kembali ke panduan singkat"],
         "ui.shortcutsTitle": ["Keyboard shortcuts", "キーボードショートカット", "鍵盤快速鍵", "键盘快捷键", "Atajos de teclado", "Tastenkombinationen", "키보드 단축키", "Atalhos de teclado", "Сочетания клавиш", "Phím tắt", "Raccourcis clavier", "Scorciatoie da tastiera", "Pintasan keyboard"],
         "ui.shortcutsClose": ["Close keyboard shortcuts", "キーボードショートカットを閉じる", "關閉鍵盤快速鍵", "关闭键盘快捷键", "Cerrar atajos de teclado", "Tastenkombinationen schließen", "키보드 단축키 닫기", "Fechar atalhos de teclado", "Закрыть сочетания клавиш", "Đóng phím tắt", "Fermer les raccourcis clavier", "Chiudi scorciatoie da tastiera", "Tutup pintasan keyboard"],
         "ui.shortcutKeyHeading": ["Shortcut", "キー", "快速鍵", "快捷键", "Atajo", "Tastenkürzel", "단축키", "Atalho", "Клавиши", "Phím tắt", "Raccourci", "Scorciatoia", "Pintasan"],
@@ -9688,12 +9841,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         githubLinkText.textContent = t("ui", "githubLink");
         githubLinkVersion.textContent = "";
         setUiTooltip(githubLink, t("ui", "githubTitle"));
-        const readmeIsEnglishOnly = currentLang !== "en" && currentLang !== "ja";
-        const readmeButtonLabel = t("ui", "readmeButtonTitle") + (readmeIsEnglishOnly ? " (EN)" : "");
-        const readmeDialogTitle = t("ui", "readmeTitle") + (readmeIsEnglishOnly ? " (EN)" : "");
+        const readmeButtonLabel = t("ui", "readmeButtonTitle");
         setUiTooltip(readmeBtn, readmeButtonLabel);
         readmeButtonText.textContent = readmeButtonLabel;
-        readmeTitle.textContent = readmeDialogTitle;
+        if (typeof renderReadmeDialogContent === "function" && !readmeOverlay.hidden) {
+          renderReadmeDialogContent();
+        } else {
+          readmeTitle.textContent = t("ui", "readmeTitle");
+        }
         renderAboutDialogText();
         if (typeof renderShortcutsTable === "function") renderShortcutsTable();
         updateExternalLinkAvailability();
@@ -23974,9 +24129,28 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         closeModalOverlay(aboutOverlay);
       }
 
-      function openReadmeDialog() {
-        closeAppMenu();
-        const mdSrc = currentLang === "ja" ? README_JA : README_EN;
+      let readmeViewMode = "guide";
+
+      function buildConciseGuideMarkdown() {
+        const saveBodyKey = isTauri
+          ? "guideSaveBodyDesktop"
+          : (supportsFsAccess ? "guideSaveBodyDirect" : "guideSaveBodyDownload");
+        return [
+          `## ${t("ui", "guideOpenHeading")}\n\n${t("ui", "guideOpenBody")}`,
+          `## ${t("ui", "guideWriteHeading")}\n\n${t("ui", "guideWriteBody")}`,
+          `## ${t("ui", "guideSaveHeading")}\n\n${t("ui", saveBodyKey)}`,
+          `## ${t("ui", "guideFindHeading")}\n\n${t("ui", "guideFindBody")}`,
+          `## ${t("ui", "guidePrintHeading")}\n\n${t("ui", "guidePrintBody")}`,
+        ].join("\n\n");
+      }
+
+      function renderReadmeDialogContent() {
+        const isDetailed = readmeViewMode === "detailed";
+        const detailedIsEnglishOnly = isDetailed && currentLang !== "en" && currentLang !== "ja";
+        readmeTitle.textContent = t("ui", "readmeTitle") + (detailedIsEnglishOnly ? " (EN)" : "");
+        const mdSrc = isDetailed
+          ? (currentLang === "ja" ? README_JA : README_EN)
+          : buildConciseGuideMarkdown();
         readmeBody.innerHTML = sanitizeMarkdownHtml(marked.parse(mdSrc));
         neutralizeRenderedControls(readmeBody);
         readmeBody.querySelectorAll("a[href]").forEach((a) => {
@@ -23986,6 +24160,25 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         enhanceCodeBlocks(readmeBody);
         enhanceTables(readmeBody);
         updateExternalLinkAvailability();
+        readmeBody.scrollTop = 0;
+        if (readmeShortcutsBtn) {
+          readmeShortcutsBtn.textContent = `${t("ui", "shortcutsTitle")} (F1)`;
+          readmeShortcutsBtn.hidden = isDetailed;
+        }
+        if (readmeDetailedBtn) {
+          readmeDetailedBtn.textContent = t("ui", "guideDetailedBtn");
+          readmeDetailedBtn.hidden = isDetailed;
+        }
+        if (readmeBackBtn) {
+          readmeBackBtn.textContent = t("ui", "guideBackBtn");
+          readmeBackBtn.hidden = !isDetailed;
+        }
+      }
+
+      function openReadmeDialog() {
+        closeAppMenu();
+        readmeViewMode = "guide";
+        renderReadmeDialogContent();
         openModalOverlay(readmeOverlay, { initialFocus: readmeCloseBtn });
       }
 
@@ -23995,6 +24188,25 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       readmeBtn.addEventListener("click", openReadmeDialog);
       readmeCloseBtn.addEventListener("click", closeReadmeDialog);
+      if (readmeShortcutsBtn) {
+        readmeShortcutsBtn.addEventListener("click", () => {
+          openShortcutsDialog();
+        });
+      }
+      if (readmeDetailedBtn) {
+        readmeDetailedBtn.addEventListener("click", () => {
+          readmeViewMode = "detailed";
+          renderReadmeDialogContent();
+          if (readmeBackBtn) readmeBackBtn.focus({ preventScroll: true });
+        });
+      }
+      if (readmeBackBtn) {
+        readmeBackBtn.addEventListener("click", () => {
+          readmeViewMode = "guide";
+          renderReadmeDialogContent();
+          if (readmeDetailedBtn) readmeDetailedBtn.focus({ preventScroll: true });
+        });
+      }
       readmeOverlay.addEventListener("click", (e) => {
         if (e.target === readmeOverlay) closeReadmeDialog();
       });

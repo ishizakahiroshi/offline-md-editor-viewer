@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { inflateSync } from "node:zlib";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const html = read("../../apps/browser/offline-md-editor-viewer.html");
 assert.ok(html.includes("openSharingPrint(true)"), "Ctrl/Cmd+P invokes clean Markdown printing");
 assert.ok(html.includes("#sharingPaper pre {"), "print stylesheet styles code blocks");
+assert.match(html, /#sharingPaper tr\s*\{\s*break-inside:\s*avoid;\s*page-break-inside:\s*avoid;\s*\}/, "print stylesheet prevents splitting table rows across pages");
 assert.match(html, /@page sharingDark\s*\{[^}]*background:#111827/);
 assert.match(html, /body\.sharing-print-dark > #sharingPaper\s*\{[^}]*page:sharingDark; min-height:297mm/);
 const context = vm.createContext({});
@@ -315,6 +317,87 @@ if (process.argv[2] === "--chromium") {
     assert.equal(run.status, 0, run.stderr.slice(-500));
     assert.equal(/<html\b[^>]*data-sharing-test="([^"]+)"/.exec(run.stdout)?.[1], "passed");
     console.log("OK Chromium selection, print preview, find editing and stale document guards");
+
+    // Verify 8-column 30-row Markdown table prints across multiple PDF pages without splitting any row
+    const pdfFixture = join(temp, "table-print.html");
+    const pdfOut = join(temp, "table-print.pdf");
+    const pdfScript = () => {
+      const header = "| " + Array.from({ length: 8 }, (_, c) => `Col${c + 1}`).join(" | ") + " |";
+      const sep = "| " + Array.from({ length: 8 }, () => "---").join(" | ") + " |";
+      const rows = Array.from({ length: 30 }, (_, r) => {
+        const tag = `R${String(r + 1).padStart(2, "0")}`;
+        return "| " + Array.from({ length: 8 }, (_, c) => `${tag}C${c + 1}<br>Detail line A<br>Detail line B`).join(" | ") + " |";
+      });
+      source.value = "# Table Print Test\n\n" + [header, sep, ...rows].join("\n") + "\n";
+      renderMarkdown(source.value);
+      sharingPopulatePaper(sharingRender);
+      document.body.classList.add("sharing-print");
+      document.body.appendChild(sharingPaper);
+      sharingPaper.hidden = false;
+    };
+    const pdfInvoke = `(${pdfScript})();\n`;
+    writeFileSync(pdfFixture, html.slice(0, insertion) + pdfInvoke + html.slice(insertion));
+    const pdfRun = spawnSync(process.argv[3], ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions",
+      "--no-first-run", "--no-default-browser-check", "--user-data-dir=" + join(temp, "profile-pdf"),
+      "--print-to-pdf=" + pdfOut, "--print-to-pdf-no-header", "--virtual-time-budget=3000", pathToFileURL(pdfFixture).href],
+      { encoding: "utf8", maxBuffer: 8_000_000, timeout: 40_000 });
+    assert.ifError(pdfRun.error);
+    assert.equal(pdfRun.status, 0, pdfRun.stderr.slice(-500));
+    const pdfBuf = readFileSync(pdfOut);
+    const pdfLatin = pdfBuf.toString("latin1");
+    const pdfObjs = new Map();
+    for (const m of pdfLatin.matchAll(/(\d+) 0 obj\b([\s\S]*?)endobj/g)) {
+      const id = Number(m[1]);
+      const body = m[2];
+      const sm = /stream\r?\n/.exec(body);
+      let stream = null;
+      if (sm) {
+        const start = m.index + m[0].indexOf(sm[0]) + sm[0].length;
+        const end = pdfLatin.indexOf("endstream", start);
+        const raw = pdfBuf.subarray(start, end);
+        stream = body.includes("/FlateDecode") ? inflateSync(raw).toString("latin1") : raw.toString("latin1");
+      }
+      pdfObjs.set(id, { body, stream });
+    }
+    const cmap = new Map();
+    for (const { stream } of pdfObjs.values()) {
+      if (!stream || !stream.includes("begincmap")) continue;
+      for (const b of stream.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+        for (const m of b[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+          cmap.set(m[1].toUpperCase(), String.fromCharCode(parseInt(m[2], 16)));
+        }
+      }
+      for (const b of stream.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+        for (const m of b[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+          const s = parseInt(m[1], 16), e = parseInt(m[2], 16), u = parseInt(m[3], 16);
+          for (let k = s; k <= e; k++) {
+            cmap.set(k.toString(16).toUpperCase().padStart(m[1].length, "0"), String.fromCharCode(u + (k - s)));
+          }
+        }
+      }
+    }
+    const pageIds = [];
+    for (const [id, { body }] of pdfObjs) {
+      if (/\/Type\s*\/Page\b/.test(body) && !/\/Type\s*\/Pages\b/.test(body)) pageIds.push(id);
+    }
+    const pageTexts = pageIds.map((pid) => {
+      const body = pdfObjs.get(pid).body;
+      const cm = /\/Contents\s+(\d+)\s+0\s+R/.exec(body);
+      const s = cm ? pdfObjs.get(Number(cm[1])).stream : "";
+      let txt = "";
+      for (const m of s.matchAll(/<([0-9a-fA-F]+)>/g)) {
+        const hex = m[1].toUpperCase();
+        for (let i = 0; i < hex.length; i += 4) txt += cmap.get(hex.slice(i, i + 4)) || "";
+      }
+      return txt;
+    });
+    assert.ok(pageTexts.length >= 2, `8x30 table PDF spans multiple pages (got ${pageTexts.length})`);
+    for (let r = 1; r <= 30; r++) {
+      const tag = `R${String(r).padStart(2, "0")}C`;
+      const pagesWithRow = pageTexts.map((t, idx) => (t.includes(tag) ? idx : -1)).filter((x) => x >= 0);
+      assert.equal(pagesWithRow.length, 1, `table row ${tag} must stay on a single PDF page (found on pages ${JSON.stringify(pagesWithRow)})`);
+    }
+    console.log(`OK Chromium PDF print keeps all 30 rows of 8-column table unbroken across ${pageTexts.length} pages`);
   } finally {
     if (dirname(temp) === base) rmSync(temp, {recursive:true, force:true, maxRetries:3, retryDelay:300});
   }

@@ -1357,6 +1357,133 @@ try {
   assert.ok(shortcutResults.paletteShortcuts.includes("Ctrl+S") && shortcutResults.paletteShortcuts.includes("Ctrl+P") && shortcutResults.paletteShortcuts.includes("F1"), `command palette badges come from KEYBOARD_SHORTCUTS: ${JSON.stringify(shortcutResults.paletteShortcuts)}`);
   assert.equal(shortcutResults.openedFromPalette, true, "command palette opens #shortcutsOverlay");
   console.log("OK Chromium F1 shortcuts modal, 13-language update, desktop-only badges, palette sync, and F6/Shift+F6 pane cycling");
+
+  // Scenario H: Concise 5-topic user guide in all 13 languages, Detailed guide <-> Back toggle, and download-only Save copy
+  const guideResults = runChromiumScenario(
+    "concise-guide-13langs",
+    async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const langSelect = document.getElementById("langSelect");
+      const readmeBtn = document.getElementById("readmeBtn");
+      const readmeButtonText = document.getElementById("readmeButtonText");
+      const readmeOverlay = document.getElementById("readmeOverlay");
+      const readmeTitle = document.getElementById("readmeTitle");
+      const readmeBody = document.getElementById("readmeBody");
+      const readmeShortcutsBtn = document.getElementById("readmeShortcutsBtn");
+      const readmeDetailedBtn = document.getElementById("readmeDetailedBtn");
+      const readmeBackBtn = document.getElementById("readmeBackBtn");
+      const shortcutsOverlay = document.getElementById("shortcutsOverlay");
+
+      const langs = Array.from(langSelect.options).map((o) => o.value);
+      const perLang = {};
+      for (const lang of langs) {
+        langSelect.value = lang;
+        langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(10);
+        const btnText = readmeButtonText.textContent.trim();
+        readmeBtn.click();
+        await wait(15);
+        const h2s = Array.from(readmeBody.querySelectorAll("h2")).map((h) => h.textContent.trim());
+        const bodyText = readmeBody.textContent || "";
+        const titleQuick = readmeTitle.textContent.trim();
+        const hasNpm = /\bnpm\b/i.test(bodyText);
+        const hasReadmeSuffixOnBtn = /\(README\)|（README）|\(EN\)/.test(btnText);
+        const hasEnBadgeOnQuick = /\(EN\)/.test(titleQuick);
+
+        // Toggle to Detailed guide and back
+        readmeDetailedBtn.click();
+        await wait(15);
+        const titleDetailed = readmeTitle.textContent.trim();
+        const detailedText = readmeBody.textContent || "";
+        const detailedHasBack = !readmeBackBtn.hidden && readmeDetailedBtn.hidden;
+        readmeBackBtn.click();
+        await wait(15);
+        const backH2s = Array.from(readmeBody.querySelectorAll("h2")).map((h) => h.textContent.trim());
+        const backRestoredQuick = backH2s.length === 5 && !/\bnpm\b/i.test(readmeBody.textContent || "") && !readmeDetailedBtn.hidden && readmeBackBtn.hidden;
+
+        perLang[lang] = {
+          h2Count: h2s.length,
+          h2s,
+          hasNpm,
+          hasReadmeSuffixOnBtn,
+          hasEnBadgeOnQuick,
+          titleDetailedHasEn: /\(EN\)/.test(titleDetailed),
+          detailedLooksLikeReadme: detailedText.length > bodyText.length,
+          detailedHasBack,
+          backRestoredQuick,
+        };
+        document.getElementById("readmeCloseBtn").click();
+        await wait(10);
+      }
+
+      // Open shortcuts modal from quick guide and press Esc -> closes shortcuts first, keeps quick guide open
+      langSelect.value = "en";
+      langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(15);
+      readmeBtn.click();
+      await wait(15);
+      readmeShortcutsBtn.click();
+      await wait(15);
+      const shortcutsStackedOverGuide = !shortcutsOverlay.hidden && !readmeOverlay.hidden;
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await wait(15);
+      const escClosedShortcutsOnly = shortcutsOverlay.hidden && !readmeOverlay.hidden;
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await wait(15);
+      const escClosedGuide = readmeOverlay.hidden;
+
+      return { langs, perLang, shortcutsStackedOverGuide, escClosedShortcutsOnly, escClosedGuide };
+    },
+    { windowSize: "1280,800", headScript: mockDirPickerHeadScript }
+  );
+
+  assert.equal(guideResults.langs.length, 13, "tested all 13 languages");
+  const enHeadings = guideResults.perLang.en.h2s;
+  assert.deepEqual(enHeadings, ["Open", "Write", "Save", "Find", "Print"], "English quick guide has 5 expected headings");
+  for (const lang of guideResults.langs) {
+    const info = guideResults.perLang[lang];
+    assert.equal(info.h2Count, 5, `${lang}: quick guide has 5 headings`);
+    assert.equal(info.hasNpm, false, `${lang}: quick guide must not mention npm`);
+    assert.equal(info.hasReadmeSuffixOnBtn, false, `${lang}: menu button has no (README) or (EN) suffix`);
+    assert.equal(info.hasEnBadgeOnQuick, false, `${lang}: quick guide title has no (EN) badge`);
+    assert.equal(info.titleDetailedHasEn, lang !== "en" && lang !== "ja", `${lang}: detailed guide (EN) badge only for non-en/ja`);
+    assert.equal(info.detailedLooksLikeReadme, true, `${lang}: detailed guide loads full README`);
+    assert.equal(info.detailedHasBack, true, `${lang}: detailed guide shows Back button`);
+    assert.equal(info.backRestoredQuick, true, `${lang}: Back button returns to concise guide`);
+    if (lang !== "en") {
+      assert.notDeepEqual(info.h2s, enHeadings, `${lang}: 5 headings are localized`);
+    }
+  }
+  assert.equal(guideResults.shortcutsStackedOverGuide, true, "Keyboard shortcuts button inside quick guide opens shortcuts modal on top");
+  assert.equal(guideResults.escClosedShortcutsOnly, true, "Esc closes shortcuts modal first and leaves quick guide open");
+  assert.equal(guideResults.escClosedGuide, true, "second Esc closes quick guide");
+
+  // Scenario H2: Download-only browser environment (no showSaveFilePicker / showOpenFilePicker) shows Download save guidance
+  const downloadGuideRes = runChromiumScenario(
+    "concise-guide-download-env",
+    async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const langSelect = document.getElementById("langSelect");
+      langSelect.value = "en";
+      langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(15);
+      document.getElementById("readmeBtn").click();
+      await wait(20);
+      const enText = document.getElementById("readmeBody").textContent || "";
+      langSelect.value = "ja";
+      langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(15);
+      const jaText = document.getElementById("readmeBody").textContent || "";
+      return { enText, jaText };
+    },
+    {
+      windowSize: "1280,800",
+      headScript: `try { delete window.showOpenFilePicker; delete window.showSaveFilePicker; delete window.showDirectoryPicker; } catch {} Object.defineProperty(window, "showOpenFilePicker", { value: undefined, configurable: true }); Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });`,
+    }
+  );
+  assert.match(downloadGuideRes.enText, /Download/i, "download-only browser shows Download save explanation in English");
+  assert.match(downloadGuideRes.jaText, /ダウンロード/, "download-only browser shows Download save explanation in Japanese");
+  console.log("OK Chromium concise 5-topic user guide across 13 languages, detailed toggle, shortcuts stack, and download-only save text");
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

@@ -67,6 +67,7 @@ jobs:
           node scripts/ci/test-browser-editor-rendering.mjs
           node scripts/ci/test-browser-editor-state.mjs
           node scripts/ci/test-browser-dialogs.mjs
+          node scripts/ci/test-browser-tabs.mjs
           node scripts/ci/test-browser-find.mjs
           node scripts/ci/test-browser-i18n.mjs
           node scripts/ci/test-browser-ui-layout.mjs

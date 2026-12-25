@@ -6228,7 +6228,7 @@ MathJax renders TeX math in the Markdown preview. Write inline math as \`$...$\`
 Press \`Ctrl/Cmd+K\` (or \`Ctrl/Cmd+Shift+P\`) to open the command palette and run most editor actions from the keyboard. Focus mode hides the surrounding panels so you can focus on writing; click \`Exit focus mode (Esc)\` or press \`Esc\` to return.
 Click the percentage button (100%) in the source or preview header to open − / Reset to 100% / + controls. Ctrl + scroll over either pane also changes its text size in 10 percentage point steps (50–200%). Scroll up to enlarge and down to shrink. Ctrl+0 resets the last pointed-to or focused pane to 100%. The current percentage stays visible in the header. Pane zoom lasts until the app is reloaded; the App font size setting controls the whole interface and is the 100% baseline.
 
-Open documents are listed as tabs above the editor. Click a tab to switch. Each document keeps its own text, undo history, cursor position, encoding, BOM, line ending and read-only state, so switching tabs never mixes one document's settings into another. \`+\` opens a new untitled tab. \`New\` creates a file in the opened folder when a folder is open, and otherwise opens an untitled tab; either way it no longer replaces what you are currently editing. A tab with unsaved changes is marked, and closing it asks whether to save, discard, or go back. Closing the window asks the same for each unsaved document in turn, and cancelling any one of them stops the exit.
+Open documents are listed as tabs above the editor. Click a tab to switch. Each document keeps its own text, undo history, cursor position, encoding, BOM, line ending and read-only state, so switching tabs never mixes one document's settings into another. \`+\` opens a new untitled tab (or switches to an untouched empty untitled tab if one is already open). \`New\` creates a file in the opened folder when a folder is open, and otherwise opens or reuses an empty untitled tab; either way it no longer replaces what you are currently editing. A tab with unsaved changes is marked, and closing it asks whether to save, discard, or go back. Closing the window asks the same for each unsaved document in turn, and cancelling any one of them stops the exit.
 
 Right-clicking a tab, or an empty area of the tab row, opens a context menu for creating a new tab, closing tabs (this one, others, or those to the right), and copying the file name or path. The desktop app also adds an item there to open the file's folder in Explorer.
 
@@ -6479,7 +6479,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 MathJax で Markdown プレビューに TeX 数式を表示できます。インライン数式は \`$...$\`、別行数式は \`$$...$$\` で書きます。\`$5 と $10\` のような金額は文字のまま表示され、\`\\$\` と書けば必ずドル記号になります。コードとコードブロックの中も文字のままです。設定の「数式の組版」を OFF にすると TeX のソースをそのまま表示します。
 
 \`Ctrl/Cmd+K\`（または \`Ctrl/Cmd+Shift+P\`）でコマンドパレットを開き、主要な操作をキーボードから実行できます。集中表示は周囲のパネルを隠して執筆に集中でき、「集中表示を終わる（Esc）」ボタンか \`Esc\` で元に戻ります。
-開いている文書はエディタ上部にタブとして並びます。タブをクリックすると切り替わります。本文・アンドゥ履歴・カーソル位置・文字コード・BOM・改行コード・読み取り専用は文書ごとに保持されるので、タブを切り替えても別の文書の設定が混ざることはありません。\`+\` は無題のタブを新しく開きます。\`新規\` はフォルダを開いているときはそのフォルダ内にファイルを作り、開いていないときは無題のタブを開きます。どちらの場合も、いま編集中の内容を置き換えることはなくなりました。未保存のタブには印が付き、閉じるときに「保存して閉じる／破棄／戻る」を確認します。ウィンドウを閉じるときも未保存の文書を 1 件ずつ同じ形で確認し、どれか 1 つでも取り消すと終了しません。
+開いている文書はエディタ上部にタブとして並びます。タブをクリックすると切り替わります。本文・アンドゥ履歴・カーソル位置・文字コード・BOM・改行コード・読み取り専用は文書ごとに保持されるので、タブを切り替えても別の文書の設定が混ざることはありません。\`+\` は無題のタブを新しく開きます（すでに空のままの無題タブがあれば、それを再利用します）。\`新規\` はフォルダを開いているときはそのフォルダ内にファイルを作り、開いていないときは無題のタブを開くか空の無題タブを再利用します。どちらの場合も、いま編集中の内容を置き換えることはなくなりました。未保存のタブには印が付き、閉じるときに「保存して閉じる／破棄／戻る」を確認します。ウィンドウを閉じるときも未保存の文書を 1 件ずつ同じ形で確認し、どれか 1 つでも取り消すと終了しません。
 
 ソース・プレビューのヘッダーにある倍率ボタン（100%）をクリックすると、「−／100%に戻す／＋」で文字の大きさを変えられます。本文上の Ctrl＋ホイールでも10ポイント刻み（50〜200%）で調整できます。上に回すと拡大、下に回すと縮小し、Ctrl＋0で最後にポインターを置いた側、またはフォーカスした側を100%へ戻します。現在の倍率はヘッダーに常時表示し、再読み込みまで保持します。設定の「アプリ全体の文字サイズ」は画面全体に効き、その大きさを本文倍率の100%の基準にします。
 
@@ -6864,11 +6864,27 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function getDocumentState(documentId = activeDocumentId) {
         return documentStates.get(documentId) || null;
       }
+      let userTabIntentEpoch = 0;
+      function getNextUnusedUntitledNumber() {
+        const used = new Set();
+        for (const state of documentStates.values()) {
+          if (state && !state.closed && !state.name && Number.isInteger(state.untitledNumber) && state.untitledNumber > 0) {
+            used.add(state.untitledNumber);
+          }
+        }
+        let num = 1;
+        while (used.has(num)) num += 1;
+        return num;
+      }
       function addDocumentState(overrides = {}) {
         const id = `document-${nextDocumentId++}`;
+        const hasName = Boolean(overrides && overrides.name);
+        const untitledNumber = overrides && Object.prototype.hasOwnProperty.call(overrides, "untitledNumber")
+          ? overrides.untitledNumber
+          : (hasName ? 0 : getNextUnusedUntitledNumber());
         const state = createDocumentState(id, {
-          untitledNumber: nextUntitledNumber++,
           ...overrides,
+          untitledNumber,
         });
         documentStates.set(id, state);
         return state;
@@ -6951,6 +6967,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function closeDocumentState(documentId) {
         const state = getDocumentState(documentId);
         if (!state) return false;
+        const openIds = Array.from(documentStates.entries())
+          .filter(([, item]) => item && !item.closed)
+          .map(([id]) => id);
+        const closedIndex = openIds.indexOf(documentId);
         if (typeof clearExternalCheckTimer === "function") clearExternalCheckTimer(state);
         if (typeof clearDocumentDraftTimers === "function") clearDocumentDraftTimers(state);
         state.closed = true;
@@ -6977,7 +6997,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         documentStates.delete(documentId);
         if (typeof syncDraftWriteFailureNotice === "function") syncDraftWriteFailureNotice();
         if (activeDocumentId === documentId) {
-          const fallback = documentStates.keys().next().value;
+          const remainingIds = Array.from(documentStates.entries())
+            .filter(([, item]) => item && !item.closed)
+            .map(([id]) => id);
+          const fallback = remainingIds.length
+            ? remainingIds[Math.min(Math.max(0, closedIndex), remainingIds.length - 1)]
+            : undefined;
           if (fallback) activateDocumentState(fallback);
         }
         renderDocumentTabs();
@@ -8282,8 +8307,47 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return "";
       }
 
+      let lastRenderedActiveTabId = null;
+
+      function scrollActiveDocumentTabIntoView(documentId = activeDocumentId) {
+        if (typeof documentTabs === "undefined" || !documentTabs || !documentId) return;
+        const tab = documentTabs.querySelector(`[data-document-id="${CSS.escape(documentId)}"]`);
+        if (!tab || typeof documentTabs.getBoundingClientRect !== "function" || typeof tab.getBoundingClientRect !== "function") return;
+        const stripRect = documentTabs.getBoundingClientRect();
+        const tabRect = tab.getBoundingClientRect();
+        if (!stripRect.width || !tabRect.width) return;
+        const margin = 4;
+        if (tabRect.left < stripRect.left) {
+          documentTabs.scrollLeft = Math.max(0, documentTabs.scrollLeft - (stripRect.left - tabRect.left) - margin);
+        } else if (tabRect.right > stripRect.right) {
+          documentTabs.scrollLeft += (tabRect.right - stripRect.right) + margin;
+        }
+      }
+
+      function isUntouchedEmptyUntitledDocument(state) {
+        if (!state || state.closed) return false;
+        if (state.name || state.handle || state.buffer || state.directoryEntryPath) return false;
+        if (state.readOnly || state.unsaved || state.loading || (state.loadGeneration || 0) > 0) return false;
+        const liveText = state.id === activeDocumentId && typeof source !== "undefined" && source
+          ? source.value
+          : state.text;
+        return liveText === "";
+      }
+
       function renderDocumentTabs() {
         if (!documentTabs || !documentTabList) return;
+        const savedScrollLeft = documentTabs.scrollLeft || 0;
+        const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+        let focusedTabInfo = null;
+        if (activeEl && typeof documentTabs.contains === "function" && documentTabs.contains(activeEl)) {
+          const tabEl = typeof activeEl.closest === "function" ? activeEl.closest("[data-document-id]") : null;
+          if (tabEl && tabEl.dataset && tabEl.dataset.documentId) {
+            focusedTabInfo = {
+              id: tabEl.dataset.documentId,
+              isClose: activeEl.classList.contains("document-tab-close"),
+            };
+          }
+        }
         documentTabs.replaceChildren();
         documentTabList.replaceChildren();
         documentTabs.setAttribute("aria-label", t("ui", "documentTabs"));
@@ -8371,18 +8435,49 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         documentTabList.value = activeDocumentId;
         newDocumentTabBtn.setAttribute("aria-label", t("ui", "newDocumentTab"));
         setUiTooltip(newDocumentTabBtn, t("ui", "newDocumentTab"));
+        documentTabs.scrollLeft = savedScrollLeft;
+        if (activeDocumentId !== lastRenderedActiveTabId) {
+          lastRenderedActiveTabId = activeDocumentId;
+          scrollActiveDocumentTabIntoView(activeDocumentId);
+        }
+        if (focusedTabInfo) {
+          const targetId = getDocumentState(focusedTabInfo.id) ? focusedTabInfo.id : activeDocumentId;
+          const selector = focusedTabInfo.isClose && targetId === focusedTabInfo.id
+            ? `[data-document-id="${CSS.escape(targetId)}"] .document-tab-close`
+            : `[data-document-id="${CSS.escape(targetId)}"] .document-tab-select`;
+          const restoreBtn = documentTabs.querySelector(selector);
+          if (restoreBtn && typeof restoreBtn.focus === "function") {
+            restoreBtn.focus({ preventScroll: true });
+          }
+        }
+      }
+
+      if (typeof documentTabs !== "undefined" && documentTabs) {
+        if (typeof ResizeObserver === "function") {
+          let lastTabsClientWidth = documentTabs.clientWidth;
+          const tabsResizeObserver = new ResizeObserver(() => {
+            if (documentTabs.clientWidth !== lastTabsClientWidth) {
+              lastTabsClientWidth = documentTabs.clientWidth;
+              scrollActiveDocumentTabIntoView(activeDocumentId);
+            }
+          });
+          tabsResizeObserver.observe(documentTabs);
+        } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+          window.addEventListener("resize", () => scrollActiveDocumentTabIntoView(activeDocumentId));
+        }
       }
 
       function selectDocumentTab(documentId, options = {}) {
         const state = getDocumentState(documentId);
         if (!state || state.closed) return false;
+        userTabIntentEpoch += 1;
         if (activeDocumentId !== documentId) activateDocumentState(documentId);
         renderDocumentTabs();
+        scrollActiveDocumentTabIntoView(documentId);
         if (options.focus) {
           const button = documentTabs.querySelector(`[data-document-id="${CSS.escape(documentId)}"] .document-tab-select`);
           if (button) {
-            button.focus();
-            button.scrollIntoView({ block: "nearest", inline: "nearest" });
+            button.focus({ preventScroll: true });
           }
         }
         if (typeof checkActiveDocumentExternalChange === "function") checkActiveDocumentExternalChange();
@@ -8391,11 +8486,24 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function createUntitledDocument() {
+        userTabIntentEpoch += 1;
+        const reusable = Array.from(documentStates.values()).find((item) => isUntouchedEmptyUntitledDocument(item));
+        if (reusable) {
+          if (activeDocumentId !== reusable.id) {
+            activateDocumentState(reusable.id);
+          } else {
+            renderDocumentTabs();
+          }
+          scrollActiveDocumentTabIntoView(reusable.id);
+          source.focus({ preventScroll: true });
+          return reusable;
+        }
         const state = addDocumentState({ hasContent: false, name: "" });
         activateDocumentState(state.id);
         setStatus(t("status", "newCreated"), false);
         renderDocumentTabs();
-        source.focus();
+        scrollActiveDocumentTabIntoView(state.id);
+        source.focus({ preventScroll: true });
         return state;
       }
 
@@ -12334,6 +12442,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function runSourceChangePipeline(options = {}) {
         const { defer = false } = options;
         if (!prepareSourceChange()) return false;
+        if (typeof userTabIntentEpoch === "number") userTabIntentEpoch += 1;
         if (typeof dismissTransientStatusOnTyping === "function") dismissTransientStatusOnTyping();
         if (typeof renderSaveState === "function") renderSaveState();
         const activeDoc = typeof getDocumentState === "function" ? getDocumentState() : null;
@@ -15201,7 +15310,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const fileName = options.fileName || getPathFileName(options.tauriPath || "") || "";
         const metadata = options.metadata || {};
         if (options.beginIntent !== false) beginDirectoryStartupIntent(options.intentOwner || "open-file");
-        const activeAtStart = activeDocumentId;
+        const activeAtStart = options.activeAtStart !== undefined ? options.activeAtStart : activeDocumentId;
+        const intentEpochAtStart = options.intentEpochAtStart !== undefined
+          ? options.intentEpochAtStart
+          : (typeof userTabIntentEpoch === "number" ? userTabIntentEpoch : 0);
         const existing = await findDocumentForIdentity({
           tauriPath: options.tauriPath || "",
           fileHandle: options.fileHandle || null,
@@ -15217,12 +15329,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
         const state = addDocumentState({
           name: fileName,
+          loading: true,
           ...metadata,
         });
         const token = beginFileLoad(state.id);
         try {
           const loaded = await options.load();
           if (!isFileLoadCurrent(token)) return null;
+          state.loading = false;
           const applied = applyLoadedContent(fileName, loaded, options.fileHandle || null, {
             viewModeKey: options.viewModeKey !== undefined ? options.viewModeKey : fileName,
             documentId: state.id,
@@ -15235,7 +15349,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             return null;
           }
           updateDocumentDirectoryMetadata(state, metadata);
-          if (options.activate !== false && activeDocumentId === activeAtStart) {
+          const sameIntent = (typeof userTabIntentEpoch !== "number" || userTabIntentEpoch === intentEpochAtStart);
+          if (options.activate !== false && activeDocumentId === activeAtStart && sameIntent) {
             if (!activateDocumentState(state.id)) {
               closeDocumentState(state.id);
               return null;
@@ -15349,9 +15464,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           multiple: false
         });
         if (!handle) return;
+        const activeAtStart = activeDocumentId;
+        const intentEpochAtStart = userTabIntentEpoch;
 
         const file = await handle.getFile();
         await openDocumentTab({
+          activeAtStart,
+          intentEpochAtStart,
           fileName: file.name,
           fileHandle: handle,
           viewModeKey: file,

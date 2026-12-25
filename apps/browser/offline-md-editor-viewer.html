@@ -5950,7 +5950,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 ## How It Works
 
 
-Edits on the left source pane update the right preview pane in real time. \`Save (Overwrite)\` writes back to the original file without asking, and the left end of the status bar shows \`● Unsaved\` or the time you saved. The app still stops and asks when saving would lose characters, and it does not overwrite a file that another app has changed. \`Undo save\` next to that time puts the file back to how it was before the last save and keeps the text on screen. You can also open a single file without choosing a folder.
+Edits on the left source pane update the right preview pane in real time. \`Save (Overwrite)\` writes back to the original file without asking, and the left end of the status bar shows \`● Unsaved\` or the time you saved. The app still stops and asks when saving would lose characters, and it does not overwrite a file that another app has changed. When you return to the app after another app changes a document you have not edited, the new content is loaded in place with a button to restore or view the previous text. \`Undo save\` next to that time puts the file back to how it was before the last save and keeps the text on screen. You can also open a single file without choosing a folder.
 
 In edit mode, use \`Ctrl/Cmd+F\` to open the floating find bar and \`Ctrl/Cmd+H\` or \`Ctrl/Cmd+R\` to expand replace controls. \`Enter\` moves to the next match, \`Shift+Enter\` moves to the previous match, and \`Esc\` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. \`(?<=foo)bar\`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
 
@@ -6201,7 +6201,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 ## 使い方の流れ
 
 
-左側のソースを編集すると右側のプレビューに即時反映され、\`保存（上書き）\` を押すと、確認なしで元のファイルへ書き戻します。ステータスバーの左端に \`● 未保存\` か、保存した時刻が出ます。保存すると文字が失われるときは、止まって確認します。ほかのアプリが書き換えたファイルは、上書きしません。時刻の横の \`保存前に戻す\` を押すと、ファイルだけが直前の保存の前に戻り、画面の文章は残ります。単体ファイルだけを開くこともできます。
+左側のソースを編集すると右側のプレビューに即時反映され、\`保存（上書き）\` を押すと、確認なしで元のファイルへ書き戻します。ステータスバーの左端に \`● 未保存\` か、保存した時刻が出ます。保存すると文字が失われるときは、止まって確認します。ほかのアプリが書き換えたファイルは、上書きしません。自分で直していない文書をほかのアプリが書き換えたときは、アプリに戻ると読んでいた場所のまま新しい内容になり、前の内容に戻す（読み取り中は見比べる）こともできます。時刻の横の \`保存前に戻す\` を押すと、ファイルだけが直前の保存の前に戻り、画面の文章は残ります。単体ファイルだけを開くこともできます。
 
 編集モードでは \`Ctrl/Cmd+F\` でフローティング検索バーを開き、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
 
@@ -6520,6 +6520,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           pickPending: false,             // true from Save As until a file has been chosen or declined
           diskStamp: null,                // { modified, size } last observed on disk
           dismissedDiskBytes: null,       // external disk bytes dismissed with × (do not re-notify for the same bytes)
+          dismissedOversizeStamp: null,   // stamp of an >64 MiB file dismissed with ×
+          previousContent: null,          // text before the last automatic external reload
+          externalUpdatedAt: null,        // Date.now() of the last automatic external reload (while its notice is open)
           externalPendingBytes: null,     // first unstable disk read awaiting a matching second read
           externalPendingMissing: false,  // first missing-file observation awaiting a second check
           externalReadRetries: 0,
@@ -6602,6 +6605,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const next = getDocumentState(documentId);
         if (!next || next.closed) return false;
         captureActiveDocumentState();
+        if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
         clearTimeout(renderDebounceTimer);
         renderDebounceTimer = null;
         findGeneration += 1;
@@ -6649,6 +6653,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         state.lastSave = null;
         state.diskStamp = null;
         state.dismissedDiskBytes = null;
+        state.dismissedOversizeStamp = null;
+        state.previousContent = null;
+        state.externalUpdatedAt = null;
         state.externalPendingBytes = null;
         state.externalPendingMissing = false;
         state.undoStack.length = 0;
@@ -6982,6 +6989,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.diffNoBaseline": ["No baseline to compare (new unsaved buffer).","比較元がありません（未保存の新規バッファ）。","沒有可比較的版本（尚未儲存的新文件）。","没有可比较的版本（尚未保存的新文档）。","No hay ninguna versión con la que comparar (documento nuevo sin guardar).","Keine Version zum Vergleichen vorhanden (neues, noch nicht gespeichertes Dokument).","비교할 이전 내용이 없습니다(아직 저장하지 않은 새 문서).","Não há versão para comparar (documento novo ainda não salvo).","Не с чем сравнивать (новый несохранённый документ).","Không có phiên bản để so sánh (tài liệu mới chưa lưu).","Aucune version à comparer (nouveau document non enregistré).","Nessuna versione da confrontare (nuovo documento non salvato).","Tidak ada versi pembanding (dokumen baru yang belum disimpan)."],
         "ui.diffSummary": ["+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}","+{add} / ~{chg} / -{del}"],
         "ui.diffOmittedLines": ["{count} more lines were not compared","ほか {count} 行は比べていません","另有 {count} 行未比較","另有 {count} 行未比较","No se compararon otras {count} líneas","{count} weitere Zeilen wurden nicht verglichen","다른 {count}줄은 비교하지 않았습니다","Outras {count} linhas não foram comparadas","Ещё {count} строк не сравнивались","Chưa so sánh thêm {count} dòng","{count} autres lignes n’ont pas été comparées","Altre {count} righe non sono state confrontate","{count} baris lainnya tidak dibandingkan"],
+        "ui.useNewContent": ["Use new content", "新しい内容にする", "採用新內容", "采用新内容", "Usar contenido nuevo", "Neuen Inhalt übernehmen", "새 내용으로 바꾸기", "Usar novo conteúdo", "Принять новое", "Dùng nội dung mới", "Utiliser le nouveau contenu", "Usa il nuovo contenuto", "Gunakan isi baru"],
+        "ui.restorePreviousContent": ["Restore previous content", "前の内容に戻す", "恢復先前內容", "恢复先前内容", "Restaurar contenido anterior", "Vorherigen Inhalt wiederherstellen", "이전 내용으로 되돌리기", "Restaurar conteúdo anterior", "Вернуть прежний текст", "Khôi phục nội dung trước", "Rétablir le contenu précédent", "Ripristina contenuto precedente", "Kembalikan isi sebelumnya"],
+        "ui.viewPreviousContent": ["View previous content", "前の内容を見る", "檢視先前內容", "查看先前内容", "Ver contenido anterior", "Vorherigen Inhalt ansehen", "이전 내용 보기", "Ver conteúdo anterior", "Посмотреть прежний текст", "Xem nội dung trước", "Voir le contenu précédent", "Mostra contenuto precedente", "Lihat isi sebelumnya"],
+        "ui.diffPreviousContent": ["Previous content", "前の内容", "先前的內容", "先前的内容", "Contenido anterior", "Vorheriger Inhalt", "이전 내용", "Conteúdo anterior", "Прежний текст", "Nội dung trước", "Contenu précédent", "Contenuto precedente", "Isi sebelumnya"],
+        "ui.diffCurrentContent": ["Current content", "今の内容", "目前的內容", "当前的内容", "Contenido actual", "Aktueller Inhalt", "현재 내용", "Conteúdo atual", "Текущий текст", "Nội dung hiện tại", "Contenu actuel", "Contenuto attuale", "Isi saat ini"],
         "ui.recentFiles": ["Recent files","最近のファイル","最近使用的檔案","最近使用的文件","Archivos recientes","Zuletzt verwendete Dateien","최근 파일","Arquivos recentes","Недавние файлы","Tệp gần đây","Fichiers récents","File recenti","File terbaru"],
         "ui.recentFilesEmpty": ["No recent files yet","最近のファイルはまだありません","還沒有最近使用的檔案","还没有最近使用的文件","Aún no hay archivos recientes","Noch keine zuletzt verwendeten Dateien","아직 최근 파일이 없습니다","Ainda não há arquivos recentes","Недавних файлов пока нет","Chưa có tệp gần đây","Aucun fichier récent pour le moment","Ancora nessun file recente","Belum ada file terbaru"],
         "ui.recentFilesClear": ["Clear list","一覧をクリア","清除清單","清空列表","Borrar lista","Liste leeren","목록 지우기","Limpar lista","Очистить список","Xóa danh sách","Effacer la liste","Cancella elenco","Kosongkan daftar"],
@@ -7440,6 +7452,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.saveCauseDiskFull": ["There is not enough free space.", "保存先の空きが足りません。", "儲存位置的可用空間不足。", "保存位置的可用空间不足。", "No hay suficiente espacio libre.", "Es ist nicht genug Speicherplatz frei.", "저장할 공간이 부족합니다.", "Não há espaço livre suficiente.", "Недостаточно свободного места.", "Không đủ dung lượng trống.", "L’espace libre est insuffisant.", "Lo spazio libero non è sufficiente.", "Ruang kosong tidak cukup."],
         "status.saveCauseNotAuthorized": ["The app is no longer allowed to use this folder. Open the folder again, then save.", "このフォルダを使う許可が切れています。フォルダを開き直してから、もう一度保存してください。", "使用此資料夾的許可已失效。請重新開啟資料夾，然後再儲存一次。", "使用此文件夹的许可已失效。请重新打开文件夹，然后再保存一次。", "La aplicación ya no tiene permiso para usar esta carpeta. Vuelve a abrirla y guarda de nuevo.", "Die App darf diesen Ordner nicht mehr verwenden. Öffnen Sie den Ordner erneut und speichern Sie dann.", "이 폴더를 사용할 권한이 없어졌습니다. 폴더를 다시 연 뒤 저장하세요.", "O aplicativo não tem mais permissão para usar esta pasta. Abra a pasta novamente e salve.", "У приложения больше нет доступа к этой папке. Откройте папку ещё раз и сохраните документ.", "Ứng dụng không còn được phép dùng thư mục này. Hãy mở lại thư mục rồi lưu.", "L’application n’est plus autorisée à utiliser ce dossier. Ouvrez-le à nouveau, puis enregistrez.", "L’app non è più autorizzata a usare questa cartella. Riapri la cartella e poi salva.", "Aplikasi tidak lagi diizinkan memakai folder ini. Buka lagi foldernya, lalu simpan."],
         "status.fileChangedElsewhere": ["Another app changed this document.", "ほかのアプリが、この文書を書き換えました。", "其他應用程式已修改這份文件。", "其他应用已修改此文档。", "Otra aplicación modificó este documento.", "Eine andere App hat dieses Dokument geändert.", "다른 앱이 이 문서를 수정했습니다.", "Outro aplicativo alterou este documento.", "Другое приложение изменило этот документ.", "Ứng dụng khác đã thay đổi tài liệu này.", "Une autre application a modifié ce document.", "Un’altra app ha modificato questo documento.", "Aplikasi lain mengubah dokumen ini."],
+        "status.fileReloadedAt": ["Updated with changes made outside the app {time}", "ほかで書き換わったので、新しい内容にしました {time}", "檔案已由外部更新，已載入新內容 {time}", "文件已由外部更改，已加载新内容 {time}", "Actualizado con cambios hechos fuera de la aplicación {time}", "Mit Änderungen von außerhalb aktualisiert {time}", "외부에서 수정되어 새 내용으로 바꿨습니다 {time}", "Atualizado com alterações feitas fora do aplicativo {time}", "Обновлено после изменений в другом приложении {time}", "Đã cập nhật theo thay đổi từ bên ngoài {time}", "Mis à jour avec les modifications externes {time}", "Aggiornato con le modifiche esterne {time}", "Diperbarui dengan perubahan dari luar aplikasi {time}"],
+        "status.fileEmptiedElsewhere": ["Another app emptied this file. Your text is still on screen.", "ほかのアプリがこのファイルを空にしました。画面の文章は残っています。", "其他應用程式已清空此檔案。畫面上的內容仍保留著。", "其他应用已清空此文件。屏幕上的内容仍保留着。", "Otra aplicación vació este archivo. Tu texto sigue en pantalla.", "Eine andere App hat diese Datei geleert. Ihr Text ist noch auf dem Bildschirm.", "다른 앱이 이 파일을 비웠습니다. 화면의 글은 남아 있습니다.", "Outro aplicativo esvaziou este arquivo. Seu texto continua na tela.", "Другое приложение очистило этот файл. Ваш текст остался на экране.", "Ứng dụng khác đã làm trống tệp này. Nội dung trên màn hình vẫn còn.", "Une autre application a vidé ce fichier. Votre texte est toujours à l’écran.", "Un’altra app ha svuotato questo file. Il tuo testo è ancora sullo schermo.", "Aplikasi lain mengosongkan berkas ini. Teks Anda masih ada di layar."],
         "status.undoSaveDone": ["The file is back to how it was before the save. The text on screen was kept.", "ファイルを保存前の中身に戻しました。画面の文章はそのままです。", "已將檔案還原到儲存前的內容。畫面上的文字保持不變。", "已将文件恢复到保存前的内容。屏幕上的文字保持不变。", "El archivo volvió a estar como antes de guardar. El texto en pantalla se conserva.", "Die Datei ist wieder auf dem Stand vor dem Speichern. Der Text auf dem Bildschirm bleibt erhalten.", "파일을 저장 전 내용으로 되돌렸습니다. 화면의 글은 그대로입니다.", "O arquivo voltou a ser como era antes de salvar. O texto na tela foi mantido.", "Файл снова такой, каким был до сохранения. Текст на экране остался.", "Tệp đã trở lại như trước khi lưu. Văn bản trên màn hình vẫn giữ nguyên.", "Le fichier est redevenu tel qu’avant l’enregistrement. Le texte à l’écran est conservé.", "Il file è tornato com’era prima del salvataggio. Il testo sullo schermo è rimasto.", "Berkas sudah kembali seperti sebelum disimpan. Teks di layar tetap ada."],
         "status.undoSaveNotDone": ["{name} was not put back to how it was before the save.", "「{name}」を保存前に戻していません。", "「{name}」未還原到儲存前。", "“{name}”未恢复到保存前。", "No se ha deshecho el guardado de {name}.", "Das Speichern von {name} wurde nicht rückgängig gemacht.", "{name} 문서를 저장 전으로 되돌리지 않았습니다.", "O salvamento de {name} não foi desfeito.", "Документ {name} не возвращён к состоянию до сохранения.", "Chưa hoàn tác lần lưu {name}.", "{name} n’est pas revenu à son état d’avant l’enregistrement.", "{name} non è tornato com’era prima del salvataggio.", "{name} tidak dikembalikan ke keadaan sebelum disimpan."],
         "status.undoSaveChanged": ["Another app has changed the file since that save.", "保存した後に、ほかのアプリがファイルを書き換えています。", "儲存之後，其他應用程式變更了此檔案。", "保存之后，其他应用更改了此文件。", "Otra aplicación ha cambiado el archivo después de guardarlo.", "Eine andere App hat die Datei seit dem Speichern geändert.", "저장한 뒤에 다른 앱이 파일을 변경했습니다.", "Outro aplicativo alterou o arquivo depois do salvamento.", "После сохранения файл изменило другое приложение.", "Ứng dụng khác đã thay đổi tệp sau lần lưu đó.", "Une autre application a modifié le fichier depuis cet enregistrement.", "Un’altra app ha modificato il file dopo quel salvataggio.", "Aplikasi lain sudah mengubah berkas ini setelah disimpan."],
@@ -10556,8 +10570,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             if (generation !== previewTypesetGeneration) return;
           }
           if (formulas.length) {
-            updateScrollSyncAnchors();
-            syncScroll(source, preview);
+            if (typeof isSourcePanelHidden === "function" && isSourcePanelHidden()) {
+              if (typeof reapplyActivePreviewAnchor === "function") reapplyActivePreviewAnchor();
+            } else {
+              updateScrollSyncAnchors();
+              syncScroll(source, preview);
+            }
           }
           if (firstError) throw firstError;
         }).catch((error) => {
@@ -11064,6 +11082,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function runSourceChangePipeline(options = {}) {
         const { defer = false } = options;
         if (!prepareSourceChange()) return false;
+        if (fileState.externalUpdatedAt) {
+          fileState.externalUpdatedAt = null;
+          if (typeof removeNotice === "function") removeNotice("fileChanged", activeDocumentId);
+        }
         fileState.text = source.value;
         fileState.selectionStart = source.selectionStart || 0;
         fileState.selectionEnd = source.selectionEnd || 0;
@@ -11636,6 +11658,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (fileState.readOnly && isFindBarOpen()) closeFindBar();
         updateFindLauncherButtons();
         setDirtyState(fileState.unsaved);
+        if (fileState.externalUpdatedAt && typeof showExternalUpdatedNotice === "function") {
+          showExternalUpdatedNotice(fileState);
+        }
       }
 
       function setEncodingSelectValue(encoding) {
@@ -11901,6 +11926,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             localImageUrls.add(url);
             for (const image of elements) image.src = url;
             await Promise.allSettled(elements.map(image => image.decode()));
+            if (generation !== localImageGeneration || state?.id !== activeDocumentId) return;
+            if (typeof isSourcePanelHidden === "function" && isSourcePanelHidden()) {
+              if (typeof reapplyActivePreviewAnchor === "function") reapplyActivePreviewAnchor();
+            } else {
+              updateScrollSyncAnchors();
+              syncScroll(source, preview);
+            }
           }
         })();
       }
@@ -11986,6 +12018,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function renderMarkdown(markdownText) {
+        const sourceHidden = typeof isSourcePanelHidden === "function" && isSourcePanelHidden();
+        const savedPreviewAnchor = sourceHidden && typeof capturePreviewReadingAnchor === "function"
+          ? capturePreviewReadingAnchor(preview)
+          : null;
+        if (typeof previewAnchorGeneration === "number") previewAnchorGeneration += 1;
         releaseLocalImages();
         sharingInvalidatePreview();
         try {
@@ -12022,8 +12059,21 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           schedulePreviewMathTypesetting();
           sharingRecordPreview(tokens, normalized);
           updateExternalLinkAvailability();
-          updateScrollSyncAnchors();
-          syncScroll(source, preview);
+          if (sourceHidden) {
+            const anchorToUse = (typeof pendingExternalPreviewAnchor !== "undefined" && pendingExternalPreviewAnchor)
+              ? pendingExternalPreviewAnchor
+              : savedPreviewAnchor;
+            if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
+            if (anchorToUse && typeof restorePreviewReadingAnchor === "function") {
+              const applied = restorePreviewReadingAnchor(anchorToUse, preview, anchorToUse.extraTopShift || 0);
+              if (typeof trackAsyncPreviewAnchor === "function") trackAsyncPreviewAnchor(applied);
+            }
+          } else {
+            if (typeof pendingExternalPreviewAnchor !== "undefined") pendingExternalPreviewAnchor = null;
+            if (typeof activePreviewReadingAnchor !== "undefined") activePreviewReadingAnchor = null;
+            updateScrollSyncAnchors();
+            syncScroll(source, preview);
+          }
           scheduleMirroredSelectionUpdate();
         } catch (err) {
           cancelPreviewMathTypesetting();
@@ -14167,6 +14217,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           target.buffer = bytes.buffer;
           target.emptiedByPicker = false;
           target.dismissedDiskBytes = null;
+          target.dismissedOversizeStamp = null;
+          target.previousContent = null;
+          target.externalUpdatedAt = null;
           target.externalPendingBytes = null;
           target.externalPendingMissing = false;
           removeNotice("fileChanged", saveDocumentId);
@@ -14407,7 +14460,265 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }, delayMs);
       }
 
-      function handleExternalFileChange(state, diskBytes, _stamp) {
+      let previewAnchorGeneration = 0;
+      let pendingExternalPreviewAnchor = null;
+      let activePreviewReadingAnchor = null;
+
+      function detectBomForBytes(buffer, encoding) {
+        const bytes = new Uint8Array(buffer);
+        if (encoding === "utf-8") return bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF;
+        if (encoding === "utf-16le") return bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE;
+        if (encoding === "utf-16be") return bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF;
+        return false;
+      }
+
+      function decodeDiskBytesForState(state, buffer) {
+        if (state && state.encodingChosen && state.encoding && state.encoding !== "auto") {
+          const encoding = state.encoding;
+          return {
+            text: decodeBuffer(buffer, encoding, { ignoreBOM: false }),
+            encoding,
+            hasBom: detectBomForBytes(buffer, encoding),
+          };
+        }
+        return decodeMarkdownBuffer(buffer);
+      }
+
+      function findTopVisibleSourceLine() {
+        const style = typeof getComputedStyle === "function" ? getComputedStyle(source) : null;
+        const padTop = style ? (parseFloat(style.paddingTop) || 0) : 0;
+        const scrollTop = source.scrollTop || 0;
+        const target = Math.max(0, scrollTop - padTop);
+        const count = Math.max(1, lineRanges.length || (source.value.split("\n").length));
+        let top = 0;
+        for (let i = 0; i < count; i += 1) {
+          const h = (lineHeights && lineHeights[i]) || getSourceLineHeightPx();
+          if (top + h > target) return { line: i, offsetInLine: target - top, padTop };
+          top += h;
+        }
+        return { line: count - 1, offsetInLine: 0, padTop };
+      }
+
+      function mapLineAndOffsetAcrossEdit(oldText, newText, oldLine, oldStart, oldEnd) {
+        const oldLines = String(oldText ?? "").split("\n");
+        const newLines = String(newText ?? "").split("\n");
+        const oldLen = oldLines.length;
+        const newLen = newLines.length;
+        const minLen = Math.min(oldLen, newLen);
+        let prefix = 0;
+        while (prefix < minLen && oldLines[prefix] === newLines[prefix]) prefix += 1;
+        let suffix = 0;
+        while (suffix < minLen - prefix && oldLines[oldLen - 1 - suffix] === newLines[newLen - 1 - suffix]) suffix += 1;
+
+        const mapLine = (lineIdx) => {
+          const clamped = Math.max(0, Math.min(oldLen - 1, lineIdx));
+          if (clamped < prefix) return clamped;
+          if (clamped >= oldLen - suffix) return Math.max(0, Math.min(newLen - 1, clamped + (newLen - oldLen)));
+          const oldMid = Math.max(1, oldLen - prefix - suffix);
+          const newMid = newLen - prefix - suffix;
+          if (newMid <= 0) return Math.min(prefix, Math.max(0, newLen - 1));
+          return Math.min(newLen - 1, prefix + Math.min(newMid - 1, Math.floor(((clamped - prefix) * newMid) / oldMid)));
+        };
+
+        const oldStarts = [0];
+        for (let i = 0; i < oldLen - 1; i += 1) oldStarts.push(oldStarts[i] + oldLines[i].length + 1);
+        const newStarts = [0];
+        for (let i = 0; i < newLen - 1; i += 1) newStarts.push(newStarts[i] + newLines[i].length + 1);
+
+        const mapOffset = (offset) => {
+          const pos = Math.max(0, Math.min(String(oldText ?? "").length, offset || 0));
+          let low = 0;
+          let high = oldLen - 1;
+          while (low < high) {
+            const mid = (low + high + 1) >> 1;
+            if (oldStarts[mid] <= pos) low = mid;
+            else high = mid - 1;
+          }
+          const col = pos - oldStarts[low];
+          const nextLine = mapLine(low);
+          const nextCol = Math.min(col, newLines[nextLine].length);
+          return newStarts[nextLine] + nextCol;
+        };
+
+        const mappedStart = mapOffset(oldStart);
+        const mappedEnd = oldEnd === oldStart ? mappedStart : mapOffset(oldEnd);
+        return {
+          line: mapLine(oldLine),
+          selectionStart: mappedStart,
+          selectionEnd: mappedEnd,
+        };
+      }
+
+      function isSourcePanelHidden() {
+        if (typeof cardVisibility !== "undefined" && !cardVisibility.source) return true;
+        if (typeof editorPanel !== "undefined" && editorPanel && editorPanel.classList?.contains("panel-hidden")) return true;
+        return typeof source !== "undefined" && source && source.clientHeight <= 0;
+      }
+
+      function getPreviewBlockKey(el) {
+        if (!el) return "";
+        const tag = el.tagName || "";
+        const text = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200);
+        if (text) return `${tag}:${text}`;
+        const img = typeof el.querySelector === "function" ? el.querySelector("img") : null;
+        const extra = img ? (img.dataset?.localImagePath || img.getAttribute("src") || img.getAttribute("alt") || "") : "";
+        return `${tag}:${extra}`;
+      }
+
+      function mapBlockIndexAcrossDiff(oldKeys, newKeys, oldIndex) {
+        const oldLen = oldKeys ? oldKeys.length : 0;
+        const newLen = newKeys ? newKeys.length : 0;
+        if (oldIndex < 0 || !oldLen || !newLen) return -1;
+        const clamped = Math.max(0, Math.min(oldLen - 1, oldIndex));
+        const minLen = Math.min(oldLen, newLen);
+        let prefix = 0;
+        while (prefix < minLen && oldKeys[prefix] === newKeys[prefix]) prefix += 1;
+        let suffix = 0;
+        while (suffix < minLen - prefix && oldKeys[oldLen - 1 - suffix] === newKeys[newLen - 1 - suffix]) suffix += 1;
+        if (clamped < prefix) return clamped;
+        if (clamped >= oldLen - suffix) return Math.max(0, Math.min(newLen - 1, clamped + (newLen - oldLen)));
+        const targetKey = oldKeys[clamped];
+        let best = -1;
+        let bestDist = Infinity;
+        for (let i = prefix; i < newLen - suffix; i += 1) {
+          if (newKeys[i] === targetKey) {
+            const dist = Math.abs(i - clamped);
+            if (dist < bestDist) { bestDist = dist; best = i; }
+          }
+        }
+        if (best >= 0) return best;
+        const oldMid = Math.max(1, oldLen - prefix - suffix);
+        const newMid = newLen - prefix - suffix;
+        if (newMid <= 0) return Math.min(prefix, Math.max(0, newLen - 1));
+        return Math.min(newLen - 1, prefix + Math.min(newMid - 1, Math.floor(((clamped - prefix) * newMid) / oldMid)));
+      }
+
+      // プレビューの読んでいた塊と上端からのずれを控える。c3-C3・c4-C10 も同じ関数を使う。
+      function capturePreviewReadingAnchor(root = preview) {
+        if (!root || !root.children || !root.children.length) {
+          return { keys: [], index: -1, offset: 0, scrollTop: root ? (root.scrollTop || 0) : 0 };
+        }
+        const children = Array.from(root.children);
+        const keys = children.map(getPreviewBlockKey);
+        const rootRect = root.getBoundingClientRect();
+        let index = 0;
+        let offset = 0;
+        for (let i = 0; i < children.length; i += 1) {
+          const rect = children[i].getBoundingClientRect();
+          if (rect.bottom > rootRect.top + 1) {
+            index = i;
+            offset = rect.top - rootRect.top;
+            break;
+          }
+        }
+        return { keys, index, offset, scrollTop: root.scrollTop || 0 };
+      }
+
+      // 控えた塊を新しいプレビューの同じ高さへ戻す。
+      function restorePreviewReadingAnchor(anchor, root = preview, extraTopShift = 0) {
+        if (!anchor || !root) return null;
+        const children = Array.from(root.children || []);
+        if (anchor.index < 0 || !anchor.keys?.length || !children.length) {
+          const targetTop = Math.max(0, (anchor.scrollTop || 0) + extraTopShift);
+          assignSyncedScrollTop(root, targetTop);
+          return { blockIndex: -1, offset: anchor.offset || 0, extraTopShift, lastAppliedScrollTop: root.scrollTop };
+        }
+        const newKeys = children.map(getPreviewBlockKey);
+        const mapped = mapBlockIndexAcrossDiff(anchor.keys, newKeys, anchor.index);
+        if (mapped < 0 || mapped >= children.length) {
+          const targetTop = Math.max(0, (anchor.scrollTop || 0) + extraTopShift);
+          assignSyncedScrollTop(root, targetTop);
+          return { blockIndex: -1, offset: anchor.offset || 0, extraTopShift, lastAppliedScrollTop: root.scrollTop };
+        }
+        const rootRect = root.getBoundingClientRect();
+        const targetRect = children[mapped].getBoundingClientRect();
+        const targetTop = (root.scrollTop || 0) + (targetRect.top - rootRect.top);
+        assignSyncedScrollTop(root, targetTop - anchor.offset + extraTopShift);
+        return { blockIndex: mapped, offset: anchor.offset, extraTopShift, lastAppliedScrollTop: root.scrollTop };
+      }
+
+      function trackAsyncPreviewAnchor(applied) {
+        if (!applied || applied.blockIndex < 0) {
+          activePreviewReadingAnchor = null;
+          return;
+        }
+        activePreviewReadingAnchor = {
+          documentId: activeDocumentId,
+          generation: previewAnchorGeneration,
+          blockIndex: applied.blockIndex,
+          offset: applied.offset,
+          extraTopShift: applied.extraTopShift || 0,
+          lastAppliedScrollTop: applied.lastAppliedScrollTop,
+        };
+      }
+
+      function reapplyActivePreviewAnchor() {
+        const tracked = activePreviewReadingAnchor;
+        if (!tracked) return;
+        if (tracked.documentId !== activeDocumentId || tracked.generation !== previewAnchorGeneration) {
+          activePreviewReadingAnchor = null;
+          return;
+        }
+        const children = Array.from(preview.children || []);
+        const target = children[tracked.blockIndex];
+        if (!target) {
+          activePreviewReadingAnchor = null;
+          return;
+        }
+        const rootRect = preview.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        const targetTop = (preview.scrollTop || 0) + (targetRect.top - rootRect.top);
+        assignSyncedScrollTop(preview, targetTop - tracked.offset + tracked.extraTopShift);
+        tracked.lastAppliedScrollTop = preview.scrollTop;
+      }
+
+      function notifyPreviewScrolled() {
+        const tracked = activePreviewReadingAnchor;
+        if (!tracked || syncingScroll) return;
+        if (Math.abs((preview.scrollTop || 0) - tracked.lastAppliedScrollTop) > 1) {
+          activePreviewReadingAnchor = null;
+        }
+      }
+
+      function showExternalUpdatedNotice(state) {
+        if (!state || state.closed || !state.externalUpdatedAt) return;
+        const documentId = state.id;
+        const when = formatClockTime(state.externalUpdatedAt);
+        const action = state.readOnly
+          ? {
+              label: () => t("ui", "viewPreviousContent"),
+              run: () => openDiffView({
+                leftText: state.previousContent ?? "",
+                rightText: state.id === activeDocumentId ? source.value : state.text,
+                title: () => t("ui", "viewPreviousContent"),
+                leftLabel: () => t("ui", "diffPreviousContent"),
+                rightLabel: () => t("ui", "diffCurrentContent"),
+              }),
+            }
+          : {
+              label: () => t("ui", "restorePreviousContent"),
+              run: () => {
+                if (state.closed || state.id !== activeDocumentId || state.readOnly) return;
+                const prev = state.previousContent;
+                if (typeof prev !== "string") return;
+                state.externalUpdatedAt = null;
+                removeNotice("fileChanged", documentId);
+                applySourceTextChange(prev, 0, 0);
+                setDirtyState(true);
+              },
+            };
+        showNotice({
+          kind: "fileChanged",
+          documentId,
+          title: () => t("status", "fileReloadedAt").replace("{time}", () => when),
+          actions: [action],
+          onClose: () => {
+            state.externalUpdatedAt = null;
+          },
+        });
+      }
+
+      function showExternalChangedConflictNotice(state, diskBytes, _stamp) {
         const documentId = state.id;
         showNotice({
           kind: "fileChanged",
@@ -14415,6 +14726,122 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           title: () => t("status", "fileChangedElsewhere"),
           onClose: () => { state.dismissedDiskBytes = diskBytes; },
         });
+      }
+
+      // 自分で直していない文書を、読んでいた場所と読み取り状態を保ったまま新しい中身に入れ替える。
+      function applyDiskContent(state, diskBytes, stamp) {
+        if (!state || state.closed || state.id !== activeDocumentId) return false;
+        const decoded = decodeDiskBytesForState(state, diskBytes);
+        const oldText = source.value;
+        const newText = decoded.text.replace(/\r\n?/g, "\n");
+        const wasReadOnly = !!state.readOnly;
+        const sourceHidden = isSourcePanelHidden();
+        const previewAnchor = sourceHidden ? capturePreviewReadingAnchor(preview) : null;
+        const paneEl = sourceHidden ? preview : source;
+        const paneTopBefore = typeof paneEl.getBoundingClientRect === "function" ? paneEl.getBoundingClientRect().top : 0;
+        const visibleTop = sourceHidden ? { line: 0, offsetInLine: 0, padTop: 0 } : findTopVisibleSourceLine();
+        const mapped = mapLineAndOffsetAcrossEdit(oldText, newText, visibleTop.line, source.selectionStart || 0, source.selectionEnd || 0);
+
+        pushDocumentUndoSnapshot(state, oldText, source.selectionStart || 0, source.selectionEnd || 0);
+        state.previousContent = oldText;
+        state.buffer = diskBytes;
+        state.baselineText = decoded.text;
+        state.encoding = decoded.encoding;
+        state.bom = !!decoded.hasBom;
+        state.lineEnding = detectLineEnding(decoded.text);
+        if (stamp && stamp.exists) state.diskStamp = { modified: stamp.modified, size: stamp.size };
+        state.savedAt = null;
+        state.lastSave = null;
+        state.download = null;
+        state.dismissedDiskBytes = null;
+        state.dismissedOversizeStamp = null;
+        state.externalPendingBytes = null;
+        state.externalPendingMissing = false;
+        state.unsaved = false;
+        state.hasContent = true;
+        state.readOnly = wasReadOnly;
+        state.externalUpdatedAt = Date.now();
+        removeNotice("saveFailed", state.id);
+        removeNotice("undoFailed", state.id);
+        removeNotice("saved", state.id);
+
+        sourceProgrammaticChange = true;
+        try {
+          source.value = newText;
+          if (typeof source.setSelectionRange === "function") {
+            source.setSelectionRange(mapped.selectionStart, mapped.selectionEnd);
+          }
+        } finally {
+          sourceProgrammaticChange = false;
+        }
+        state.text = source.value;
+        state.selectionStart = mapped.selectionStart;
+        state.selectionEnd = mapped.selectionEnd;
+        setEncodingSelectValue(state.encoding);
+        bomCheckbox.checked = state.bom;
+        lineEndingSelect.value = state.lineEnding;
+        updateEncodingControls();
+        setDirtyState(false);
+
+        showExternalUpdatedNotice(state);
+        const paneTopAfter = typeof paneEl.getBoundingClientRect === "function" ? paneEl.getBoundingClientRect().top : paneTopBefore;
+        const noticeShift = Math.max(0, paneTopAfter - paneTopBefore);
+
+        updateEditorMetrics();
+        if (sourceHidden) {
+          pendingExternalPreviewAnchor = { ...previewAnchor, extraTopShift: noticeShift };
+        }
+        renderContent(source.value);
+        if (!sourceHidden) {
+          const nextScrollTop = Math.max(0, visibleTop.padTop + getLineTop(mapped.line) + visibleTop.offsetInLine + noticeShift);
+          source.scrollTop = nextScrollTop;
+          state.sourceScrollTop = source.scrollTop;
+          updateSourceScrollChrome();
+          updateEofMarker();
+          updateScrollSyncAnchors();
+          syncScroll(source, preview);
+        }
+        if (isFindBarOpen()) refreshFindMatches(source.selectionStart, true);
+        if (outlineVisible) renderOutline();
+        renderDocumentTabs();
+        return true;
+      }
+
+      function handleExternalFileChange(state, diskBytes, stamp, context = {}) {
+        const documentId = state.id;
+        // 調べ始めた後に 1 字でも打たれたか、すでに未保存なら入れ替えずに帯だけ出す。
+        const edited = state.unsaved || (typeof context.textAtStart === "string" && source.value !== context.textAtStart);
+        if (edited) {
+          showExternalChangedConflictNotice(state, diskBytes, stamp);
+          return;
+        }
+        if (isBinaryBuffer(diskBytes)) {
+          showNotice({
+            kind: "fileChanged",
+            documentId,
+            title: () => t("status", "fileChangedElsewhere"),
+            onClose: () => { state.dismissedDiskBytes = diskBytes; },
+          });
+          return;
+        }
+        // 中身のある文書が 0 バイトになったときは、自動で消さずに聞く。
+        if (diskBytes.byteLength === 0 && ((state.buffer && state.buffer.byteLength > 0) || source.value.length > 0)) {
+          showNotice({
+            kind: "fileChanged",
+            documentId,
+            title: () => t("status", "fileEmptiedElsewhere"),
+            actions: [{
+              label: () => t("ui", "useNewContent"),
+              run: () => {
+                if (state.closed || state.id !== activeDocumentId) return;
+                applyDiskContent(state, diskBytes, stamp);
+              },
+            }],
+            onClose: () => { state.dismissedDiskBytes = diskBytes; },
+          });
+          return;
+        }
+        applyDiskContent(state, diskBytes, stamp);
       }
 
       async function checkActiveDocumentExternalChange(options = {}) {
@@ -14432,6 +14859,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const docId = state.id;
         const handle = state.handle;
         const bufferAtStart = state.buffer;
+        const textAtStart = typeof options.textAtStart === "string" ? options.textAtStart : source.value;
         state.externalCheckRunning = true;
         try {
           let stamp;
@@ -14473,6 +14901,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (stamp.size > MAX_FILE_BYTES) {
             state.externalPendingBytes = null;
             state.externalReadRetries = 0;
+            state.diskStamp = { modified: stamp.modified, size: stamp.size };
+            if (state.dismissedOversizeStamp && sameDiskStamp(state.dismissedOversizeStamp, stamp)) return;
+            showNotice({
+              kind: "fileChanged",
+              documentId: docId,
+              title: () => t("status", "fileChangedElsewhere"),
+              onClose: () => { state.dismissedOversizeStamp = { modified: stamp.modified, size: stamp.size }; },
+            });
             return;
           }
           let diskBytes;
@@ -14510,6 +14946,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             state.diskStamp = { modified: stamp.modified, size: stamp.size };
             state.externalPendingBytes = null;
             state.dismissedDiskBytes = null;
+            state.dismissedOversizeStamp = null;
             removeNotice("fileChanged", docId);
             return;
           }
@@ -14519,20 +14956,24 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (state.externalPendingBytes) {
             if (!equalFileBytes(diskBytes, state.externalPendingBytes)) {
               state.externalPendingBytes = diskBytes;
+              state.externalCheckTextAtStart = textAtStart;
               scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
               return;
             }
             state.externalPendingBytes = null;
           } else if (unstable) {
             state.externalPendingBytes = diskBytes;
+            state.externalCheckTextAtStart = textAtStart;
             scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
             return;
           }
+          const originalText = typeof state.externalCheckTextAtStart === "string" ? state.externalCheckTextAtStart : textAtStart;
+          state.externalCheckTextAtStart = null;
           state.diskStamp = { modified: stamp.modified, size: stamp.size };
           if (state.dismissedDiskBytes && equalFileBytes(diskBytes, state.dismissedDiskBytes)) {
             return;
           }
-          handleExternalFileChange(state, diskBytes, stamp);
+          handleExternalFileChange(state, diskBytes, stamp, { textAtStart: originalText });
         } finally {
           state.externalCheckRunning = false;
           if (state.externalCheckQueued) {
@@ -17324,6 +17765,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       });
 
       preview.addEventListener("scroll", () => {
+        if (typeof notifyPreviewScrolled === "function") notifyPreviewScrolled();
+        if (typeof isSourcePanelHidden === "function" && isSourcePanelHidden()) return;
         syncScroll(preview, source);
       });
 
@@ -18327,6 +18770,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const requested = encodingSelect.value;
         if (!fileState.buffer) {
           fileState.encoding = requested;
+          fileState.encodingChosen = requested !== "auto";
           updateEditorMetrics();
           setDirtyState(fileState.unsaved);
           return;

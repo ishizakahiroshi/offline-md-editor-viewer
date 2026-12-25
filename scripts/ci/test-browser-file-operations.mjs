@@ -2722,15 +2722,26 @@ assert.match(
     const state = {
       id: "doc", closed: false, readOnly: false, handle, name: "note.md",
       text: initial, baselineText: initial, buffer: diskBytes.slice().buffer,
-      encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: false,
+      encoding: "utf-8", encodingChosen: false, bom: false, lineEnding: "lf", unsaved: false,
       lastSave: null, savedAt: null, download: null, fileWork: null,
       emptiedByPicker: false, saveInProgress: false, encodingChangeInProgress: false,
       diskStamp: { modified: diskModified, size: diskBytes.byteLength },
-      dismissedDiskBytes: null, externalPendingBytes: null, externalPendingMissing: false,
+      dismissedDiskBytes: null, dismissedOversizeStamp: null,
+      previousContent: null, externalUpdatedAt: null,
+      externalPendingBytes: null, externalPendingMissing: false,
       externalReadRetries: 0, externalCheckTimer: null, externalCheckRunning: false, externalCheckQueued: false,
+      undoStack: [], redoStack: [], sourceScrollTop: 0, selectionStart: 0, selectionEnd: 0,
       notices: [],
     };
     const docs = new Map([["doc", state]]);
+    let sourceScrollTop = 0;
+    let selectionStart = 0;
+    let selectionEnd = 0;
+    const diffCalls = [];
+    const applySourceCalls = [];
+    const findRefreshes = [];
+    let outlineRenders = 0;
+    let contentRenders = 0;
     const ctx = vm.createContext({
       isTauri, supportsFsAccess: true, MAX_FILE_BYTES: 64 * 1024 * 1024,
       EXTERNAL_CHECK_RETRY_MS: 1000, EXTERNAL_WRITE_SETTLE_MS: 1000, EXTERNAL_READ_MAX_RETRIES: 5,
@@ -2738,18 +2749,63 @@ assert.match(
       get fileState() { return docs.get(ctx.activeDocumentId); },
       getDocumentState: id => docs.get(id ?? ctx.activeDocumentId) || null,
       getDocumentTabLabel: s => s.name,
-      source: { get value() { return state.text; }, set value(v) { state.text = v; } },
+      source: {
+        get value() { return state.text; },
+        set value(v) { state.text = v; },
+        get scrollTop() { return sourceScrollTop; },
+        set scrollTop(v) { sourceScrollTop = v; },
+        get selectionStart() { return selectionStart; },
+        get selectionEnd() { return selectionEnd; },
+        clientHeight: 400,
+        setSelectionRange(a, b) { selectionStart = a; selectionEnd = b; },
+        getBoundingClientRect: () => ({ top: 100 }),
+      },
+      preview: {
+        scrollTop: 0, scrollHeight: 1000, clientHeight: 400, children: [],
+        getBoundingClientRect: () => ({ top: 100 }),
+      },
+      cardVisibility: { source: true, preview: true, fileList: true },
+      editorPanel: { classList: { contains: () => false } },
       encodingSelect: { value: "utf-8" }, bomCheckbox: { checked: false }, lineEndingSelect: { value: "lf" },
-      sourceIsComposing: false,
+      sourceIsComposing: false, sourceProgrammaticChange: false, outlineVisible: true,
+      lineRanges: [], lineHeights: [],
       document: { querySelector: () => (blockingOpen ? {} : null) },
-      t: (_g, key) => key, editingText: key => key,
+      getComputedStyle: () => ({ paddingTop: "0" }),
+      getSourceLineHeightPx: () => 20,
+      getLineTop: idx => idx * 20,
+      t: (_g, key) => key + ({ fileReloadedAt: " {time}" }[key] || ""), editingText: key => key,
+      formatClockTime: () => "14:05",
       setStatus: () => {}, setDirtyState: v => { state.unsaved = v; },
-      setEncodingSelectValue: () => {}, setAppDocumentTitle: () => {},
-      renderDocumentTabs: () => {}, isSaveStateVisible: () => true,
+      setEncodingSelectValue: v => { ctx.encodingSelect.value = v; },
+      updateEncodingControls: () => {},
+      updateEditorMetrics: () => {
+        const lines = state.text.split("\n");
+        ctx.lineRanges = lines.map((l, i) => ({ start: i, end: i + l.length, text: l }));
+        ctx.lineHeights = lines.map(() => 20);
+      },
+      updateSourceScrollChrome: () => {}, updateEofMarker: () => {},
+      updateScrollSyncAnchors: () => {}, syncScroll: () => {},
+      renderContent: () => { contentRenders += 1; },
+      isFindBarOpen: () => true,
+      refreshFindMatches: (pos, keep) => { findRefreshes.push([pos, keep]); },
+      renderOutline: () => { outlineRenders += 1; },
+      openDiffView: opts => { diffCalls.push(opts); },
+      applySourceTextChange: (next, a, b) => {
+        applySourceCalls.push(next);
+        state.text = next;
+        selectionStart = a;
+        selectionEnd = b;
+        state.unsaved = true;
+      },
+      setAppDocumentTitle: () => {}, renderDocumentTabs: () => {}, isSaveStateVisible: () => true,
       showSavedNotice: () => {}, focusSourceAfterSave: () => {}, syncDirectorySelectionForDocument: () => {},
       openConfirmDialog: async () => true, rememberVersion: async () => {},
       hasUnreadableBytes: () => false, detectEncodingLoss: () => false,
-      encodeFileContent: text => enc(text), decodeMarkdownBuffer: buf => ({ text: new TextDecoder().decode(buf) }),
+      detectLineEnding: text => text.includes("\r\n") ? "crlf" : "lf",
+      isBinaryBuffer: buf => new Uint8Array(buf).includes(0) && !(new Uint8Array(buf)[0] === 0xFF && new Uint8Array(buf)[1] === 0xFE) && !ctx._utf16Hint,
+      encodeFileContent: text => enc(text),
+      decodeBuffer: (buf, encoding) => new TextDecoder(encoding).decode(buf),
+      decodeMarkdownBuffer: buf => ({ text: new TextDecoder("utf-8").decode(buf), encoding: "utf-8", hasBom: false }),
       getSuggestedSaveName: () => "note.md", refillPickedFile: async () => {},
       showNotice: notice => { notices.push(notice); },
       removeNotice: (kind, id) => { removed.push([kind, id]); },
@@ -2776,19 +2832,26 @@ assert.match(
         diskModified += 5000;
         diskExists = true;
       },
-      Uint8Array, ArrayBuffer, DataView, Number, Map, Set, Promise, Error,
+      Uint8Array, ArrayBuffer, DataView, Number, String, Math, Infinity, Array, Map, Set, Promise, Error,
     });
     for (const name of [
       "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
       "equalFileBytes", "bytesToArrayBuffer", "writeFileHandleBytes", "readSaveTarget", "writeSaveTarget",
       "getSaveSnapshot", "isSaveSnapshotCurrent", "ensureWritableHandle", "createLastSave",
       "canUndoLastSave", "queueFileWork", "undoLastSave", "putBackLastSave", "saveFile",
+      "pushDocumentUndoSnapshot",
       "sameDiskStamp", "clearExternalCheckTimer", "readFileStamp", "refreshDocumentDiskStamp",
       "isAnyBlockingDialogOpen", "shouldDeferExternalCheck", "scheduleExternalFileCheck",
-      "handleExternalFileChange", "checkActiveDocumentExternalChange",
+      "detectBomForBytes", "decodeDiskBytesForState", "findTopVisibleSourceLine", "mapLineAndOffsetAcrossEdit",
+      "isSourcePanelHidden", "getPreviewBlockKey", "mapBlockIndexAcrossDiff",
+      "capturePreviewReadingAnchor", "restorePreviewReadingAnchor",
+      "trackAsyncPreviewAnchor", "reapplyActivePreviewAnchor", "notifyPreviewScrolled",
+      "showExternalUpdatedNotice", "showExternalChangedConflictNotice",
+      "applyDiskContent", "handleExternalFileChange", "checkActiveDocumentExternalChange",
     ]) {
       vm.runInContext(extractFunction(name), ctx);
     }
+    vm.runInContext("let previewAnchorGeneration = 0, pendingExternalPreviewAnchor = null, activePreviewReadingAnchor = null;", ctx);
     const flushTimers = async () => {
       const pending = [...timers.entries()];
       timers.clear();
@@ -2796,8 +2859,10 @@ assert.match(
       for (let i = 0; i < 6; i += 1) await new Promise(resolve => setTimeout(resolve, 0));
     };
     return {
-      ctx, state, notices, removed, timers, flushTimers,
+      ctx, state, notices, removed, timers, flushTimers, diffCalls, applySourceCalls, findRefreshes,
+      counts: () => ({ contentRenders, outlineRenders }),
       setDisk: (text, mod) => { diskBytes = enc(text); diskModified = mod; diskExists = true; },
+      setDiskRaw: (rawBytes, mod) => { diskBytes = new Uint8Array(rawBytes); diskModified = mod; diskExists = true; },
       setMissing: () => { diskExists = false; },
       setNow: value => { now = value; },
       setPerm: value => { perm = value; },
@@ -2828,14 +2893,17 @@ assert.match(
   await ownOps.ctx.checkActiveDocumentExternalChange();
   assert.equal(ownOps.notices.length, 0, "own Undo save does not trigger external-change notice");
 
-  // 3. External change shows notice; dismissing with × suppresses repeat for identical bytes, but new bytes notify again.
+  // 3. Unsaved external change shows conflict notice; dismissing with × suppresses repeat for identical bytes, but new bytes notify again.
   const external = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  external.state.unsaved = true;
+  external.state.text = "my unsaved edit";
   external.setDisk("from AI", 1_005_000);
   external.setNow(1_010_000);
   await external.ctx.checkActiveDocumentExternalChange();
   assert.equal(external.notices.length, 1);
   assert.equal(external.notices[0].kind, "fileChanged");
   assert.equal(external.notices[0].title(), "fileChangedElsewhere");
+  assert.equal(external.state.text, "my unsaved edit", "unsaved text is not replaced automatically");
   external.notices[0].onClose();
   // Touched again with same content -> stays suppressed.
   external.setDisk("from AI", 1_008_000);
@@ -2864,9 +2932,10 @@ assert.match(
     release();
     await blocked.flushTimers();
     assert.equal(blocked.notices.length, 1, "notifies once unblocked");
+    assert.equal(blocked.state.text, "changed", "clean document auto-reloads once unblocked");
   }
 
-  // 5. Unstable writes (<1s old or 0 bytes) wait 1s and require 2 consecutive identical reads.
+  // 5. Unstable writes (<1s old) wait 1s and require 2 consecutive identical reads; typing 1 char in between cancels auto-reload.
   const settling = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
   settling.setDisk("partial", 1_005_000);
   settling.setNow(1_005_200); // 200ms old -> unstable
@@ -2879,9 +2948,144 @@ assert.match(
   assert.equal(settling.notices.length, 0, "changing bytes wait another second");
   settling.setNow(1_007_200);
   await settling.flushTimers();
-  assert.equal(settling.notices.length, 1, "notifies after two consecutive identical reads");
+  assert.equal(settling.notices.length, 1, "reloads after two consecutive identical reads");
+  assert.equal(settling.state.text, "final text");
 
-  // 6. Browser permission prompt is never triggered, emptiedByPicker is ignored, and Desktop IPC path works.
+  const typedDuringSettle = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  typedDuringSettle.setDisk("from disk", 1_005_000);
+  typedDuringSettle.setNow(1_005_200);
+  await typedDuringSettle.ctx.checkActiveDocumentExternalChange();
+  typedDuringSettle.state.text = "v1x";
+  typedDuringSettle.setNow(1_006_500);
+  await typedDuringSettle.flushTimers();
+  assert.equal(typedDuringSettle.state.text, "v1x", "typing 1 char during 1s settle keeps typed text");
+  assert.equal(typedDuringSettle.notices[0].title(), "fileChangedElsewhere", "shows conflict notice instead of replacing");
+
+  // 6. Auto-reload preserves reading line when 3 lines are inserted above, refreshes find/outline, and restores previous content without touching disk.
+  const lines10 = Array.from({ length: 10 }, (_, i) => `L${i + 1}`).join("\n");
+  const lines13 = ["NEW1", "NEW2", "NEW3", ...Array.from({ length: 10 }, (_, i) => `L${i + 1}`)].join("\n");
+  const reloadEdit = makeExternalHarness({ initial: lines10, modified: 1_000_000 });
+  reloadEdit.ctx.updateEditorMetrics();
+  reloadEdit.ctx.source.scrollTop = 5 * 20; // viewing L6
+  reloadEdit.state.savedAt = 999_000;
+  reloadEdit.state.lastSave = { bytes: new ArrayBuffer(1), buffer: new ArrayBuffer(1), baselineText: lines10, link: null };
+  reloadEdit.state.download = { text: lines10 };
+  reloadEdit.setDisk(lines13, 1_005_000);
+  reloadEdit.setNow(1_010_000);
+  await reloadEdit.ctx.checkActiveDocumentExternalChange();
+  assert.equal(reloadEdit.state.text, lines13);
+  assert.equal(reloadEdit.ctx.source.scrollTop, 8 * 20, "3 lines added above shifts scrollTop by 3 lines so L6 stays in place");
+  assert.deepEqual([reloadEdit.state.savedAt, reloadEdit.state.lastSave, reloadEdit.state.download], [null, null, null]);
+  assert.equal(reloadEdit.findRefreshes.length, 1, "open find bar refreshes matches");
+  assert.equal(reloadEdit.counts().outlineRenders, 1, "open outline redraws");
+  assert.equal(reloadEdit.notices[0].title(), "fileReloadedAt 14:05");
+  assert.equal(reloadEdit.notices[0].actions[0].label(), "restorePreviousContent");
+  reloadEdit.notices[0].actions[0].run();
+  assert.equal(reloadEdit.state.text, lines10, "Restore previous content puts back previous text on screen");
+  assert.equal(reloadEdit.state.unsaved, true, "document becomes unsaved while file stays at new disk content");
+  assert.equal(new TextDecoder().decode(reloadEdit.state.buffer), lines13, "disk buffer stays at the new content");
+
+  // 7. Read-only document stays read-only and offers View previous content (diff), never a text-mutating button.
+  const reloadRO = makeExternalHarness({ initial: "old ro", modified: 1_000_000 });
+  reloadRO.state.readOnly = true;
+  reloadRO.setDisk("new ro", 1_005_000);
+  reloadRO.setNow(1_010_000);
+  await reloadRO.ctx.checkActiveDocumentExternalChange();
+  assert.equal(reloadRO.state.readOnly, true, "read-only stays read-only");
+  assert.equal(reloadRO.state.text, "new ro");
+  assert.equal(reloadRO.notices[0].actions[0].label(), "viewPreviousContent");
+  reloadRO.notices[0].actions[0].run();
+  assert.equal(reloadRO.diffCalls.length, 1, "opens diff view for previous vs current");
+  assert.equal(reloadRO.diffCalls[0].leftText, "old ro");
+  assert.equal(reloadRO.diffCalls[0].rightText, "new ro");
+  assert.equal(reloadRO.state.text, "new ro", "read-only view button does not change text");
+
+  // 8. Non-empty file truncated to 0 bytes keeps screen text and asks before clearing; binary & >64 MiB show notice only.
+  const emptied = makeExternalHarness({ initial: "keep me", modified: 1_000_000 });
+  emptied.setDisk("", 1_005_000);
+  emptied.setNow(1_010_000);
+  await emptied.ctx.checkActiveDocumentExternalChange(); // 1st read (0 bytes -> unstable)
+  emptied.setNow(1_011_500);
+  await emptied.flushTimers(); // 2nd consecutive 0-byte read
+  assert.equal(emptied.state.text, "keep me", "0-byte file never auto-erases non-empty text");
+  assert.equal(emptied.notices[0].title(), "fileEmptiedElsewhere");
+  assert.equal(emptied.notices[0].actions[0].label(), "useNewContent");
+  emptied.notices[0].actions[0].run();
+  assert.equal(emptied.state.text, "", "clicking Use new content applies the empty file");
+
+  // 9. Manual encoding (ISO-2022-JP and BOM-less UTF-16LE) and auto-detected encoding decode without garbling.
+  const isoBytes = new Uint8Array([0x1B, 0x24, 0x42, 0x46, 0x7C, 0x4B, 0x5C, 0x1B, 0x28, 0x42]); // "日本" in ISO-2022-JP
+  const isoHarness = makeExternalHarness({ initial: "init", modified: 1_000_000 });
+  isoHarness.state.encoding = "iso-2022-jp";
+  isoHarness.state.encodingChosen = true;
+  isoHarness.setDiskRaw(isoBytes, 1_005_000);
+  isoHarness.setNow(1_010_000);
+  await isoHarness.ctx.checkActiveDocumentExternalChange();
+  assert.equal(isoHarness.state.text, "日本", "ISO-2022-JP manual encoding reloads without garbling");
+  assert.equal(isoHarness.state.encoding, "iso-2022-jp");
+
+  const utf16LeBytes = new Uint8Array([0x41, 0x00, 0x42, 0x00, 0x43, 0x00]); // "ABC" in UTF-16LE without BOM
+  const utf16Harness = makeExternalHarness({ initial: "init", modified: 1_000_000 });
+  utf16Harness.ctx._utf16Hint = true;
+  utf16Harness.state.encoding = "utf-16le";
+  utf16Harness.state.encodingChosen = true;
+  utf16Harness.setDiskRaw(utf16LeBytes, 1_005_000);
+  utf16Harness.setNow(1_010_000);
+  await utf16Harness.ctx.checkActiveDocumentExternalChange();
+  assert.equal(utf16Harness.state.text, "ABC", "BOM-less UTF-16LE manual encoding reloads without garbling");
+  assert.equal(utf16Harness.state.bom, false, "BOM-less UTF-16LE sets bom=false from new bytes");
+
+  // 10. Preview-only block anchor preserves visual position when 3 blocks are added above and after async math/image growth,
+  // but stops re-anchoring if the user scrolls manually.
+  {
+    const makeBlock = (tag, text, y) => ({
+      tagName: tag, textContent: text, _y: y,
+      getBoundingClientRect() { return { top: 100 + this._y - previewEl.scrollTop, bottom: 100 + this._y + 40 - previewEl.scrollTop }; },
+    });
+    const previewEl = {
+      scrollTop: 120, scrollHeight: 1000, clientHeight: 300,
+      children: [makeBlock("P", "B0", 0), makeBlock("P", "B1", 40), makeBlock("P", "B2", 80), makeBlock("P", "Target", 140), makeBlock("P", "B4", 180)],
+      getBoundingClientRect: () => ({ top: 100 }),
+    };
+    const pCtx = vm.createContext({
+      preview: previewEl, source: { clientHeight: 0 }, activeDocumentId: "doc",
+      syncingScroll: false, scrollSyncEchoTop: { source: null, preview: null },
+      updateSourceScrollChrome: () => {}, updateEofMarker: () => {},
+      Array, Math, Infinity,
+    });
+    vm.runInContext("let previewAnchorGeneration = 1, activePreviewReadingAnchor = null;", pCtx);
+    for (const name of [
+      "scrollSyncEchoKey", "assignSyncedScrollTop", "getPreviewBlockKey", "mapBlockIndexAcrossDiff",
+      "capturePreviewReadingAnchor", "restorePreviewReadingAnchor",
+      "trackAsyncPreviewAnchor", "reapplyActivePreviewAnchor", "notifyPreviewScrolled",
+    ]) {
+      vm.runInContext(extractFunction(name), pCtx);
+    }
+    const anchor = pCtx.capturePreviewReadingAnchor(previewEl);
+    assert.equal(anchor.index, 3, "captures first block visible below preview top (Target at y=140, scrollTop=120)");
+    assert.equal(anchor.offset, 20);
+    // Insert 3 blocks above Target -> Target is now at index 6, y=260.
+    previewEl.children = [
+      makeBlock("P", "Added1", 0), makeBlock("P", "Added2", 40), makeBlock("P", "Added3", 80),
+      makeBlock("P", "B0", 120), makeBlock("P", "B1", 160), makeBlock("P", "B2", 200),
+      makeBlock("P", "Target", 260), makeBlock("P", "B4", 300),
+    ];
+    const applied = pCtx.restorePreviewReadingAnchor(anchor, previewEl, 30); // +30px notice shift
+    pCtx.trackAsyncPreviewAnchor(applied);
+    assert.equal(previewEl.scrollTop, 270, "scrolls Target to same screen position accounting for 30px notice");
+    // Simulate an image or MathJax formula expanding above Target by +150px (Target moves to y=410).
+    previewEl.children[6]._y = 410;
+    pCtx.reapplyActivePreviewAnchor();
+    assert.equal(previewEl.scrollTop, 420, "re-anchors Target after async image/math growth above");
+    // Simulate manual user scroll -> further async events must not override the user.
+    previewEl.scrollTop = 50;
+    pCtx.notifyPreviewScrolled();
+    previewEl.children[6]._y = 500;
+    pCtx.reapplyActivePreviewAnchor();
+    assert.equal(previewEl.scrollTop, 50, "manual user scroll cancels async re-anchoring");
+  }
+
+  // 11. Browser permission prompt is never triggered, emptiedByPicker is ignored, and Desktop IPC path works.
   const noPerm = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
   noPerm.setPerm("prompt");
   noPerm.setDisk("changed", 1_005_000);
@@ -2899,6 +3103,7 @@ assert.match(
   desktopExt.setNow(1_010_000);
   await desktopExt.ctx.checkActiveDocumentExternalChange();
   assert.equal(desktopExt.notices.length, 1, "desktop detects external change via desktop_file_stamp");
+  assert.equal(desktopExt.state.text, "desktop changed", "desktop auto-reloads clean document");
   assert.equal(desktopExt.stats().stampCalls, 1);
   assert.match(extractFunction("showNotice"), /if \(typeof onClose === "function"\) onClose\(\);/, "showNotice supports onClose");
 }

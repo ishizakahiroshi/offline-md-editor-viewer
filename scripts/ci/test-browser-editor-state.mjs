@@ -797,6 +797,7 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
   await newDocument.runEncodingChange();
   assert.deepEqual(newDocument.openedSamples, [], "a document without a file has nothing to read again");
   assert.equal(newDocument.docs.get("document-a").encoding, "shift_jis", "it is saved in the encoding that was picked");
+  assert.equal(newDocument.docs.get("document-a").encodingChosen, true, "choosing an encoding before saving marks encodingChosen");
   assert.equal(newDocument.shownAsUnsaved, true, "and the state in the status bar is brought up to date");
 
   const typedMeanwhile = buildEncodingHarness(false);

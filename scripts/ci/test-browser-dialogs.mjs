@@ -43,7 +43,44 @@ assert.match(html, /id="statusLiveAssertive" class="visually-hidden" role="alert
   assert.equal(ctx.computeStatusDuration("x".repeat(120), true), 12000, "long error scales up to 12000ms");
 }
 
-console.log("OK static modal overlay, context menu, close label & status duration contracts");
+// Static contract: single KEYBOARD_SHORTCUTS table matches README.md, README.ja.md, embedded README_EN, and embedded README_JA
+{
+  const start = html.indexOf("      const KEYBOARD_SHORTCUTS = [");
+  assert.notEqual(start, -1, "KEYBOARD_SHORTCUTS table exists");
+  const end = html.indexOf("      ];", start);
+  const tableSrc = html.slice(start, end + "      ];".length);
+  const ctx = vm.createContext({});
+  const shortcuts = vm.runInContext(`${tableSrc}\nKEYBOARD_SHORTCUTS;`, ctx);
+  assert.ok(Array.isArray(shortcuts) && shortcuts.length >= 20, "KEYBOARD_SHORTCUTS has entries");
+  const expectedKeys = Array.from(shortcuts, (item) => String(item.keys));
+  assert.equal(new Set(expectedKeys).size, expectedKeys.length, "KEYBOARD_SHORTCUTS keys are unique");
+
+  const extractReadmeShortcutKeys = (mdText, heading) => {
+    const idx = mdText.indexOf(heading);
+    assert.notEqual(idx, -1, `missing heading ${heading}`);
+    const sectionEnd = mdText.indexOf("\n## ", idx + heading.length);
+    const section = sectionEnd === -1 ? mdText.slice(idx) : mdText.slice(idx, sectionEnd);
+    return [...section.matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]);
+  };
+  const readmeEnDisk = fs.readFileSync(new URL("../../README.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const readmeJaDisk = fs.readFileSync(new URL("../../README.ja.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const sliceEmbeddedReadme = (marker) => {
+    const s = html.indexOf(marker);
+    assert.notEqual(s, -1, `missing embedded readme marker ${marker}`);
+    const e = html.indexOf("`;\n", s + marker.length);
+    assert.notEqual(e, -1, `unterminated embedded readme ${marker}`);
+    return html.slice(s + marker.length, e).replace(/\\`/g, "`");
+  };
+  const readmeEnInline = sliceEmbeddedReadme("      const README_EN = `");
+  const readmeJaInline = sliceEmbeddedReadme("      const README_JA = `");
+
+  assert.deepEqual(extractReadmeShortcutKeys(readmeEnDisk, "## Keyboard Shortcuts"), expectedKeys, "README.md shortcut keys match KEYBOARD_SHORTCUTS");
+  assert.deepEqual(extractReadmeShortcutKeys(readmeJaDisk, "## キーボードショートカット"), expectedKeys, "README.ja.md shortcut keys match KEYBOARD_SHORTCUTS");
+  assert.deepEqual(extractReadmeShortcutKeys(readmeEnInline, "## Keyboard Shortcuts"), expectedKeys, "embedded README_EN shortcut keys match KEYBOARD_SHORTCUTS");
+  assert.deepEqual(extractReadmeShortcutKeys(readmeJaInline, "## キーボードショートカット"), expectedKeys, "embedded README_JA shortcut keys match KEYBOARD_SHORTCUTS");
+}
+
+console.log("OK static modal overlay, context menu, close label, status duration & 5-way shortcut table contracts");
 
 // --- 2. Optional headless Chromium behavioral tests ---
 function parseChromiumArg() {
@@ -1120,6 +1157,206 @@ try {
   assert.equal(regressionResults.statusFocusMovedOut, true, "statusCloseBtn moves focus out of statusText before aria-hidden=true");
   assert.equal(regressionResults.toastInViewportBounds, true, "status toast remains inside viewport bounds in <=1100px stacked layout");
   console.log("OK dialog and toast regression checks (modal stacking, body popovers, Escape layering, toast clamping)");
+
+  // Scenario G: F1 keyboard shortcuts modal, single-table UI/palette sync, and F6/Shift+F6 pane cycling
+  const shortcutResults = runChromiumScenario(
+    "shortcuts-f1-f6",
+    async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const langSelect = document.getElementById("langSelect");
+      langSelect.value = "en";
+      langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(30);
+
+      // Open folder & alpha.md so all 3 panes are populated
+      document.getElementById("folderBtn").click();
+      await wait(30);
+      const ackBtn = document.getElementById("statusAckBtn");
+      if (ackBtn && ackBtn.offsetParent !== null) {
+        ackBtn.click();
+        await wait(30);
+      }
+      for (let i = 0; i < 40 && !document.querySelector(".file-list-item"); i++) await wait(25);
+      const alphaRow = document.querySelector('.file-list-item[data-path="alpha.md"]');
+      alphaRow.click();
+      await wait(60);
+
+      const sourceEl = document.getElementById("source");
+      const previewEl = document.getElementById("preview");
+      const fileListPanel = document.getElementById("fileListPanel");
+      const editorPanel = document.getElementById("editorPanel");
+      const previewPanel = document.getElementById("previewPanel");
+      const shortcutsOverlay = document.getElementById("shortcutsOverlay");
+
+      const pressKey = (key, opts = {}) => {
+        const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...opts });
+        window.dispatchEvent(ev);
+        return ev.defaultPrevented;
+      };
+      const activePane = () => {
+        const a = document.activeElement;
+        if (fileListPanel.contains(a)) return "fileList";
+        if (editorPanel.contains(a)) return "source";
+        if (previewPanel.contains(a)) return "preview";
+        return "other";
+      };
+
+      // 1. F6 from outside panes lands in source, then preview, then fileList (active row), then source
+      document.body.focus();
+      const f6FromBodyPrevented = pressKey("F6");
+      const step1 = activePane();
+      const step1IsSource = document.activeElement === sourceEl;
+      pressKey("F6");
+      const step2 = activePane();
+      pressKey("F6");
+      const step3 = activePane();
+      const step3IsActiveRow = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.path === "alpha.md";
+      pressKey("F6");
+      const step4 = activePane();
+
+      // 2. Shift+F6 cycles in reverse: source -> fileList -> preview -> source
+      pressKey("F6", { shiftKey: true });
+      const rev1 = activePane();
+      pressKey("F6", { shiftKey: true });
+      const rev2 = activePane();
+      pressKey("F6", { shiftKey: true });
+      const rev3 = activePane();
+
+      // 3. F6 from inside find bar (docked in source) treats it as source and advances to preview
+      sourceEl.focus();
+      pressKey("f", { ctrlKey: true });
+      await wait(25);
+      const findInput = document.getElementById("findInput");
+      findInput.focus();
+      pressKey("F6");
+      const fromFindBar = activePane();
+      pressKey("Escape");
+      await wait(20);
+
+      // 4. F6 with IME composition (isComposing / keyCode 229) is ignored
+      sourceEl.focus();
+      const imeEv = new KeyboardEvent("keydown", { key: "F6", bubbles: true, cancelable: true, isComposing: true });
+      window.dispatchEvent(imeEv);
+      const imeIgnored = !imeEv.defaultPrevented && document.activeElement === sourceEl;
+
+      // 5. F6 with source hidden cycles only fileList <-> preview
+      const sourceCheckbox = document.querySelector("#toggleSourceBtn input[type=checkbox]");
+      sourceCheckbox.checked = false;
+      sourceCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(30);
+      document.body.focus();
+      pressKey("F6");
+      const hiddenSrc1 = activePane();
+      pressKey("F6");
+      const hiddenSrc2 = activePane();
+      pressKey("F6");
+      const hiddenSrc3 = activePane();
+      sourceCheckbox.checked = true;
+      sourceCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(30);
+
+      // 6. F6 with fileList hidden cycles only source <-> preview
+      const fileListCheckbox = document.querySelector("#toggleFileListBtn input[type=checkbox]");
+      fileListCheckbox.checked = false;
+      fileListCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(30);
+      sourceEl.focus();
+      pressKey("F6");
+      const hiddenList1 = activePane();
+      pressKey("F6");
+      const hiddenList2 = activePane();
+      fileListCheckbox.checked = true;
+      fileListCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(30);
+
+      // 7. F1 opens shortcuts modal with all keys, desktop-only badges, updates on language switch, and Esc restores cursor in source
+      sourceEl.focus();
+      sourceEl.setSelectionRange(2, 5);
+      const f1Prevented = pressKey("F1");
+      await wait(30);
+      const modalOpened = !shortcutsOverlay.hidden;
+      const renderedKeys = Array.from(document.querySelectorAll("#shortcutsTableBody .shortcuts-kbd")).map((el) => el.textContent.trim());
+      const desktopOnlyIds = Array.from(document.querySelectorAll('#shortcutsTableBody tr:has([data-desktop-only="true"])')).map((tr) => tr.dataset.shortcutId);
+      const enTitle = document.getElementById("shortcutsTitle").textContent.trim();
+      const f6BlockedInModal = pressKey("F6") && !shortcutsOverlay.hidden && shortcutsOverlay.contains(document.activeElement);
+
+      langSelect.value = "ja";
+      langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(20);
+      const jaTitle = document.getElementById("shortcutsTitle").textContent.trim();
+      langSelect.value = "de";
+      langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(20);
+      const deTitle = document.getElementById("shortcutsTitle").textContent.trim();
+      langSelect.value = "en";
+      langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(20);
+
+      pressKey("Escape");
+      await wait(25);
+      const modalClosed = shortcutsOverlay.hidden;
+      const restoredToSource = document.activeElement === sourceEl && sourceEl.selectionStart === 2 && sourceEl.selectionEnd === 5;
+
+      // 8. Command palette shows shortcuts driven from single table and opens shortcuts dialog
+      pressKey("k", { ctrlKey: true });
+      await wait(25);
+      const paletteShortcuts = Array.from(document.querySelectorAll("#commandPaletteList .cmd-shortcut")).map((el) => el.textContent.trim());
+      const shortcutsCmdBtn = Array.from(document.querySelectorAll("#commandPaletteList .command-palette-item")).find((b) => b.textContent.includes("Keyboard shortcuts"));
+      let openedFromPalette = false;
+      if (shortcutsCmdBtn) {
+        shortcutsCmdBtn.click();
+        await wait(25);
+        openedFromPalette = !shortcutsOverlay.hidden;
+        pressKey("Escape");
+      }
+
+      return {
+        f6FromBodyPrevented,
+        forwardCycle: [step1, step2, step3, step4],
+        step1IsSource,
+        step3IsActiveRow,
+        reverseCycle: [rev1, rev2, rev3],
+        fromFindBar,
+        imeIgnored,
+        hiddenSrcCycle: [hiddenSrc1, hiddenSrc2, hiddenSrc3],
+        hiddenListCycle: [hiddenList1, hiddenList2],
+        f1Prevented,
+        modalOpened,
+        renderedKeys,
+        desktopOnlyIds,
+        titles: { en: enTitle, ja: jaTitle, de: deTitle },
+        f6BlockedInModal,
+        modalClosed,
+        restoredToSource,
+        paletteShortcuts,
+        openedFromPalette,
+      };
+    },
+    { windowSize: "1280,800", headScript: mockDirPickerHeadScript }
+  );
+
+  assert.equal(shortcutResults.f6FromBodyPrevented, true, "F6 calls preventDefault()");
+  assert.deepEqual(shortcutResults.forwardCycle, ["source", "preview", "fileList", "source"], "F6 cycles source -> preview -> fileList -> source");
+  assert.equal(shortcutResults.step1IsSource, true, "first F6 focuses #source");
+  assert.equal(shortcutResults.step3IsActiveRow, true, "F6 into fileList focuses active document row");
+  assert.deepEqual(shortcutResults.reverseCycle, ["fileList", "preview", "source"], "Shift+F6 cycles in reverse");
+  assert.equal(shortcutResults.fromFindBar, "preview", "F6 from find bar inside source advances to preview");
+  assert.equal(shortcutResults.imeIgnored, true, "F6 is ignored during IME composition");
+  assert.deepEqual(shortcutResults.hiddenSrcCycle, ["fileList", "preview", "fileList"], "F6 skips hidden source pane");
+  assert.deepEqual(shortcutResults.hiddenListCycle, ["preview", "source"], "F6 skips hidden fileList pane");
+  assert.equal(shortcutResults.f1Prevented, true, "F1 calls preventDefault()");
+  assert.equal(shortcutResults.modalOpened, true, "F1 opens #shortcutsOverlay");
+  assert.ok(shortcutResults.renderedKeys.length >= 20 && shortcutResults.renderedKeys.includes("F1") && shortcutResults.renderedKeys.includes("F6"), "shortcuts modal renders full KEYBOARD_SHORTCUTS table");
+  assert.deepEqual(shortcutResults.desktopOnlyIds, ["closeTab", "switchTabs"], "Ctrl/Cmd+W and Ctrl/Cmd+PageUp/PageDown carry desktop-only badge");
+  assert.equal(shortcutResults.titles.en, "Keyboard shortcuts");
+  assert.equal(shortcutResults.titles.ja, "キーボードショートカット");
+  assert.equal(shortcutResults.titles.de, "Tastenkombinationen");
+  assert.equal(shortcutResults.f6BlockedInModal, true, "F6 is blocked while modal is open");
+  assert.equal(shortcutResults.modalClosed, true, "Esc closes #shortcutsOverlay");
+  assert.equal(shortcutResults.restoredToSource, true, "Esc restores focus and selection in #source");
+  assert.ok(shortcutResults.paletteShortcuts.includes("Ctrl+S") && shortcutResults.paletteShortcuts.includes("Ctrl+P") && shortcutResults.paletteShortcuts.includes("F1"), `command palette badges come from KEYBOARD_SHORTCUTS: ${JSON.stringify(shortcutResults.paletteShortcuts)}`);
+  assert.equal(shortcutResults.openedFromPalette, true, "command palette opens #shortcutsOverlay");
+  console.log("OK Chromium F1 shortcuts modal, 13-language update, desktop-only badges, palette sync, and F6/Shift+F6 pane cycling");
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

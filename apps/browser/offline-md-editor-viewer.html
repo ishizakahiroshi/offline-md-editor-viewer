@@ -1935,6 +1935,109 @@
       font-size: calc(.775rem * var(--app-font-scale));
     }
 
+    .shortcuts-overlay {
+      z-index: 41;
+    }
+
+    .shortcuts-overlay[hidden] {
+      display: none;
+    }
+
+    .shortcuts-dialog {
+      width: min(680px, 100%);
+      max-height: min(820px, calc(100vh - 36px));
+      display: grid;
+      grid-template-rows: auto 1fr;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel-bg);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .shortcuts-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .shortcuts-title {
+      margin: 0;
+      color: var(--h-text);
+      font-size: calc(1rem * var(--app-font-scale));
+      line-height: 1.3;
+    }
+
+    .shortcuts-body {
+      overflow: auto;
+      padding: 14px 18px 18px;
+      color: var(--text);
+      font-size: calc(0.9rem * var(--app-font-scale));
+      line-height: 1.5;
+    }
+
+    .shortcuts-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .shortcuts-table th,
+    .shortcuts-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    .shortcuts-table th {
+      color: var(--h-text);
+      font-size: calc(0.84rem * var(--app-font-scale));
+      font-weight: 600;
+    }
+
+    .shortcuts-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .shortcuts-key-cell {
+      white-space: nowrap;
+      width: 1%;
+      padding-right: 16px;
+    }
+
+    .shortcuts-kbd {
+      display: inline-block;
+      padding: 2px 7px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--bg-elev);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: calc(0.82rem * var(--app-font-scale));
+      line-height: 1.4;
+    }
+
+    .shortcuts-action-cell {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+    }
+
+    .shortcuts-desktop-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--bg-elev);
+      color: var(--text);
+      font-size: calc(0.75rem * var(--app-font-scale));
+      line-height: 1.35;
+      white-space: nowrap;
+    }
+
     .markdown-table-wrap {
       position: relative;
       overflow: auto;
@@ -5435,6 +5538,31 @@
       </section>
     </div>
 
+    <div id="shortcutsOverlay" class="shortcuts-overlay modal-overlay" hidden>
+      <section class="shortcuts-dialog" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
+        <div class="shortcuts-header">
+          <h2 id="shortcutsTitle" class="shortcuts-title"></h2>
+          <button id="shortcutsCloseBtn" class="icon-btn" type="button" aria-label="Close">
+            <svg class="close-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+        <div class="shortcuts-body">
+          <table class="shortcuts-table">
+            <thead>
+              <tr>
+                <th id="shortcutsKeyHeading" scope="col"></th>
+                <th id="shortcutsActionHeading" scope="col"></th>
+              </tr>
+            </thead>
+            <tbody id="shortcutsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
     <div id="aboutOverlay" class="about-overlay modal-overlay" hidden>
       <section class="about-dialog" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
         <div class="about-header">
@@ -5736,7 +5864,7 @@
         <template id="tmpl-svg-icon-file">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
         </template>
-        <div id="fileList" class="file-list"></div>
+        <div id="fileList" class="file-list" tabindex="-1"></div>
         <div id="fileContextMenu" class="context-menu hidden" role="menu">
           <button id="newMarkdownFileMenuBtn" type="button" role="menuitem"></button>
           <button id="newFolderMenuBtn" type="button" role="menuitem"></button>
@@ -6112,6 +6240,12 @@
       const readmeTitle = document.getElementById("readmeTitle");
       const readmeCloseBtn = document.getElementById("readmeCloseBtn");
       const readmeBody = document.getElementById("readmeBody");
+      const shortcutsOverlay = document.getElementById("shortcutsOverlay");
+      const shortcutsTitle = document.getElementById("shortcutsTitle");
+      const shortcutsCloseBtn = document.getElementById("shortcutsCloseBtn");
+      const shortcutsKeyHeading = document.getElementById("shortcutsKeyHeading");
+      const shortcutsActionHeading = document.getElementById("shortcutsActionHeading");
+      const shortcutsTableBody = document.getElementById("shortcutsTableBody");
       const aboutBtn = document.getElementById("aboutBtn");
       const aboutButtonText = document.getElementById("aboutButtonText");
       const aboutOverlay = document.getElementById("aboutOverlay");
@@ -6394,6 +6528,36 @@ Open documents are listed as tabs above the editor. Click a tab to switch. Each 
 
 Right-clicking a tab, or an empty area of the tab row, opens a context menu for creating a new tab, closing tabs (this one, others, or those to the right), and copying the file name or path. The desktop app also adds an item there to open the file's folder in Explorer.
 
+## Keyboard Shortcuts
+
+Press \`F1\` (or choose \`Keyboard shortcuts\` in the command palette) to view this list inside the app. Shortcuts marked **Windows desktop only** are reserved by normal browser tabs.
+
+| Shortcut | Action |
+| --- | --- |
+| \`Ctrl/Cmd+K / Ctrl/Cmd+Shift+P\` | Command palette |
+| \`F1\` | Keyboard shortcuts |
+| \`F6\` | Move focus to next pane |
+| \`Shift+F6\` | Move focus to previous pane |
+| \`Ctrl/Cmd+S\` | Save |
+| \`Ctrl/Cmd+Shift+S\` | Save As |
+| \`Ctrl/Cmd+P\` | Print / PDF |
+| \`Ctrl/Cmd+F\` | Find |
+| \`Ctrl/Cmd+H / Ctrl/Cmd+R\` | Replace |
+| \`Enter\` | Next match (in find bar) |
+| \`Shift+Enter\` | Previous match (in find bar) |
+| \`Ctrl/Cmd+Z\` | Undo (in editor) |
+| \`Ctrl/Cmd+Y / Ctrl/Cmd+Shift+Z\` | Redo (in editor) |
+| \`Tab\` | Indent (in editor) |
+| \`Shift+Tab\` | Outdent (in editor) |
+| \`Esc → Tab\` | Leave editor with keyboard |
+| \`Ctrl+0\` | Reset pane text size to 100% |
+| \`Ctrl/Cmd+W\` | Close this tab *(Windows desktop only)* |
+| \`Ctrl/Cmd+PageUp / PageDown\` | Switch open document tabs *(Windows desktop only)* |
+| \`F2\` | Rename focused item (in folder list) |
+| \`Ctrl/Cmd+C\` | Copy focused item (in folder list) |
+| \`Ctrl/Cmd+V\` | Paste copied item (in folder list) |
+| \`Esc\` | Close topmost dialog, menu, bar, or focus mode |
+
 ## Use in the Browser
 
 Two options on the GitHub Releases page:
@@ -6647,6 +6811,36 @@ MathJax で Markdown プレビューに TeX 数式を表示できます。イン
 ソース・プレビューのヘッダーにある倍率ボタン（100%）をクリックすると、「−／100%に戻す／＋」で文字の大きさを変えられます。本文上の Ctrl＋ホイールでも10ポイント刻み（50〜200%）で調整できます。上に回すと拡大、下に回すと縮小し、Ctrl＋0で最後にポインターを置いた側、またはフォーカスした側を100%へ戻します。現在の倍率はヘッダーに常時表示し、再読み込みまで保持します。設定の「アプリ全体の文字サイズ」は画面全体に効き、その大きさを本文倍率の100%の基準にします。
 
 タブ、またはタブ列の空きを右クリックすると、新しいタブ・閉じる系（このタブ／他のタブ／右側のタブ）・コピー系（ファイル名／パス）のメニューが出ます。Desktop 版では、ファイルの場所をエクスプローラーで開く項目も出ます。
+
+## キーボードショートカット
+
+アプリ内で \`F1\` を押すか、コマンドパレットから「キーボードショートカット」を選ぶと同じ一覧を表示できます。**Windows 版のみ** の項目は、通常のブラウザタブではブラウザ側の操作に割り当てられています。
+
+| キー | 操作 |
+| --- | --- |
+| \`Ctrl/Cmd+K / Ctrl/Cmd+Shift+P\` | コマンドパレット |
+| \`F1\` | キーボードショートカット |
+| \`F6\` | 次の欄へフォーカスを移動 |
+| \`Shift+F6\` | 前の欄へフォーカスを移動 |
+| \`Ctrl/Cmd+S\` | 保存 |
+| \`Ctrl/Cmd+Shift+S\` | 別名で保存 |
+| \`Ctrl/Cmd+P\` | 印刷 / PDF |
+| \`Ctrl/Cmd+F\` | 検索 |
+| \`Ctrl/Cmd+H / Ctrl/Cmd+R\` | 置換 |
+| \`Enter\` | 次の一致へ（検索バー内） |
+| \`Shift+Enter\` | 前の一致へ（検索バー内） |
+| \`Ctrl/Cmd+Z\` | 元に戻す（編集欄） |
+| \`Ctrl/Cmd+Y / Ctrl/Cmd+Shift+Z\` | やり直し（編集欄） |
+| \`Tab\` | 字下げ（編集欄） |
+| \`Shift+Tab\` | 字下げを戻す（編集欄） |
+| \`Esc → Tab\` | キーボードで編集欄から出る |
+| \`Ctrl+0\` | 欄の文字倍率を 100% に戻す |
+| \`Ctrl/Cmd+W\` | このタブを閉じる *(Windows 版のみ)* |
+| \`Ctrl/Cmd+PageUp / PageDown\` | 開いているタブを切り替え *(Windows 版のみ)* |
+| \`F2\` | 選択中の項目名を変更（フォルダ一覧） |
+| \`Ctrl/Cmd+C\` | 選択中の項目をコピー（フォルダ一覧） |
+| \`Ctrl/Cmd+V\` | コピーした項目を貼り付け（フォルダ一覧） |
+| \`Esc\` | 最前面のダイアログ・メニュー・検索バー・集中表示を閉じる |
 
 ## ブラウザだけで使う
 
@@ -7635,6 +7829,26 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.cardVisibilityAria": ["Card visibility", "カード表示", "卡片顯示狀態", "卡片显示", "Visibilidad de tarjetas", "Karten-Sichtbarkeit", "카드 표시", "Visibilidade dos cartões", "Видимость карточек", "Hiển thị thẻ", "Visibilité des panneaux", "Visibilità schede", "Visibilitas kartu"],
         "ui.readmeTitle": ["How to use", "使い方", "使用說明", "使用说明", "Cómo usar", "Anleitung", "사용 방법", "Como usar", "Как использовать", "Cách sử dụng", "Mode d'emploi", "Come usare", "Cara menggunakan"],
         "ui.readmeButtonTitle": ["How to use (README)", "使い方（README）", "使用說明 (README)", "使用说明 (README)", "Cómo usar (README)", "Anleitung (README)", "사용 방법 (README)", "Como usar (README)", "Как использовать (README)", "Cách sử dụng (README)", "Mode d'emploi (README)", "Come usare (README)", "Cara menggunakan (README)"],
+        "ui.shortcutsTitle": ["Keyboard shortcuts", "キーボードショートカット", "鍵盤快速鍵", "键盘快捷键", "Atajos de teclado", "Tastenkombinationen", "키보드 단축키", "Atalhos de teclado", "Сочетания клавиш", "Phím tắt", "Raccourcis clavier", "Scorciatoie da tastiera", "Pintasan keyboard"],
+        "ui.shortcutsClose": ["Close keyboard shortcuts", "キーボードショートカットを閉じる", "關閉鍵盤快速鍵", "关闭键盘快捷键", "Cerrar atajos de teclado", "Tastenkombinationen schließen", "키보드 단축키 닫기", "Fechar atalhos de teclado", "Закрыть сочетания клавиш", "Đóng phím tắt", "Fermer les raccourcis clavier", "Chiudi scorciatoie da tastiera", "Tutup pintasan keyboard"],
+        "ui.shortcutKeyHeading": ["Shortcut", "キー", "快速鍵", "快捷键", "Atajo", "Tastenkürzel", "단축키", "Atalho", "Клавиши", "Phím tắt", "Raccourci", "Scorciatoia", "Pintasan"],
+        "ui.shortcutActionHeading": ["Action", "操作", "動作", "操作", "Acción", "Aktion", "동작", "Ação", "Действие", "Thao tác", "Action", "Azione", "Tindakan"],
+        "ui.shortcutDesktopOnly": ["Windows desktop only", "Windows 版のみ", "僅限 Windows 桌面版", "仅限 Windows 桌面版", "Solo escritorio Windows", "Nur Windows-Desktop", "Windows 데스크톱 전용", "Somente desktop Windows", "Только для Windows", "Chỉ trên bản Windows", "Windows bureau uniquement", "Solo desktop Windows", "Khusus desktop Windows"],
+        "ui.shortcutCyclePanes": ["Move focus to next pane", "次の欄へフォーカスを移動", "將焦點移至下一個窗格", "将焦点移至下一个窗格", "Mover el foco al panel siguiente", "Fokus zum nächsten Bereich bewegen", "다음 창으로 포커스 이동", "Mover foco para o próximo painel", "Перейти к следующей панели", "Chuyển tiêu điểm sang khung tiếp theo", "Déplacer le focus vers le volet suivant", "Sposta il focus al pannello successivo", "Pindah fokus ke panel berikutnya"],
+        "ui.shortcutCyclePanesReverse": ["Move focus to previous pane", "前の欄へフォーカスを移動", "將焦點移至上一個窗格", "将焦点移至上一个窗格", "Mover el foco al panel anterior", "Fokus zum vorherigen Bereich bewegen", "이전 창으로 포커스 이동", "Mover foco para o painel anterior", "Перейти к предыдущей панели", "Chuyển tiêu điểm sang khung trước", "Déplacer le focus vers le volet précédent", "Sposta il focus al pannello precedente", "Pindah fokus ke panel sebelumnya"],
+        "ui.shortcutFindNext": ["Next match (in find bar)", "次の一致へ（検索バー内）", "下一個符合項目（搜尋列內）", "下一个匹配项（搜索栏内）", "Siguiente coincidencia (en la barra de búsqueda)", "Nächster Treffer (in der Suchleiste)", "다음 일치 항목 (검색 막대)", "Próxima ocorrência (na barra de busca)", "Следующее совпадение (в поиске)", "Kết quả tiếp theo (trong thanh tìm kiếm)", "Occurrence suivante (dans la barre de recherche)", "Occorrenza successiva (nella barra di ricerca)", "Kecocokan berikutnya (di bilah cari)"],
+        "ui.shortcutFindPrev": ["Previous match (in find bar)", "前の一致へ（検索バー内）", "上一個符合項目（搜尋列內）", "上一个匹配项（搜索栏内）", "Coincidencia anterior (en la barra de búsqueda)", "Vorheriger Treffer (in der Suchleiste)", "이전 일치 항목 (검색 막대)", "Ocorrência anterior (na barra de busca)", "Предыдущее совпадение (в поиске)", "Kết quả trước (trong thanh tìm kiếm)", "Occurrence précédente (dans la barre de recherche)", "Occorrenza precedente (nella barra di ricerca)", "Kecocokan sebelumnya (di bilah cari)"],
+        "ui.shortcutUndo": ["Undo (in editor)", "元に戻す（編集欄）", "復原（編輯區）", "撤销（编辑区）", "Deshacer (en el editor)", "Rückgängig (im Editor)", "실행 취소 (편집기)", "Desfazer (no editor)", "Отменить (в редакторе)", "Hoàn tác (trong trình soạn thảo)", "Annuler (dans l'éditeur)", "Annulla (nell'editor)", "Urungkan (di editor)"],
+        "ui.shortcutRedo": ["Redo (in editor)", "やり直し（編集欄）", "重做（編輯區）", "重做（编辑区）", "Rehacer (en el editor)", "Wiederherstellen (im Editor)", "다시 실행 (편집기)", "Refazer (no editor)", "Повторить (в редакторе)", "Làm lại (trong trình soạn thảo)", "Rétablir (dans l'éditeur)", "Ripeti (nell'editor)", "Ulangi (di editor)"],
+        "ui.shortcutIndent": ["Indent (in editor)", "字下げ（編集欄）", "縮排（編輯區）", "缩进（编辑区）", "Aumentar sangría (en el editor)", "Einrücken (im Editor)", "들여쓰기 (편집기)", "Aumentar recuo (no editor)", "Увеличить отступ (в редакторе)", "Thụt lề (trong trình soạn thảo)", "Indenter (dans l'éditeur)", "Aumenta rientro (nell'editor)", "Indentasi (di editor)"],
+        "ui.shortcutOutdent": ["Outdent (in editor)", "字下げを戻す（編集欄）", "減少縮排（編輯區）", "减少缩进（编辑区）", "Reducir sangría (en el editor)", "Ausrücken (im Editor)", "내어쓰기 (편집기)", "Diminuir recuo (no editor)", "Уменьшить отступ (в редакторе)", "Giảm thụt lề (trong trình soạn thảo)", "Désindenter (dans l'éditeur)", "Riduci rientro (nell'editor)", "Kurangi indentasi (di editor)"],
+        "ui.shortcutLeaveEditor": ["Leave editor with keyboard", "キーボードで編集欄から出る", "以鍵盤離開編輯區", "用键盘离开编辑区", "Salir del editor con el teclado", "Editor per Tastatur verlassen", "키보드로 편집기 벗어나기", "Sair do editor pelo teclado", "Выйти из редактора с клавиатуры", "Rời khỏi trình soạn thảo bằng bàn phím", "Quitter l'éditeur au clavier", "Esci dall'editor da tastiera", "Keluar dari editor dengan keyboard"],
+        "ui.shortcutPaneZoomReset": ["Reset pane text size to 100%", "欄の文字倍率を 100% に戻す", "將窗格文字大小重設為 100%", "将窗格文字大小重置为 100%", "Restablecer el tamaño del texto del panel al 100%", "Textgröße des Bereichs auf 100% zurücksetzen", "창 글자 크기를 100%로 재설정", "Redefinir o tamanho do texto do painel para 100%", "Сбросить масштаб текста панели на 100%", "Đặt lại cỡ chữ khung về 100%", "Rétablir la taille du texte du volet à 100 %", "Ripristina la dimensione del testo del pannello al 100%", "Atur ulang ukuran teks panel ke 100%"],
+        "ui.shortcutSwitchTabs": ["Switch open document tabs", "開いているタブを切り替え", "切換開啟的文件分頁", "切换打开的文档标签页", "Cambiar entre pestañas de documentos abiertas", "Zwischen offenen Dokument-Tabs wechseln", "열린 문서 탭 전환", "Alternar abas de documentos abertas", "Переключать открытые вкладки документов", "Chuyển giữa các thẻ tài liệu đang mở", "Changer d'onglet de document ouvert", "Passa tra le schede dei documenti aperti", "Beralih tab dokumen yang terbuka"],
+        "ui.shortcutRenameEntry": ["Rename focused item (in folder list)", "選択中の項目名を変更（フォルダ一覧）", "重新命名焦點項目（資料夾清單）", "重命名焦点项（文件夹列表）", "Renombrar el elemento seleccionado (en la lista de carpetas)", "Ausgewähltes Element umbenennen (in der Ordnerliste)", "포커스된 항목 이름 바꾸기 (폴더 목록)", "Renomear item focado (na lista de pastas)", "Переименовать выбранный элемент (в списке папок)", "Đổi tên mục đang chọn (trong danh sách thư mục)", "Renommer l'élément sélectionné (dans la liste des dossiers)", "Rinomina l'elemento selezionato (nell'elenco cartelle)", "Ubah nama item yang fokus (di daftar folder)"],
+        "ui.shortcutCopyEntry": ["Copy focused item (in folder list)", "選択中の項目をコピー（フォルダ一覧）", "複製焦點項目（資料夾清單）", "复制焦点项（文件夹列表）", "Copiar el elemento seleccionado (en la lista de carpetas)", "Ausgewähltes Element kopieren (in der Ordnerliste)", "포커스된 항목 복사 (폴더 목록)", "Copiar item focado (na lista de pastas)", "Копировать выбранный элемент (в списке папок)", "Sao chép mục đang chọn (trong danh sách thư mục)", "Copier l'élément sélectionné (dans la liste des dossiers)", "Copia l'elemento selezionato (nell'elenco cartelle)", "Salin item yang fokus (di daftar folder)"],
+        "ui.shortcutPasteEntry": ["Paste copied item (in folder list)", "コピーした項目を貼り付け（フォルダ一覧）", "貼上複製的項目（資料夾清單）", "粘贴复制的项（文件夹列表）", "Pegar el elemento copiado (en la lista de carpetas)", "Kopiertes Element einfügen (in der Ordnerliste)", "복사한 항목 붙여넣기 (폴더 목록)", "Colar item copiado (na lista de pastas)", "Вставить скопированный элемент (в списке папок)", "Dán mục đã sao chép (trong danh sách thư mục)", "Coller l'élément copié (dans la liste des dossiers)", "Incolla l'elemento copiato (nell'elenco cartelle)", "Tempel item yang disalin (di daftar folder)"],
+        "ui.shortcutEscapeClose": ["Close topmost dialog, menu, bar, or focus mode", "最前面のダイアログ・メニュー・検索バー・集中表示を閉じる", "關閉最上層對話框、選單、搜尋列或專注模式", "关闭最上层对话框、菜单、搜索栏或专注模式", "Cerrar el diálogo, menú, barra o modo de concentración superior", "Obersten Dialog, Menü, Leiste oder Fokusmodus schließen", "맨 위 대화 상자, 메뉴, 막대 또는 집중 모드 닫기", "Fechar diálogo, menu, barra ou modo de foco superior", "Закрыть верхний диалог, меню, панель или режим фокуса", "Đóng hộp thoại, menu, thanh hoặc chế độ tập trung trên cùng", "Fermer la fenêtre, le menu, la barre ou le mode concentration au premier plan", "Chiudi finestra, menu, barra o modalità concentrazione in primo piano", "Tutup dialog, menu, bilah, atau mode fokus paling atas"],
         "ui.aboutTitle": ["About this app", "このアプリについて", "關於本應用程式", "关于此应用", "Acerca de esta app", "Über diese App", "이 앱 정보", "Sobre este app", "О приложении", "Giới thiệu ứng dụng", "À propos de cette application", "Informazioni sull'app", "Tentang aplikasi ini"],
         "ui.aboutButtonTitle": ["App info and licenses", "アプリ情報とライセンス", "應用程式資訊與授權", "应用信息与许可证", "Información de la app y licencias", "App-Info und Lizenzen", "앱 정보 및 라이선스", "Informações do app e licenças", "Информация и лицензии", "Thông tin ứng dụng và giấy phép", "Informations sur l'application et licences", "Info app e licenze", "Info aplikasi dan lisensi"],
         "ui.appMenuButtonTitle": ["Open app menu", "アプリメニューを開く", "開啟應用程式選單", "打开应用菜单", "Abrir menú de la app", "App-Menü öffnen", "앱 메뉴 열기", "Abrir menu do app", "Открыть меню приложения", "Mở menu ứng dụng", "Ouvrir le menu de l'application", "Apri menu app", "Buka menu aplikasi"],
@@ -9481,6 +9695,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         readmeButtonText.textContent = readmeButtonLabel;
         readmeTitle.textContent = readmeDialogTitle;
         renderAboutDialogText();
+        if (typeof renderShortcutsTable === "function") renderShortcutsTable();
         updateExternalLinkAvailability();
         setBtnLabel(openBtn, t("ui", "openBtn"), t("ui", "openBtn"));
         const folderTitleKey = isTauri ? "folderTitleDesktop" : "folderTitle";
@@ -25569,34 +25784,174 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return true;
       }
 
+      const KEYBOARD_SHORTCUTS = [
+        { id: "commandPalette", keys: "Ctrl/Cmd+K / Ctrl/Cmd+Shift+P", paletteShortcut: "Ctrl+K", commandId: null, group: "ui", labelKey: "commandPalette", desktopOnly: false },
+        { id: "shortcuts", keys: "F1", paletteShortcut: "F1", commandId: "shortcuts", group: "ui", labelKey: "shortcutsTitle", desktopOnly: false },
+        { id: "cyclePanes", keys: "F6", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutCyclePanes", desktopOnly: false },
+        { id: "cyclePanesReverse", keys: "Shift+F6", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutCyclePanesReverse", desktopOnly: false },
+        { id: "save", keys: "Ctrl/Cmd+S", paletteShortcut: "Ctrl+S", commandId: "save", group: "ui", labelKey: "cmdSave", desktopOnly: false },
+        { id: "saveAs", keys: "Ctrl/Cmd+Shift+S", paletteShortcut: "Ctrl+Shift+S", commandId: "saveAs", group: "ui", labelKey: "cmdSaveAs", desktopOnly: false },
+        { id: "printDocument", keys: "Ctrl/Cmd+P", paletteShortcut: "Ctrl+P", commandId: "printDocument", group: "preview", labelKey: "share.print", desktopOnly: false },
+        { id: "find", keys: "Ctrl/Cmd+F", paletteShortcut: "Ctrl+F", commandId: "find", group: "ui", labelKey: "cmdFind", desktopOnly: false },
+        { id: "replace", keys: "Ctrl/Cmd+H / Ctrl/Cmd+R", paletteShortcut: "Ctrl+H", commandId: "replace", group: "ui", labelKey: "cmdReplace", desktopOnly: false },
+        { id: "findNext", keys: "Enter", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutFindNext", desktopOnly: false },
+        { id: "findPrev", keys: "Shift+Enter", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutFindPrev", desktopOnly: false },
+        { id: "undo", keys: "Ctrl/Cmd+Z", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutUndo", desktopOnly: false },
+        { id: "redo", keys: "Ctrl/Cmd+Y / Ctrl/Cmd+Shift+Z", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutRedo", desktopOnly: false },
+        { id: "indent", keys: "Tab", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutIndent", desktopOnly: false },
+        { id: "outdent", keys: "Shift+Tab", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutOutdent", desktopOnly: false },
+        { id: "leaveEditor", keys: "Esc → Tab", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutLeaveEditor", desktopOnly: false },
+        { id: "paneZoomReset", keys: "Ctrl+0", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutPaneZoomReset", desktopOnly: false },
+        { id: "closeTab", keys: "Ctrl/Cmd+W", paletteShortcut: "", commandId: null, group: "ui", labelKey: "closeThisDocumentTab", desktopOnly: true },
+        { id: "switchTabs", keys: "Ctrl/Cmd+PageUp / PageDown", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutSwitchTabs", desktopOnly: true },
+        { id: "renameEntry", keys: "F2", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutRenameEntry", desktopOnly: false },
+        { id: "copyEntry", keys: "Ctrl/Cmd+C", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutCopyEntry", desktopOnly: false },
+        { id: "pasteEntry", keys: "Ctrl/Cmd+V", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutPasteEntry", desktopOnly: false },
+        { id: "escapeClose", keys: "Esc", paletteShortcut: "", commandId: null, group: "ui", labelKey: "shortcutEscapeClose", desktopOnly: false },
+      ];
+
+      function getCommandShortcut(commandId) {
+        const entry = KEYBOARD_SHORTCUTS.find((item) => item.commandId === commandId);
+        return entry ? entry.paletteShortcut : "";
+      }
+
+      function renderShortcutsTable() {
+        if (!shortcutsTitle || !shortcutsTableBody) return;
+        shortcutsTitle.textContent = t("ui", "shortcutsTitle");
+        if (shortcutsCloseBtn) setUiTooltip(shortcutsCloseBtn, t("ui", "shortcutsClose"));
+        if (shortcutsKeyHeading) shortcutsKeyHeading.textContent = t("ui", "shortcutKeyHeading");
+        if (shortcutsActionHeading) shortcutsActionHeading.textContent = t("ui", "shortcutActionHeading");
+        shortcutsTableBody.replaceChildren();
+        for (const item of KEYBOARD_SHORTCUTS) {
+          const tr = document.createElement("tr");
+          tr.dataset.shortcutId = item.id;
+          const keyTd = document.createElement("td");
+          keyTd.className = "shortcuts-key-cell";
+          const kbd = document.createElement("kbd");
+          kbd.className = "shortcuts-kbd";
+          kbd.textContent = item.keys;
+          keyTd.appendChild(kbd);
+          const actionTd = document.createElement("td");
+          const actionWrap = document.createElement("div");
+          actionWrap.className = "shortcuts-action-cell";
+          const labelSpan = document.createElement("span");
+          const effectiveKey = item.id === "save" && !supportsFsAccess ? "download" : item.labelKey;
+          labelSpan.textContent = t(item.group, effectiveKey);
+          actionWrap.appendChild(labelSpan);
+          if (item.desktopOnly) {
+            const badge = document.createElement("span");
+            badge.className = "shortcuts-desktop-badge";
+            badge.dataset.desktopOnly = "true";
+            badge.textContent = t("ui", "shortcutDesktopOnly");
+            actionWrap.appendChild(badge);
+          }
+          actionTd.appendChild(actionWrap);
+          tr.appendChild(keyTd);
+          tr.appendChild(actionTd);
+          shortcutsTableBody.appendChild(tr);
+        }
+      }
+
+      function openShortcutsDialog() {
+        closeAppMenu(false);
+        renderShortcutsTable();
+        openModalOverlay(shortcutsOverlay, { initialFocus: shortcutsCloseBtn });
+      }
+
+      function closeShortcutsDialog() {
+        closeModalOverlay(shortcutsOverlay);
+      }
+
+      if (shortcutsCloseBtn) {
+        shortcutsCloseBtn.addEventListener("click", closeShortcutsDialog);
+      }
+      if (shortcutsOverlay) {
+        shortcutsOverlay.addEventListener("click", (e) => {
+          if (e.target === shortcutsOverlay) closeShortcutsDialog();
+        });
+      }
+
+      function getVisibleCyclePanes() {
+        const candidates = [
+          { id: "fileList", panel: fileListPanel, visible: !zenActive && cardVisibility.fileList },
+          { id: "source", panel: editorPanel, visible: cardVisibility.source },
+          { id: "preview", panel: previewPanel, visible: cardVisibility.preview },
+        ];
+        return candidates.filter((pane) => (
+          pane.visible
+          && pane.panel
+          && !pane.panel.hidden
+          && !pane.panel.classList.contains("hidden")
+          && !pane.panel.classList.contains("panel-hidden")
+          && pane.panel.getClientRects().length > 0
+        ));
+      }
+
+      function focusCyclePane(paneId) {
+        if (paneId === "fileList") {
+          const activeRow =
+            fileList.querySelector(".file-list-item.active")
+            || (dirState.entryPath ? fileList.querySelector(`.file-list-item[data-path="${CSS.escape(dirState.entryPath)}"]`) : null)
+            || fileList.querySelector(".file-list-item, .file-list-dir");
+          const target = activeRow || fileList;
+          if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
+          return;
+        }
+        if (paneId === "source") {
+          if (source && typeof source.focus === "function") source.focus({ preventScroll: true });
+          return;
+        }
+        if (paneId === "preview") {
+          if (preview && typeof preview.focus === "function") preview.focus({ preventScroll: true });
+        }
+      }
+
+      function cyclePaneFocus(reverse = false) {
+        const visiblePanes = getVisibleCyclePanes();
+        if (!visiblePanes.length) return false;
+        const active = document.activeElement;
+        const currentIdx = visiblePanes.findIndex((pane) => active && pane.panel.contains(active));
+        let nextPane;
+        if (currentIdx === -1) {
+          const sourcePane = visiblePanes.find((pane) => pane.id === "source");
+          nextPane = sourcePane || visiblePanes[reverse ? visiblePanes.length - 1 : 0];
+        } else {
+          const step = reverse ? -1 : 1;
+          nextPane = visiblePanes[(currentIdx + step + visiblePanes.length) % visiblePanes.length];
+        }
+        focusCyclePane(nextPane.id);
+        return true;
+      }
+
       function getCommandPaletteCommands() {
         return [
-          { id: "new", label: t("ui", "cmdNew"), shortcut: "", run: () => newBtn.click() },
-          { id: "open", label: t("ui", "cmdOpen"), shortcut: "", run: () => openBtn.click() },
-          { id: "folder", label: t("ui", "cmdFolder"), shortcut: "", run: () => folderBtn.click() },
-          { id: "save", label: t("ui", supportsFsAccess ? "cmdSave" : "download"), shortcut: "Ctrl+S", run: () => { if (!saveBtn.disabled) saveBtn.click(); } },
-          { id: "saveAs", label: t("ui", "cmdSaveAs"), shortcut: "Ctrl+Shift+S", run: () => { if (!saveAsBtn.disabled) saveAsBtn.click(); } },
-          ...(canUndoLastSave() ? [{ id: "undoSave", label: t("ui", "undoSave"), shortcut: "", run: () => undoLastSave() }] : []),
-          { id: "find", label: t("ui", "cmdFind"), shortcut: "Ctrl+F", run: () => openFindBar(false) },
-          { id: "replace", label: t("ui", "cmdReplace"), shortcut: "Ctrl+H", run: () => openFindBar(true) },
-          { id: "folderSearch", label: t("ui", "readingSearch"), shortcut: "", run: openReadingSearch },
-          { id: "bookmarks", label: t("ui", "readingBookmarks"), shortcut: "", run: displayReadingBookmarks },
-          { id: "outline", label: t("ui", "cmdOutline"), shortcut: "", run: () => toggleOutline() },
-          { id: "zen", label: t("ui", "cmdZen"), shortcut: "", run: () => toggleZenMode() },
-          { id: "toggleMode", label: t("ui", "cmdToggleMode"), shortcut: "", run: () => toggleEditReadMode() },
-          { id: "toggleWrap", label: t("ui", "cmdToggleWrap"), shortcut: "", run: () => { wrapEnabled = !wrapEnabled; applyWrapMode(); } },
-          { id: "table", label: editingText("table"), shortcut: "", run: () => runEditingAction(openCellEditor) },
-          { id: "history", label: editingText("history"), shortcut: "", run: () => runEditingAction(openVersionHistory) },
-          { id: "insertPng", label: editingText("image"), shortcut: "", run: () => runEditingAction(() => openImageInsertion()) },
-          { id: "diff", label: t("ui", "cmdDiff"), shortcut: "", run: () => openDiffView() },
-          { id: "recent", label: t("ui", "cmdRecent"), shortcut: "", run: () => openRecentFiles() },
-          { id: "checkLinks", label: t("preview", "share.links"), shortcut: "", run: openSharingLinks },
-          { id: "printDocument", label: t("preview", "share.print"), shortcut: "", run: openSharingPrint },
-          { id: "themeDark", label: t("ui", "cmdThemeDark"), shortcut: "", run: () => applyTheme("dark") },
-          { id: "themeBlue", label: t("ui", "cmdThemeBlue"), shortcut: "", run: () => applyTheme("blue") },
-          { id: "themeLight", label: t("ui", "cmdThemeLight"), shortcut: "", run: () => applyTheme("light") },
-          { id: "toggleFileList", label: t("ui", "cmdToggleFileList"), shortcut: "", run: () => setCardVisibility("fileList", !cardVisibility.fileList) },
-          { id: "togglePreview", label: t("ui", "cmdTogglePreview"), shortcut: "", run: () => setCardVisibility("preview", !cardVisibility.preview) },
+          { id: "new", label: t("ui", "cmdNew"), shortcut: getCommandShortcut("new"), run: () => newBtn.click() },
+          { id: "open", label: t("ui", "cmdOpen"), shortcut: getCommandShortcut("open"), run: () => openBtn.click() },
+          { id: "folder", label: t("ui", "cmdFolder"), shortcut: getCommandShortcut("folder"), run: () => folderBtn.click() },
+          { id: "save", label: t("ui", supportsFsAccess ? "cmdSave" : "download"), shortcut: getCommandShortcut("save"), run: () => { if (!saveBtn.disabled) saveBtn.click(); } },
+          { id: "saveAs", label: t("ui", "cmdSaveAs"), shortcut: getCommandShortcut("saveAs"), run: () => { if (!saveAsBtn.disabled) saveAsBtn.click(); } },
+          ...(canUndoLastSave() ? [{ id: "undoSave", label: t("ui", "undoSave"), shortcut: getCommandShortcut("undoSave"), run: () => undoLastSave() }] : []),
+          { id: "find", label: t("ui", "cmdFind"), shortcut: getCommandShortcut("find"), run: () => openFindBar(false) },
+          { id: "replace", label: t("ui", "cmdReplace"), shortcut: getCommandShortcut("replace"), run: () => openFindBar(true) },
+          { id: "folderSearch", label: t("ui", "readingSearch"), shortcut: getCommandShortcut("folderSearch"), run: openReadingSearch },
+          { id: "bookmarks", label: t("ui", "readingBookmarks"), shortcut: getCommandShortcut("bookmarks"), run: displayReadingBookmarks },
+          { id: "outline", label: t("ui", "cmdOutline"), shortcut: getCommandShortcut("outline"), run: () => toggleOutline() },
+          { id: "zen", label: t("ui", "cmdZen"), shortcut: getCommandShortcut("zen"), run: () => toggleZenMode() },
+          { id: "toggleMode", label: t("ui", "cmdToggleMode"), shortcut: getCommandShortcut("toggleMode"), run: () => toggleEditReadMode() },
+          { id: "toggleWrap", label: t("ui", "cmdToggleWrap"), shortcut: getCommandShortcut("toggleWrap"), run: () => { wrapEnabled = !wrapEnabled; applyWrapMode(); } },
+          { id: "table", label: editingText("table"), shortcut: getCommandShortcut("table"), run: () => runEditingAction(openCellEditor) },
+          { id: "history", label: editingText("history"), shortcut: getCommandShortcut("history"), run: () => runEditingAction(openVersionHistory) },
+          { id: "insertPng", label: editingText("image"), shortcut: getCommandShortcut("insertPng"), run: () => runEditingAction(() => openImageInsertion()) },
+          { id: "diff", label: t("ui", "cmdDiff"), shortcut: getCommandShortcut("diff"), run: () => openDiffView() },
+          { id: "recent", label: t("ui", "cmdRecent"), shortcut: getCommandShortcut("recent"), run: () => openRecentFiles() },
+          { id: "checkLinks", label: t("preview", "share.links"), shortcut: getCommandShortcut("checkLinks"), run: openSharingLinks },
+          { id: "printDocument", label: t("preview", "share.print"), shortcut: getCommandShortcut("printDocument"), run: openSharingPrint },
+          { id: "shortcuts", label: t("ui", "shortcutsTitle"), shortcut: getCommandShortcut("shortcuts"), run: openShortcutsDialog },
+          { id: "themeDark", label: t("ui", "cmdThemeDark"), shortcut: getCommandShortcut("themeDark"), run: () => applyTheme("dark") },
+          { id: "themeBlue", label: t("ui", "cmdThemeBlue"), shortcut: getCommandShortcut("themeBlue"), run: () => applyTheme("blue") },
+          { id: "themeLight", label: t("ui", "cmdThemeLight"), shortcut: getCommandShortcut("themeLight"), run: () => applyTheme("light") },
+          { id: "toggleFileList", label: t("ui", "cmdToggleFileList"), shortcut: getCommandShortcut("toggleFileList"), run: () => setCardVisibility("fileList", !cardVisibility.fileList) },
+          { id: "togglePreview", label: t("ui", "cmdTogglePreview"), shortcut: getCommandShortcut("togglePreview"), run: () => setCardVisibility("preview", !cardVisibility.preview) },
         ];
       }
 
@@ -25810,6 +26165,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             || !promptOverlay.hidden
             || !licenseTextsOverlay.hidden
             || !aboutOverlay.hidden
+            || !shortcutsOverlay.hidden
             || !readmeOverlay.hidden
             || !commandPaletteOverlay.hidden
             || !diffOverlay.hidden
@@ -25828,6 +26184,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (!promptOverlay.hidden) { closeTextPrompt(null); return; }
           if (!licenseTextsOverlay.hidden) { closeLicenseTextsDialog(); return; }
           if (!aboutOverlay.hidden) { closeAboutDialog(); return; }
+          if (!shortcutsOverlay.hidden) { closeShortcutsDialog(); return; }
           if (!readmeOverlay.hidden) { closeReadmeDialog(); return; }
           if (!commandPaletteOverlay.hidden) { closeCommandPalette(); return; }
           if (!diffOverlay.hidden) { closeDiffView(); return; }
@@ -25861,9 +26218,33 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             ) {
               e.preventDefault();
             }
-          } else if (e.key === "F2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+          } else if (e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
             e.preventDefault();
+            if (!isAnyNativeDialogOpen() && !shortcutsOverlay.hidden) {
+              const top = modalOverlayStack.length ? modalOverlayStack[modalOverlayStack.length - 1].overlay : null;
+              if (!top || top === shortcutsOverlay) {
+                closeShortcutsDialog();
+                return;
+              }
+            }
+          } else if ((e.key === "F2" && !e.shiftKey) || e.key === "F6") {
+            if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+              e.preventDefault();
+            }
           }
+          return;
+        }
+        // --- F1: keyboard shortcuts reference dialog ---
+        if (e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+          e.preventDefault();
+          openShortcutsDialog();
+          return;
+        }
+        // --- F6 / Shift+F6: cycle keyboard focus across visible panes ---
+        if (e.key === "F6" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          if (e.isComposing || sourceIsComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          cyclePaneFocus(e.shiftKey);
           return;
         }
         // --- Ctrl/Cmd+P: print the rendered Markdown, not the editor UI ---

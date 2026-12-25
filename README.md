@@ -108,6 +108,36 @@ Open documents are listed as tabs above the editor. Click a tab to switch. Each 
 
 Right-clicking a tab, or an empty area of the tab row, opens a context menu for creating a new tab, closing tabs (this one, others, or those to the right), and copying the file name or path. The desktop app also adds an item there to open the file's folder in Explorer.
 
+## Keyboard Shortcuts
+
+Press `F1` (or choose `Keyboard shortcuts` in the command palette) to view this list inside the app. Shortcuts marked **Windows desktop only** are reserved by normal browser tabs.
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl/Cmd+K / Ctrl/Cmd+Shift+P` | Command palette |
+| `F1` | Keyboard shortcuts |
+| `F6` | Move focus to next pane |
+| `Shift+F6` | Move focus to previous pane |
+| `Ctrl/Cmd+S` | Save |
+| `Ctrl/Cmd+Shift+S` | Save As |
+| `Ctrl/Cmd+P` | Print / PDF |
+| `Ctrl/Cmd+F` | Find |
+| `Ctrl/Cmd+H / Ctrl/Cmd+R` | Replace |
+| `Enter` | Next match (in find bar) |
+| `Shift+Enter` | Previous match (in find bar) |
+| `Ctrl/Cmd+Z` | Undo (in editor) |
+| `Ctrl/Cmd+Y / Ctrl/Cmd+Shift+Z` | Redo (in editor) |
+| `Tab` | Indent (in editor) |
+| `Shift+Tab` | Outdent (in editor) |
+| `Esc → Tab` | Leave editor with keyboard |
+| `Ctrl+0` | Reset pane text size to 100% |
+| `Ctrl/Cmd+W` | Close this tab *(Windows desktop only)* |
+| `Ctrl/Cmd+PageUp / PageDown` | Switch open document tabs *(Windows desktop only)* |
+| `F2` | Rename focused item (in folder list) |
+| `Ctrl/Cmd+C` | Copy focused item (in folder list) |
+| `Ctrl/Cmd+V` | Paste copied item (in folder list) |
+| `Esc` | Close topmost dialog, menu, bar, or focus mode |
+
 ## Use in the Browser
 
 Two options on the [GitHub Releases](https://github.com/ishizakahiroshi/offline-md-editor-viewer/releases) page:

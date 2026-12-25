@@ -53,6 +53,7 @@ const SAME_AS_ENGLISH = {
   "ui.viewSource": ["fr"],
   "ui.densityStandard": ["de", "fr", "it"],
   "ui.densityCompact": ["fr"],
+  "ui.shortcutActionHeading": ["fr"],
   "about.version": ["de", "fr"],
   "about.repoLink": ["de", "vi", "it"],
   "about.releaseLink": ["de"]

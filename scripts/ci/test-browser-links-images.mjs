@@ -697,9 +697,15 @@ try {
       const src = document.getElementById("source");
       src.value += " ";
       src.dispatchEvent(new Event("input", { bubbles: true }));
-      await wait(260);
-      const imgEl = document.querySelector("#preview img");
-      const imgLoadedAfterNarrow = !!(imgEl && imgEl.getAttribute("src") && imgEl.getAttribute("src").startsWith("blob:"));
+      let imgLoadedAfterNarrow = false;
+      for (let i = 0; i < 40; i++) {
+        await wait(25);
+        const imgEl = document.querySelector("#preview img");
+        if (imgEl && (imgEl.getAttribute("src") || "").startsWith("blob:")) {
+          imgLoadedAfterNarrow = true;
+          break;
+        }
+      }
 
       // 4. Click another folder ('other') in file list -> then click [Collapsed](notes/target.md) -> opens target.md & expands notes!
       document.querySelector('.file-list-dir[data-path="other"]').click();

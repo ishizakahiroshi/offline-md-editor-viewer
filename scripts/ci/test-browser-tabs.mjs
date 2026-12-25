@@ -120,7 +120,61 @@ assert.ok(html.includes("空のままの無題タブがあれば、それを再�
   assert.equal(ctx.api.isUntouchedEmptyUntitledDocument({ ...u1Again, directoryEntryPath: "sub/a.md" }), false, "folder-linked tab not reusable");
 }
 
-console.log("OK static & VM tab neighbor, untitled numbering, and reuse contracts");
+// --- 2b. VM unit tests: grapheme-safe middle-ellipsis splitting (20 names + emoji + combining marks) ---
+{
+  const ctx = vm.createContext({ Intl, Array, String, Math, Object });
+  const code = [
+    "const FILENAME_TAIL_GRAPHEMES = 14;",
+    "const FILENAME_SPLIT_MIN_GRAPHEMES = 18;",
+    "let graphemeSegmenter = null;",
+    extractFunction("splitGraphemes"),
+    extractFunction("splitMiddleEllipsisFilename"),
+    extractFunction("formatMiddleEllipsisOptionLabel"),
+  ].join("\n");
+  vm.runInContext(
+    `${code}\nthis.api = { splitGraphemes, splitMiddleEllipsisFilename, formatMiddleEllipsisOptionLabel };`,
+    ctx
+  );
+
+  const longNames = [
+    "2026年度_町内会_定例議事録_配布資料一式_第01回_最終版.md",
+    "2026年度_町内会_定例議事録_配布資料一式_第02回_最終版.md",
+    "project_architecture_specification_revision_2026_q4_final_v12.md",
+    "quarterly_financial_summary_report_apac_region_2026_october_03.md",
+    "meeting_notes_with_product_design_engineering_sync_2026_12_25.md",
+    "日本語のとても長いファイル名テストケース番号その06_確定稿.md",
+    "alpha_beta_gamma_delta_epsilon_zeta_eta_theta_iota_kappa_07.md",
+    "release_checklist_desktop_windows_portable_package_build_08.md",
+    "offline_markdown_editor_viewer_regression_suite_fixture_09.md",
+    "very_long_filename_containing_emoji_👨‍👩‍👧‍👦_family_10.md",
+    "flag_sequence_test_🇯🇵🇺🇸🇬🇧🇫🇷🇩🇪_country_codes_11.md",
+    "combining_nfd_か\u3099き\u3099く\u3099け\u3099こ\u3099_は\u309aひ\u309a_12.md",
+    "latin_combining_re\u0301sume\u0301_cafe\u0301_nai\u0308ve_cooperate_13.md",
+    "boundary_emoji_right_at_tail_split_xxxxxxxxxxxx_👨‍👩‍👧‍👦_14.md",
+    "boundary_nfd_right_at_tail_split_xxxxxxxxxxxxxxx_か\u3099_15.md",
+    "cyrillic_документация_по_архитектуре_проекта_версия_16.md",
+    "korean_프로젝트_회의록_최종_검토_문서_버전_17_최종본.md",
+    "vietnamese_tai_lieu_huong_dan_su_dung_phan_mem_phien_ban_18.md",
+    "german_entwurfsdokument_fuer_die_benutzeroberflaeche_nr_19.md",
+    "french_documentation_technique_complete_version_finale_20.md",
+  ];
+  assert.equal(longNames.length, 20, "test covers 20 long filenames");
+  for (const name of longNames) {
+    const { head, tail } = ctx.api.splitMiddleEllipsisFilename(name);
+    assert.equal(head + tail, name, `concatenation restores exact filename: ${name}`);
+    assert.ok(head.length > 0 && tail.length > 0, `long name splits into head and tail: ${name}`);
+    // Must never start tail with a lone surrogate, combining mark, ZWJ, or variation selector
+    assert.doesNotMatch(tail, /^[\u0300-\u036f\u3099\u309a\u200d\ufe0f\udc00-\udfff]/, `tail does not split grapheme: ${name}`);
+    assert.doesNotMatch(head, /[\ud800-\udbff]$/, `head does not end with lone high surrogate: ${name}`);
+    const opt = ctx.api.formatMiddleEllipsisOptionLabel(name);
+    assert.ok(opt.includes("…") && opt.endsWith(tail), `option format uses head…tail for ${name}`);
+  }
+  const shortRes = ctx.api.splitMiddleEllipsisFilename("README.md");
+  assert.equal(shortRes.head, "README.md", "short filename stays intact in head");
+  assert.equal(shortRes.tail, "", "short filename is not split");
+}
+
+console.log("OK static & VM tab neighbor, untitled numbering, reuse, and middle-ellipsis contracts");
 
 // --- 3. Optional headless Chromium behavioral tests ---
 function parseChromiumArg() {
@@ -468,6 +522,177 @@ try {
   assert.equal(stripResults.visibleAfterDropdown, true, "tab dropdown selection keeps active tab visible");
   assert.equal(stripResults.pageScrollY, 0, "tab strip scrolling does not scroll window");
   console.log("OK tab close right-then-left neighbor and 16-tab strip visibility");
+
+  // Scenario C: Middle-ellipsis visibility in XL font on inactive unsaved tab and 180px depth-3 file list row
+  const longDirHeadScript = `
+(() => {
+  try { Object.defineProperty(window, "indexedDB", { value: undefined, configurable: true }); } catch {}
+  window.__NEXT_FILES__ = [];
+  window.__MAKE_HANDLE__ = (name, text) => {
+    const bytes = new TextEncoder().encode(text);
+    const h = {
+      kind: "file",
+      name,
+      async isSameEntry(other) { return other === h; },
+      async queryPermission() { return "granted"; },
+      async requestPermission() { return "granted"; },
+      async getFile() {
+        return {
+          name,
+          size: bytes.length,
+          type: "text/markdown",
+          lastModified: Date.now(),
+          async arrayBuffer() { return bytes.slice().buffer; },
+          async text() { return text; },
+        };
+      },
+    };
+    return h;
+  };
+  window.showOpenFilePicker = async () => window.__NEXT_FILES__.shift() || [];
+  window.showSaveFilePicker = async () => { throw new Error("unused in test"); };
+  const deepName = "2026年度_町内会_議事録_総会資料_第03回_最終版.md";
+  const makeDir = (name, children) => ({
+    kind: "directory",
+    name,
+    async requestPermission() { return "granted"; },
+    async queryPermission() { return "granted"; },
+    async *values() { for (const c of children) yield c; },
+  });
+  const deepRoot = makeDir("root", [
+    makeDir("level1_folder_long_name", [
+      makeDir("level2_folder_long_name", [
+        window.__MAKE_HANDLE__(deepName, "# Deep\\n"),
+      ]),
+    ]),
+  ]);
+  window.showDirectoryPicker = async () => deepRoot;
+})();
+`;
+  const ellipsisResults = runChromiumScenario(
+    "middle-ellipsis-visibility",
+    async () => {
+      const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+      const openBtn = document.getElementById("openBtn");
+      const src = document.getElementById("source");
+      const fontSelect = document.getElementById("fontSizeSelect");
+      const long1 = "2026年度_町内会_議事録_総会資料_第01回_最終版.md";
+      const long2 = "2026年度_町内会_議事録_総会資料_第02回_最終版.md";
+      const deepName = "2026年度_町内会_議事録_総会資料_第03回_最終版.md";
+      const deepPath = `level1_folder_long_name/level2_folder_long_name/${deepName}`;
+
+      const activeName = () => document.querySelector("#documentTabs .document-tab.is-active .document-tab-name")?.textContent || "";
+
+      // Open two long-named docs
+      window.__NEXT_FILES__.push([window.__MAKE_HANDLE__(long1, "# 1\n")]);
+      openBtn.click();
+      for (let i = 0; i < 40 && activeName() !== long1; i++) await wait(20);
+
+      // Mark long1 unsaved so it displays the ● indicator
+      const modeToggle = document.getElementById("modeToggle");
+      if (!modeToggle.checked) {
+        modeToggle.checked = true;
+        modeToggle.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(25);
+      }
+      src.value = "# 1 edited\n";
+      src.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(25);
+
+      window.__NEXT_FILES__.push([window.__MAKE_HANDLE__(long2, "# 2\n")]);
+      openBtn.click();
+      for (let i = 0; i < 40 && activeName() !== long2; i++) await wait(20);
+
+      // Switch App font size to Extra Large (xlarge)
+      fontSelect.value = "xlarge";
+      fontSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(40);
+
+      function isLastNGraphemesVisible(nameContainer, count) {
+        const tailTextEl = nameContainer.querySelector(".middle-ellipsis-tail-text");
+        if (!tailTextEl || !tailTextEl.firstChild) return { ok: false, reason: "missing tail text" };
+        const textNode = tailTextEl.firstChild;
+        const fullTail = textNode.nodeValue || "";
+        const segs = Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(fullTail));
+        const startOffset = segs.length >= count ? segs[segs.length - count].index : 0;
+        const range = document.createRange();
+        range.setStart(textNode, startOffset);
+        range.setEnd(textNode, fullTail.length);
+        const charRect = range.getBoundingClientRect();
+        const boxRect = nameContainer.getBoundingClientRect();
+        const ok = charRect.width > 0
+          && charRect.left >= boxRect.left - 1
+          && charRect.right <= boxRect.right + 1;
+        return {
+          ok,
+          tailSlice: fullTail.slice(startOffset),
+          charRect: { l: Math.round(charRect.left), r: Math.round(charRect.right), w: Math.round(charRect.width) },
+          boxRect: { l: Math.round(boxRect.left), r: Math.round(boxRect.right), w: Math.round(boxRect.width) },
+        };
+      }
+
+      // Check inactive unsaved tab (long1) under xlarge font
+      const tabs = Array.from(document.querySelectorAll("#documentTabs .document-tab"));
+      const tab1 = tabs.find((t) => t.querySelector(".document-tab-name")?.textContent === long1);
+      const tab2 = tabs.find((t) => t.classList.contains("is-active"));
+      const inactiveTabDirty = !!tab1.querySelector(".document-tab-dirty");
+      const inactiveTabLast6 = isLastNGraphemesVisible(tab1.querySelector(".document-tab-name"), 6);
+      const activeTabMaxWidth = getComputedStyle(tab2).maxWidth;
+      const headerFullText = document.getElementById("currentFileName").textContent;
+      const tab1Title = tab1.title;
+      const option1Text = Array.from(document.getElementById("documentTabList").options).find((o) => o.textContent.includes("第01回"))?.textContent || "";
+
+      // Open nested folder, expand to 3rd tier (depth 2), narrow fileListPanel to 180px
+      document.getElementById("folderBtn").click();
+      await wait(30);
+      const ackBtn = document.getElementById("statusAckBtn");
+      if (ackBtn && !ackBtn.closest("[hidden]")) ackBtn.click();
+      for (let i = 0; i < 40 && !document.querySelector('.file-list-dir[data-path="level1_folder_long_name"]'); i++) await wait(25);
+
+      const fileListPanel = document.getElementById("fileListPanel");
+      fileListPanel.style.width = "180px";
+      fileListPanel.style.minWidth = "180px";
+      fileListPanel.style.maxWidth = "180px";
+      document.querySelector('.file-list-dir[data-path="level1_folder_long_name"]').click();
+      for (let i = 0; i < 40 && !document.querySelector('.file-list-dir[data-path="level1_folder_long_name/level2_folder_long_name"]'); i++) await wait(25);
+      document.querySelector('.file-list-dir[data-path="level1_folder_long_name/level2_folder_long_name"]').click();
+      for (let i = 0; i < 40 && !document.querySelector(`.file-list-item[data-path="${deepPath}"]`); i++) await wait(25);
+      await wait(30);
+
+      const deepRow = document.querySelector(`.file-list-item[data-path="${deepPath}"]`);
+      const deepRowLast6 = isLastNGraphemesVisible(deepRow.querySelector(".file-list-name"), 6);
+      const deepRowTitle = deepRow.title;
+      const deepRowFullText = deepRow.querySelector(".file-list-name").textContent;
+
+      return {
+        inactiveTabDirty,
+        inactiveTabLast6,
+        activeTabMaxWidth,
+        headerFullText,
+        tab1Title,
+        option1Text,
+        deepRowLast6,
+        deepRowTitle,
+        deepRowFullText,
+        long1,
+        long2,
+        deepName,
+        deepPath,
+      };
+    },
+    { windowSize: "1280,800", headScript: longDirHeadScript }
+  );
+
+  assert.equal(ellipsisResults.inactiveTabDirty, true, "inactive tab has unsaved marker");
+  assert.equal(ellipsisResults.inactiveTabLast6.ok, true, `XL inactive unsaved tab keeps last 6 chars visible: ${JSON.stringify(ellipsisResults.inactiveTabLast6)}`);
+  assert.equal(ellipsisResults.activeTabMaxWidth, "380px", "active tab max-width widened to 380px");
+  assert.equal(ellipsisResults.headerFullText, ellipsisResults.long2, "#currentFileName textContent stays exact full filename");
+  assert.equal(ellipsisResults.tab1Title, ellipsisResults.long1, "tab tooltip keeps full filename");
+  assert.ok(ellipsisResults.option1Text.includes("…") && ellipsisResults.option1Text.includes("第01回_最終版.md"), `tab dropdown option uses middle ellipsis: ${ellipsisResults.option1Text}`);
+  assert.equal(ellipsisResults.deepRowLast6.ok, true, `180px depth-3 XL file-list row keeps last 6 chars visible: ${JSON.stringify(ellipsisResults.deepRowLast6)}`);
+  assert.equal(ellipsisResults.deepRowTitle, ellipsisResults.deepPath, "file-list row tooltip keeps full path");
+  assert.equal(ellipsisResults.deepRowFullText, ellipsisResults.deepName, "file-list row textContent stays exact full filename");
+  console.log("OK middle-ellipsis visibility in XL inactive unsaved tab and 180px depth-3 file list");
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

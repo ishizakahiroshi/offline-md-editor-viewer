@@ -319,6 +319,7 @@
     }
 
     .document-tab.is-active {
+      max-width: 380px;
       border-color: var(--line);
       border-bottom-color: var(--toolbar-bg);
       background: var(--panel-bg);
@@ -367,6 +368,41 @@
       font-family: var(--mono-font);
       font-size: calc(0.78rem * var(--app-font-scale));
       font-weight: 700;
+    }
+
+    .middle-ellipsis-name,
+    .document-tab-name.middle-ellipsis-name,
+    .file-list-name.middle-ellipsis-name,
+    #currentFileName.middle-ellipsis-name {
+      display: flex;
+      align-items: baseline;
+      justify-content: flex-start;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: clip;
+    }
+
+    .middle-ellipsis-head {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .middle-ellipsis-tail {
+      flex: 0 0 auto;
+      display: inline-flex;
+      justify-content: flex-end;
+      max-width: 100%;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    .middle-ellipsis-tail-text {
+      flex: 0 0 auto;
+      white-space: nowrap;
     }
 
     .document-tab-dirty {
@@ -2688,6 +2724,8 @@
 
     .file-list-name {
       display: block;
+      flex: 1 1 auto;
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -8307,6 +8345,66 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return "";
       }
 
+      const FILENAME_TAIL_GRAPHEMES = 14;
+      const FILENAME_SPLIT_MIN_GRAPHEMES = 18;
+      let graphemeSegmenter = null;
+
+      function splitGraphemes(text) {
+        const str = String(text ?? "");
+        if (!str) return [];
+        if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+          if (!graphemeSegmenter) graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+          const parts = [];
+          for (const seg of graphemeSegmenter.segment(str)) parts.push(seg.segment);
+          return parts;
+        }
+        return Array.from(str);
+      }
+
+      function splitMiddleEllipsisFilename(text, tailCount = FILENAME_TAIL_GRAPHEMES) {
+        const str = String(text ?? "");
+        const graphemes = splitGraphemes(str);
+        if (graphemes.length <= Math.max(tailCount + 2, FILENAME_SPLIT_MIN_GRAPHEMES)) {
+          return { head: str, tail: "" };
+        }
+        const splitAt = graphemes.length - tailCount;
+        return {
+          head: graphemes.slice(0, splitAt).join(""),
+          tail: graphemes.slice(splitAt).join(""),
+        };
+      }
+
+      function renderMiddleEllipsisName(container, text) {
+        if (!container) return;
+        const str = String(text ?? "");
+        const { head, tail } = splitMiddleEllipsisFilename(str);
+        if (typeof container.replaceChildren === "function") container.replaceChildren();
+        else container.textContent = "";
+        if (!tail || typeof document === "undefined" || typeof document.createElement !== "function") {
+          if (container.classList) container.classList.remove("middle-ellipsis-name");
+          container.textContent = str;
+          return;
+        }
+        if (container.classList) container.classList.add("middle-ellipsis-name");
+        const headEl = document.createElement("span");
+        headEl.className = "middle-ellipsis-head";
+        headEl.textContent = head;
+        const tailEl = document.createElement("span");
+        tailEl.className = "middle-ellipsis-tail";
+        const tailText = document.createElement("span");
+        tailText.className = "middle-ellipsis-tail-text";
+        tailText.textContent = tail;
+        tailEl.appendChild(tailText);
+        container.append(headEl, tailEl);
+      }
+
+      function formatMiddleEllipsisOptionLabel(text, headCount = 10, tailCount = FILENAME_TAIL_GRAPHEMES) {
+        const str = String(text ?? "");
+        const graphemes = splitGraphemes(str);
+        if (graphemes.length <= headCount + tailCount + 1) return str;
+        return `${graphemes.slice(0, headCount).join("")}…${graphemes.slice(graphemes.length - tailCount).join("")}`;
+      }
+
       let lastRenderedActiveTabId = null;
 
       function scrollActiveDocumentTabIntoView(documentId = activeDocumentId) {
@@ -8359,7 +8457,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const tab = document.createElement("div");
           tab.className = `document-tab${state.id === activeDocumentId ? " is-active" : ""}`;
           tab.dataset.documentId = state.id;
-          if (path) tab.title = path;
+          tab.title = path || label;
 
           const select = document.createElement("button");
           select.type = "button";
@@ -8373,7 +8471,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           select.setAttribute("aria-label", ariaParts.join(", "));
           const name = document.createElement("span");
           name.className = "document-tab-name";
-          name.textContent = label;
+          renderMiddleEllipsisName(name, label);
           select.appendChild(name);
           if (state.unsaved) {
             const dirty = document.createElement("span");
@@ -8429,7 +8527,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
           const option = document.createElement("option");
           option.value = state.id;
-          option.textContent = `${state.unsaved ? "● " : ""}${label}${path ? ` — ${path}` : ""}`;
+          const optionLabel = formatMiddleEllipsisOptionLabel(label);
+          option.textContent = `${state.unsaved ? "● " : ""}${optionLabel}${path ? ` — ${path}` : ""}`;
           documentTabList.appendChild(option);
         });
         documentTabList.value = activeDocumentId;
@@ -8976,7 +9075,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function setCurrentFileName(fileName) {
         if (fileName) {
-          currentFileName.textContent = fileName;
+          if (typeof renderMiddleEllipsisName === "function") renderMiddleEllipsisName(currentFileName, fileName);
+          else currentFileName.textContent = fileName;
           setUiTooltip(currentFileName, fileName, { aria: false });
           copyFileNameBtn.style.display = "inline-flex";
           setUiTooltip(copyFileNameBtn, t("ui", "copyFileName"));
@@ -8990,7 +9090,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           copyCurrentDocumentPathBtn.style.display = "inline-flex";
           setUiTooltip(copyCurrentDocumentPathBtn, t("ui", "copyDocumentPath"));
         } else {
-          currentFileName.textContent = "";
+          if (typeof renderMiddleEllipsisName === "function") renderMiddleEllipsisName(currentFileName, "");
+          else currentFileName.textContent = "";
           delete currentFileName.dataset.uiTooltip;
           copyFileNameBtn.style.display = "none";
           currentDocumentName.textContent = "";
@@ -19419,7 +19520,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
             const name = document.createElement("span");
             name.className = "file-list-name";
-            name.textContent = entry.name;
+            if (typeof renderMiddleEllipsisName === "function") renderMiddleEllipsisName(name, entry.name);
+            else name.textContent = entry.name;
             button.appendChild(name);
 
             const isFavorite = dirState.favoriteDirs.has(entry.path);
@@ -19470,7 +19572,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
           const name = document.createElement("span");
           name.className = "file-list-name";
-          name.textContent = entry.name;
+          if (typeof renderMiddleEllipsisName === "function") renderMiddleEllipsisName(name, entry.name);
+          else name.textContent = entry.name;
           button.appendChild(name);
 
           if (!isTauri) button.draggable = true;

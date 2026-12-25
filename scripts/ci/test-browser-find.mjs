@@ -497,7 +497,104 @@ window.addEventListener("load", () => {
     assert.equal(edgeRes.sourceRevealedForTxt, true, "Ctrl+F reveals source pane when neither source nor preview is visible");
     assert.equal(edgeRes.barOpenForTxt, true, "Ctrl+F opens find bar after revealing source pane");
 
-    console.log("OK chromium preview/read-only find tests");
+    // Scenario G: Outline panel in preview-only mode, wrapped source, duplicate headings, and setext/blockquote headings
+    const outlineRes = runScenario("outline-preview-and-wrapped-jump", async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const byId = (id) => document.getElementById(id);
+      const longWrapped = Array.from({ length: 12 }, (_, i) => `Wrapped paragraph ${i + 1}: ` + "longword ".repeat(35)).join("\n\n");
+      const md = [
+        "Underlined Title",
+        "================",
+        "",
+        "> ## Quoted Heading",
+        "",
+        "## Repeated",
+        "",
+        longWrapped,
+        "",
+        "## Repeated",
+        "",
+        longWrapped,
+        "",
+        "## Final Target",
+        "",
+        "End text.",
+      ].join("\n");
+
+      const source = byId("source");
+      source.value = md;
+      source.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(450);
+
+      // 1) Open outline in edit+preview view, jump to Final Target with heavy line wrapping
+      byId("outlineToggleBtn").click();
+      await wait(120);
+      const itemsEdit = Array.from(document.querySelectorAll("#outlineList .outline-item"));
+      const finalBtnEdit = itemsEdit.find((b) => b.textContent.trim() === "Final Target");
+      finalBtnEdit.click();
+      await wait(120);
+      const sourceScrollAfterWrappedJump = source.scrollTop;
+      const sourceCaretAfterWrappedJump = source.selectionStart;
+      const expectedFinalStart = md.indexOf("## Final Target");
+
+      // 2) Switch to preview-only mode (hide source) -> outline moves into previewMainRow with width > 0
+      byId("closeSourceBtn").click();
+      await wait(150);
+      const preview = byId("preview");
+      preview.scrollTop = 0;
+      const outlineRect = byId("outlinePanel").getBoundingClientRect();
+      const outlineInPreview = byId("outlinePanel").parentElement === byId("previewMainRow");
+      const sourceHiddenBeforeClick = byId("editorPanel").classList.contains("panel-hidden");
+
+      // Click the 2nd "Repeated" heading in preview-only mode
+      const itemsPreview = Array.from(document.querySelectorAll("#outlineList .outline-item"));
+      const repeatedBtns = itemsPreview.filter((b) => b.textContent.trim() === "Repeated");
+      const repeatedH2s = Array.from(preview.querySelectorAll("h2")).filter((h) => h.textContent.trim() === "Repeated");
+      repeatedBtns[1].click();
+      await wait(120);
+      const sourceStillHiddenAfterRepeated = byId("editorPanel").classList.contains("panel-hidden");
+      const secondRepeatedTopAfter = repeatedH2s[1].getBoundingClientRect().top - preview.getBoundingClientRect().top;
+      const previewScrollAtSecondRepeated = preview.scrollTop;
+
+      // Click "Final Target" in preview-only mode (with underlined + blockquote headings present!)
+      const finalBtnPreview = itemsPreview.find((b) => b.textContent.trim() === "Final Target");
+      finalBtnPreview.click();
+      await wait(120);
+      const sourceStillHiddenAfterFinal = byId("editorPanel").classList.contains("panel-hidden");
+      const finalH2 = Array.from(preview.querySelectorAll("h2")).find((h) => h.textContent.trim() === "Final Target");
+      const finalH2Rect = finalH2.getBoundingClientRect();
+      const previewRect = preview.getBoundingClientRect();
+      const finalVisibleInPreview = finalH2Rect.top >= previewRect.top - 5 && finalH2Rect.bottom <= previewRect.bottom + 5;
+      const previewScrollAtFinal = preview.scrollTop;
+
+      return {
+        sourceScrollAfterWrappedJump,
+        caretMatchedFinal: sourceCaretAfterWrappedJump === expectedFinalStart,
+        outlineWidth: outlineRect.width,
+        outlineInPreview,
+        sourceHiddenBeforeClick,
+        repeatedCount: repeatedBtns.length,
+        sourceStillHiddenAfterRepeated,
+        secondRepeatedNearTop: Math.abs(secondRepeatedTopAfter) < 40,
+        previewScrollAtSecondRepeated,
+        sourceStillHiddenAfterFinal,
+        finalVisibleInPreview,
+        previewScrollAtFinal,
+      };
+    });
+
+    assert.equal(outlineRes.caretMatchedFinal, true, "outline jump moves source caret to wrapped heading");
+    assert.ok(outlineRes.sourceScrollAfterWrappedJump > 200, "outline jump scrolls wrapped source to heading line");
+    assert.equal(outlineRes.outlineInPreview, true, "outline panel relocates into previewMainRow when source is hidden");
+    assert.ok(outlineRes.outlineWidth > 100, `outline panel has visible width in preview-only mode (got ${outlineRes.outlineWidth})`);
+    assert.equal(outlineRes.repeatedCount, 2, "both duplicate headings appear in outline");
+    assert.equal(outlineRes.sourceStillHiddenAfterRepeated, true, "clicking outline in preview-only mode does not reveal source");
+    assert.equal(outlineRes.secondRepeatedNearTop, true, "clicking 2nd duplicate heading scrolls preview to the 2nd occurrence");
+    assert.equal(outlineRes.sourceStillHiddenAfterFinal, true, "clicking heading with setext/blockquote headings stays in preview-only mode");
+    assert.equal(outlineRes.finalVisibleInPreview, true, "Final Target heading is scrolled into view in preview-only mode");
+    assert.ok(outlineRes.previewScrollAtFinal > outlineRes.previewScrollAtSecondRepeated, "Final Target scrolls further than 2nd Repeated");
+
+    console.log("OK chromium preview/read-only find and outline tests");
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

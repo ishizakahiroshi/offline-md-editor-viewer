@@ -6518,6 +6518,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           download: null,                 // the last download: its name, time, text and format
           fileWork: null,                 // promise of the last save or undo of the file, while one is running or waiting
           pickPending: false,             // true from Save As until a file has been chosen or declined
+          diskStamp: null,                // { modified, size } last observed on disk
+          dismissedDiskBytes: null,       // external disk bytes dismissed with × (do not re-notify for the same bytes)
+          externalPendingBytes: null,     // first unstable disk read awaiting a matching second read
+          externalPendingMissing: false,  // first missing-file observation awaiting a second check
+          externalReadRetries: 0,
+          externalCheckTimer: null,
+          externalCheckRunning: false,
+          externalCheckQueued: false,
           viewMode: "markdown",           // 旧: currentFileViewMode（"markdown" | "plain"）
           previewAutoCollapsed: false,    // 旧: previewAutoCollapsed（true while a non-Markdown file is loaded）
           baselineText: "",               // last loaded/saved text for unsaved diff
@@ -6633,11 +6641,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function closeDocumentState(documentId) {
         const state = getDocumentState(documentId);
         if (!state) return false;
+        if (typeof clearExternalCheckTimer === "function") clearExternalCheckTimer(state);
         state.closed = true;
         state.loadGeneration += 1;
         state.renderGeneration += 1;
         state.buffer = null;
         state.lastSave = null;
+        state.diskStamp = null;
+        state.dismissedDiskBytes = null;
+        state.externalPendingBytes = null;
+        state.externalPendingMissing = false;
         state.undoStack.length = 0;
         state.redoStack.length = 0;
         documentStates.delete(documentId);
@@ -7426,6 +7439,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.saveCauseNotFound": ["The original file cannot be found.", "元のファイルが見つかりません。", "找不到原始檔案。", "找不到原文件。", "No se encuentra el archivo original.", "Die Originaldatei wurde nicht gefunden.", "원본 파일을 찾을 수 없습니다.", "O arquivo original não foi encontrado.", "Исходный файл не найден.", "Không tìm thấy tệp gốc.", "Le fichier d’origine est introuvable.", "Il file originale non è stato trovato.", "Berkas asli tidak ditemukan."],
         "status.saveCauseDiskFull": ["There is not enough free space.", "保存先の空きが足りません。", "儲存位置的可用空間不足。", "保存位置的可用空间不足。", "No hay suficiente espacio libre.", "Es ist nicht genug Speicherplatz frei.", "저장할 공간이 부족합니다.", "Não há espaço livre suficiente.", "Недостаточно свободного места.", "Không đủ dung lượng trống.", "L’espace libre est insuffisant.", "Lo spazio libero non è sufficiente.", "Ruang kosong tidak cukup."],
         "status.saveCauseNotAuthorized": ["The app is no longer allowed to use this folder. Open the folder again, then save.", "このフォルダを使う許可が切れています。フォルダを開き直してから、もう一度保存してください。", "使用此資料夾的許可已失效。請重新開啟資料夾，然後再儲存一次。", "使用此文件夹的许可已失效。请重新打开文件夹，然后再保存一次。", "La aplicación ya no tiene permiso para usar esta carpeta. Vuelve a abrirla y guarda de nuevo.", "Die App darf diesen Ordner nicht mehr verwenden. Öffnen Sie den Ordner erneut und speichern Sie dann.", "이 폴더를 사용할 권한이 없어졌습니다. 폴더를 다시 연 뒤 저장하세요.", "O aplicativo não tem mais permissão para usar esta pasta. Abra a pasta novamente e salve.", "У приложения больше нет доступа к этой папке. Откройте папку ещё раз и сохраните документ.", "Ứng dụng không còn được phép dùng thư mục này. Hãy mở lại thư mục rồi lưu.", "L’application n’est plus autorisée à utiliser ce dossier. Ouvrez-le à nouveau, puis enregistrez.", "L’app non è più autorizzata a usare questa cartella. Riapri la cartella e poi salva.", "Aplikasi tidak lagi diizinkan memakai folder ini. Buka lagi foldernya, lalu simpan."],
+        "status.fileChangedElsewhere": ["Another app changed this document.", "ほかのアプリが、この文書を書き換えました。", "其他應用程式已修改這份文件。", "其他应用已修改此文档。", "Otra aplicación modificó este documento.", "Eine andere App hat dieses Dokument geändert.", "다른 앱이 이 문서를 수정했습니다.", "Outro aplicativo alterou este documento.", "Другое приложение изменило этот документ.", "Ứng dụng khác đã thay đổi tài liệu này.", "Une autre application a modifié ce document.", "Un’altra app ha modificato questo documento.", "Aplikasi lain mengubah dokumen ini."],
         "status.undoSaveDone": ["The file is back to how it was before the save. The text on screen was kept.", "ファイルを保存前の中身に戻しました。画面の文章はそのままです。", "已將檔案還原到儲存前的內容。畫面上的文字保持不變。", "已将文件恢复到保存前的内容。屏幕上的文字保持不变。", "El archivo volvió a estar como antes de guardar. El texto en pantalla se conserva.", "Die Datei ist wieder auf dem Stand vor dem Speichern. Der Text auf dem Bildschirm bleibt erhalten.", "파일을 저장 전 내용으로 되돌렸습니다. 화면의 글은 그대로입니다.", "O arquivo voltou a ser como era antes de salvar. O texto na tela foi mantido.", "Файл снова такой, каким был до сохранения. Текст на экране остался.", "Tệp đã trở lại như trước khi lưu. Văn bản trên màn hình vẫn giữ nguyên.", "Le fichier est redevenu tel qu’avant l’enregistrement. Le texte à l’écran est conservé.", "Il file è tornato com’era prima del salvataggio. Il testo sullo schermo è rimasto.", "Berkas sudah kembali seperti sebelum disimpan. Teks di layar tetap ada."],
         "status.undoSaveNotDone": ["{name} was not put back to how it was before the save.", "「{name}」を保存前に戻していません。", "「{name}」未還原到儲存前。", "“{name}”未恢复到保存前。", "No se ha deshecho el guardado de {name}.", "Das Speichern von {name} wurde nicht rückgängig gemacht.", "{name} 문서를 저장 전으로 되돌리지 않았습니다.", "O salvamento de {name} não foi desfeito.", "Документ {name} не возвращён к состоянию до сохранения.", "Chưa hoàn tác lần lưu {name}.", "{name} n’est pas revenu à son état d’avant l’enregistrement.", "{name} non è tornato com’era prima del salvataggio.", "{name} tidak dikembalikan ke keadaan sebelum disimpan."],
         "status.undoSaveChanged": ["Another app has changed the file since that save.", "保存した後に、ほかのアプリがファイルを書き換えています。", "儲存之後，其他應用程式變更了此檔案。", "保存之后，其他应用更改了此文件。", "Otra aplicación ha cambiado el archivo después de guardarlo.", "Eine andere App hat die Datei seit dem Speichern geändert.", "저장한 뒤에 다른 앱이 파일을 변경했습니다.", "Outro aplicativo alterou o arquivo depois do salvamento.", "После сохранения файл изменило другое приложение.", "Ứng dụng khác đã thay đổi tệp sau lần lưu đó.", "Une autre application a modifié le fichier depuis cet enregistrement.", "Un’altra app ha modificato il file dopo quel salvataggio.", "Aplikasi lain sudah mengubah berkas ini setelah disimpan."],
@@ -7989,6 +8003,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             button.scrollIntoView({ block: "nearest", inline: "nearest" });
           }
         }
+        if (typeof checkActiveDocumentExternalChange === "function") checkActiveDocumentExternalChange();
         return true;
       }
 
@@ -11722,6 +11737,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             bom: hasBom,
             lineEnding: detectLineEnding(text),
             buffer,
+            diskStamp: loaded.diskStamp || null,
+            dismissedDiskBytes: null,
+            externalPendingBytes: null,
+            externalPendingMissing: false,
             unsaved: false,
             readOnly: false,
             hasContent: true,
@@ -11740,6 +11759,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           return true;
         }
         fileState.buffer = buffer;
+        fileState.diskStamp = loaded.diskStamp || null;
+        fileState.dismissedDiskBytes = null;
+        fileState.externalPendingBytes = null;
+        fileState.externalPendingMissing = false;
+        removeNotice("fileChanged", activeDocumentId);
         fileState.bom = hasBom;
         fileState.lineEnding = detectLineEnding(text);
         setLoadedMarkdown(text, encoding, { viewMode: getFileViewMode(options.viewModeKey !== undefined ? options.viewModeKey : fileName) });
@@ -11754,6 +11778,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         fileState.handle = null;
         fileState.encoding = "utf-8";
         fileState.buffer = null;
+        fileState.diskStamp = null;
+        fileState.dismissedDiskBytes = null;
+        fileState.externalPendingBytes = null;
+        fileState.externalPendingMissing = false;
+        removeNotice("fileChanged", activeDocumentId);
         fileState.bom = false;
         fileState.lineEnding = "lf";
         setEncodingSelectValue(fileState.encoding);
@@ -12288,13 +12317,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       // title・text・actions[].label は文を返す関数で渡す（言語を替えたときに読み直す）。
       // details は、ブラウザや Windows が返した訳の無い文。「詳しく」を押したときだけ見せる。
       // 同じ文書の同じ種類は 1 本にまとめ、新しい方に替える。
-      function showNotice({ documentId, ...notice }) {
+      function showNotice({ documentId, onClose, ...notice }) {
         const list = getNoticeList(documentId);
         if (!list) return;
         const index = list.findIndex((item) => item.kind === notice.kind);
         const previous = index >= 0 ? list.splice(index, 1)[0].element : null;
         notice.element = createNoticeElement(notice, () => {
           removeNotice(notice.kind, documentId);
+          if (typeof onClose === "function") onClose();
           source.focus({ preventScroll: true });
         });
         // ボタンを押した結果で替わったときは、枠を同じボタンに残す。
@@ -12751,6 +12781,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           await invokeTauri("desktop_frontend_ready");
           tauriCloseGuardInstalled = true;
+          if (typeof appWindow.onFocusChanged === "function") {
+            appWindow.onFocusChanged(({ payload: focused }) => {
+              if (focused && typeof checkActiveDocumentExternalChange === "function") {
+                checkActiveDocumentExternalChange();
+              }
+            }).catch(() => {});
+          }
           // C3: フロントエンド準備完了の直後に、準備中に溜まった追加起動パス（キュー）を drain する。
           // ここで失敗しても close guard 自体は成功しているため、closeGuardSetupFailed とは別に扱う。
           try {
@@ -12957,7 +12994,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           throw new Error(`File is too large to open in this editor (limit: ${MAX_FILE_BYTES / (1024 * 1024)} MiB).`);
         }
         const buffer = await file.arrayBuffer();
-        return { ...decodeMarkdownBuffer(buffer), buffer };
+        const diskStamp = file && Number.isFinite(file.lastModified)
+          ? { modified: Number(file.lastModified || 0), size: Number(file.size ?? buffer.byteLength) }
+          : null;
+        return { ...decodeMarkdownBuffer(buffer), buffer, diskStamp };
       }
 
       function invokeTauri(command, args = {}) {
@@ -13355,9 +13395,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       async function readTauriMarkdownFile(path) {
+        const stamp = await invokeTauri("desktop_file_stamp", { path }).catch(() => null);
         const bytes = await invokeTauri("desktop_read_file_bytes", { path });
         const buffer = bytesToArrayBuffer(bytes);
-        return { ...decodeMarkdownBuffer(buffer), buffer };
+        const diskStamp = stamp && stamp.exists
+          ? { modified: Number(stamp.modified || 0), size: Number(stamp.size || 0) }
+          : null;
+        return { ...decodeMarkdownBuffer(buffer), buffer, diskStamp };
       }
 
       async function openDocumentTab(options = {}) {
@@ -14122,6 +14166,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           target.buffer = bytes.buffer;
           target.emptiedByPicker = false;
+          target.dismissedDiskBytes = null;
+          target.externalPendingBytes = null;
+          target.externalPendingMissing = false;
+          removeNotice("fileChanged", saveDocumentId);
+          if (typeof refreshDocumentDiskStamp === "function") await refreshDocumentDiskStamp(target);
           target.savedAt = Date.now();
           target.text = getSaveSnapshot(target).text;
           target.baselineText = snapshot.text;
@@ -14251,8 +14300,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (state.closed || state.lastSave !== lastSave) return;
           // buffer も戻す。ファイルと違うままだと、次の保存が「ほかで変わった」と断られる。
           Object.assign(state, lastSave.link, { buffer: lastSave.buffer, baselineText: lastSave.baselineText,
-            lastSave: null, savedAt: null, unsaved: true });
+            lastSave: null, savedAt: null, unsaved: true, dismissedDiskBytes: null,
+            externalPendingBytes: null, externalPendingMissing: false });
           removeNotice("undoFailed", documentId);
+          removeNotice("fileChanged", documentId);
+          if (lastSave.link) {
+            state.diskStamp = null;
+          } else if (typeof refreshDocumentDiskStamp === "function") {
+            await refreshDocumentDiskStamp(state);
+          }
           if (documentId !== activeDocumentId) {
             renderDocumentTabs();
             return;
@@ -14272,6 +14328,220 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             details: getSaveErrorDetails(err),
           });
         } finally { state.saveInProgress = false; }
+      }
+
+      const EXTERNAL_CHECK_RETRY_MS = 1000;
+      const EXTERNAL_WRITE_SETTLE_MS = 1000;
+      const EXTERNAL_READ_MAX_RETRIES = 5;
+
+      function sameDiskStamp(left, right) {
+        return !!left && !!right && left.modified === right.modified && left.size === right.size;
+      }
+
+      function clearExternalCheckTimer(state) {
+        if (!state || !state.externalCheckTimer) return;
+        clearTimeout(state.externalCheckTimer);
+        state.externalCheckTimer = null;
+      }
+
+      async function readFileStamp(handle) {
+        if (!handle) return null;
+        if (isTauri && handle.tauriPath) {
+          const stamp = await invokeTauri("desktop_file_stamp", { path: handle.tauriPath });
+          if (!stamp || !stamp.exists) return { exists: false, modified: 0, size: 0 };
+          return { exists: true, modified: Number(stamp.modified || 0), size: Number(stamp.size || 0) };
+        }
+        if (handle.tauriPath) return null;
+        // ブラウザ版では許可の窓を出さない。queryPermission が granted のときだけ見る。
+        if (typeof handle.queryPermission === "function") {
+          const permission = await handle.queryPermission({ mode: "read" });
+          if (permission !== "granted") return null;
+        }
+        try {
+          const file = await handle.getFile();
+          return { exists: true, modified: Number(file.lastModified || 0), size: Number(file.size || 0) };
+        } catch (err) {
+          if (err && err.name === "NotFoundError") return { exists: false, modified: 0, size: 0 };
+          throw err;
+        }
+      }
+
+      async function refreshDocumentDiskStamp(state) {
+        if (!state || state.closed || !state.handle) return null;
+        const handle = state.handle;
+        try {
+          const stamp = await readFileStamp(handle);
+          if (state.closed || state.handle !== handle) return null;
+          if (stamp && stamp.exists) {
+            state.diskStamp = { modified: stamp.modified, size: stamp.size };
+            return state.diskStamp;
+          }
+        } catch (_err) {
+          // Best-effort metadata capture; save-time byte check remains authoritative.
+        }
+        return null;
+      }
+
+      function isAnyBlockingDialogOpen() {
+        if (typeof document === "undefined" || typeof document.querySelector !== "function") return false;
+        return !!(document.querySelector(".modal-overlay:not([hidden])") || document.querySelector("dialog[open]"));
+      }
+
+      function shouldDeferExternalCheck(state) {
+        if (!state || state.closed) return false;
+        if (sourceIsComposing) return true;
+        if (state.saveInProgress || state.fileWork) return true;
+        if (state.encodingChangeInProgress) return true;
+        if (isAnyBlockingDialogOpen()) return true;
+        return false;
+      }
+
+      function scheduleExternalFileCheck(documentId = activeDocumentId, delayMs = EXTERNAL_CHECK_RETRY_MS) {
+        const state = getDocumentState(documentId);
+        if (!state || state.closed || state.id !== activeDocumentId) return;
+        clearExternalCheckTimer(state);
+        state.externalCheckTimer = setTimeout(() => {
+          state.externalCheckTimer = null;
+          if (state.closed || state.id !== activeDocumentId) return;
+          checkActiveDocumentExternalChange({ fromTimer: true });
+        }, delayMs);
+      }
+
+      function handleExternalFileChange(state, diskBytes, _stamp) {
+        const documentId = state.id;
+        showNotice({
+          kind: "fileChanged",
+          documentId,
+          title: () => t("status", "fileChangedElsewhere"),
+          onClose: () => { state.dismissedDiskBytes = diskBytes; },
+        });
+      }
+
+      async function checkActiveDocumentExternalChange(options = {}) {
+        const state = getDocumentState(activeDocumentId);
+        if (!state || state.closed || !state.handle || !state.buffer || state.emptiedByPicker) return;
+        if (state.externalCheckRunning) {
+          state.externalCheckQueued = true;
+          return;
+        }
+        if (shouldDeferExternalCheck(state)) {
+          scheduleExternalFileCheck(state.id, EXTERNAL_CHECK_RETRY_MS);
+          return;
+        }
+        clearExternalCheckTimer(state);
+        const docId = state.id;
+        const handle = state.handle;
+        const bufferAtStart = state.buffer;
+        state.externalCheckRunning = true;
+        try {
+          let stamp;
+          try {
+            stamp = await readFileStamp(handle);
+          } catch (_stampErr) {
+            if (state.closed || state.id !== activeDocumentId || state.handle !== handle) return;
+            if ((state.externalReadRetries || 0) < EXTERNAL_READ_MAX_RETRIES) {
+              state.externalReadRetries = (state.externalReadRetries || 0) + 1;
+              state.externalPendingBytes = null;
+              scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
+            } else {
+              state.externalReadRetries = 0;
+            }
+            return;
+          }
+          if (state.closed || state.id !== activeDocumentId || state.handle !== handle
+            || state.buffer !== bufferAtStart || state.emptiedByPicker) return;
+          if (shouldDeferExternalCheck(state)) {
+            scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
+            return;
+          }
+          if (!stamp) return;
+          if (!stamp.exists) {
+            state.externalPendingBytes = null;
+            if (!state.externalPendingMissing) {
+              state.externalPendingMissing = true;
+              scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
+              return;
+            }
+            state.externalPendingMissing = false;
+            return;
+          }
+          state.externalPendingMissing = false;
+          if (!options.forceRead && !state.externalPendingBytes && sameDiskStamp(state.diskStamp, stamp)) {
+            state.externalReadRetries = 0;
+            return;
+          }
+          if (stamp.size > MAX_FILE_BYTES) {
+            state.externalPendingBytes = null;
+            state.externalReadRetries = 0;
+            return;
+          }
+          let diskBytes;
+          try {
+            diskBytes = await readSaveTarget(handle);
+          } catch (_readErr) {
+            if (state.closed || state.id !== activeDocumentId || state.handle !== handle) return;
+            if ((state.externalReadRetries || 0) < EXTERNAL_READ_MAX_RETRIES) {
+              state.externalReadRetries = (state.externalReadRetries || 0) + 1;
+              state.externalPendingBytes = null;
+              scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
+            } else {
+              state.externalReadRetries = 0;
+            }
+            return;
+          }
+          if (state.closed || state.id !== activeDocumentId || state.handle !== handle
+            || state.buffer !== bufferAtStart || state.emptiedByPicker) return;
+          if (shouldDeferExternalCheck(state)) {
+            scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
+            return;
+          }
+          if (diskBytes === null) {
+            state.externalPendingBytes = null;
+            if (!state.externalPendingMissing) {
+              state.externalPendingMissing = true;
+              scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
+              return;
+            }
+            state.externalPendingMissing = false;
+            return;
+          }
+          state.externalReadRetries = 0;
+          if (equalFileBytes(diskBytes, state.buffer)) {
+            state.diskStamp = { modified: stamp.modified, size: stamp.size };
+            state.externalPendingBytes = null;
+            state.dismissedDiskBytes = null;
+            removeNotice("fileChanged", docId);
+            return;
+          }
+          const ageMs = Date.now() - stamp.modified;
+          const unstable = stamp.size === 0 || diskBytes.byteLength === 0
+            || (stamp.modified > 0 && ageMs >= 0 && ageMs < EXTERNAL_WRITE_SETTLE_MS);
+          if (state.externalPendingBytes) {
+            if (!equalFileBytes(diskBytes, state.externalPendingBytes)) {
+              state.externalPendingBytes = diskBytes;
+              scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
+              return;
+            }
+            state.externalPendingBytes = null;
+          } else if (unstable) {
+            state.externalPendingBytes = diskBytes;
+            scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
+            return;
+          }
+          state.diskStamp = { modified: stamp.modified, size: stamp.size };
+          if (state.dismissedDiskBytes && equalFileBytes(diskBytes, state.dismissedDiskBytes)) {
+            return;
+          }
+          handleExternalFileChange(state, diskBytes, stamp);
+        } finally {
+          state.externalCheckRunning = false;
+          if (state.externalCheckQueued) {
+            state.externalCheckQueued = false;
+            if (!state.closed && state.id === activeDocumentId) {
+              checkActiveDocumentExternalChange();
+            }
+          }
+        }
       }
 
       async function loadFileReadOnly(file, fileHandle = null, options = {}) {
@@ -16371,6 +16641,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           renderFileList();
           setStatus(t("status", "folderRescanned"));
           reportTauriListingWarning(listing);
+          if (typeof checkActiveDocumentExternalChange === "function") checkActiveDocumentExternalChange();
           return;
         }
         // ブラウザ版：FileSystemDirectoryHandle から再収集
@@ -16380,6 +16651,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         updateCardLayout();
         renderFileList();
         setStatus(t("status", "folderRescanned"));
+        if (typeof checkActiveDocumentExternalChange === "function") checkActiveDocumentExternalChange();
       }
 
       async function openFolder() {
@@ -19266,6 +19538,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
       });
 
+
+      window.addEventListener("focus", () => {
+        checkActiveDocumentExternalChange();
+      });
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") checkActiveDocumentExternalChange();
+      });
 
       window.addEventListener("keydown", (e) => {
         // --- Escape: close dialogs / bars / menus ---

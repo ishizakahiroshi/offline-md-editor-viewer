@@ -78,6 +78,13 @@ requireText(rust, "allowlist_keeps_remembered_folders_that_are_missing_at_startu
 requireText(readSection, "ensure_within_allowed_roots", "read gated by allowlist");
 requireText(renameSection, "ensure_within_allowed_roots", "rename gated by allowlist");
 requireText(moveSection, "ensure_within_allowed_roots", "move gated by allowlist");
+const stampSection = functionSection(rust, "read_file_stamp_in_allowlist", "desktop_list_shallow_entries");
+requireText(stampSection, "reject_nul_in_path", "file stamp rejects NUL paths");
+requireText(stampSection, "ensure_within_allowed_roots", "file stamp gated by allowlist");
+requireText(stampSection, "reject_symlink_or_reparse", "file stamp rejects symlinks and reparse points");
+requireText(stampSection, "fn desktop_file_stamp", "file stamp command defined");
+requireText(rust, "desktop_file_stamp,", "file stamp command registered");
+requireText(rust, "file_stamp_checks_allowlist_links_and_missing_files", "file stamp unit test");
 const fileDirectory = functionSection(rust, "desktop_get_file_directory", "inspect_drag_drop_path");
 requireText(fileDirectory, "if !path.is_file()", "parent listing requires a file");
 const parentCheck = fileDirectory.indexOf("allowlist.ensure_within_allowed_roots(parent)?");

@@ -2668,4 +2668,239 @@ assert.match(
   assert.equal(pickDoc.pickPending, false);
 }
 
+// External file change detection: stamp comparison, settle delay, blocking guards, dismiss memory, and desktop IPC.
+{
+  const enc = text => new TextEncoder().encode(text);
+  const makeExternalHarness = ({ isTauri = false, initial = "hello", modified = 1_000_000 } = {}) => {
+    let diskBytes = enc(initial);
+    let diskModified = modified;
+    let diskExists = true;
+    let perm = "granted";
+    let readErrors = 0;
+    let now = modified + 10_000;
+    let nextTimerId = 1;
+    const timers = new Map();
+    const notices = [];
+    const removed = [];
+    let blockingOpen = false;
+    let queryPermCalls = 0;
+    let requestPermCalls = 0;
+    let getFileCalls = 0;
+    let stampCalls = 0;
+
+    const handle = isTauri
+      ? { name: "note.md", tauriPath: "C:/root/note.md" }
+      : {
+          kind: "file",
+          name: "note.md",
+          queryPermission: async () => { queryPermCalls += 1; return perm; },
+          requestPermission: async () => { requestPermCalls += 1; return "granted"; },
+          getFile: async () => {
+            getFileCalls += 1;
+            if (!diskExists) {
+              const err = new Error("not found"); err.name = "NotFoundError"; throw err;
+            }
+            if (readErrors > 0) {
+              readErrors -= 1;
+              throw new Error("busy");
+            }
+            return {
+              size: diskBytes.byteLength,
+              lastModified: diskModified,
+              arrayBuffer: async () => diskBytes.slice().buffer,
+            };
+          },
+          createWritable: async () => {
+            let next = new Uint8Array(0);
+            return {
+              write: async chunk => { next = new Uint8Array(chunk).slice(); },
+              close: async () => { diskBytes = next; diskModified += 5000; diskExists = true; },
+              abort: async () => {},
+            };
+          },
+        };
+    const state = {
+      id: "doc", closed: false, readOnly: false, handle, name: "note.md",
+      text: initial, baselineText: initial, buffer: diskBytes.slice().buffer,
+      encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: false,
+      lastSave: null, savedAt: null, download: null, fileWork: null,
+      emptiedByPicker: false, saveInProgress: false, encodingChangeInProgress: false,
+      diskStamp: { modified: diskModified, size: diskBytes.byteLength },
+      dismissedDiskBytes: null, externalPendingBytes: null, externalPendingMissing: false,
+      externalReadRetries: 0, externalCheckTimer: null, externalCheckRunning: false, externalCheckQueued: false,
+      notices: [],
+    };
+    const docs = new Map([["doc", state]]);
+    const ctx = vm.createContext({
+      isTauri, supportsFsAccess: true, MAX_FILE_BYTES: 64 * 1024 * 1024,
+      EXTERNAL_CHECK_RETRY_MS: 1000, EXTERNAL_WRITE_SETTLE_MS: 1000, EXTERNAL_READ_MAX_RETRIES: 5,
+      activeDocumentId: "doc", documentStates: docs,
+      get fileState() { return docs.get(ctx.activeDocumentId); },
+      getDocumentState: id => docs.get(id ?? ctx.activeDocumentId) || null,
+      getDocumentTabLabel: s => s.name,
+      source: { get value() { return state.text; }, set value(v) { state.text = v; } },
+      encodingSelect: { value: "utf-8" }, bomCheckbox: { checked: false }, lineEndingSelect: { value: "lf" },
+      sourceIsComposing: false,
+      document: { querySelector: () => (blockingOpen ? {} : null) },
+      t: (_g, key) => key, editingText: key => key,
+      setStatus: () => {}, setDirtyState: v => { state.unsaved = v; },
+      setEncodingSelectValue: () => {}, setAppDocumentTitle: () => {},
+      renderDocumentTabs: () => {}, isSaveStateVisible: () => true,
+      showSavedNotice: () => {}, focusSourceAfterSave: () => {}, syncDirectorySelectionForDocument: () => {},
+      openConfirmDialog: async () => true, rememberVersion: async () => {},
+      hasUnreadableBytes: () => false, detectEncodingLoss: () => false,
+      encodeFileContent: text => enc(text), decodeMarkdownBuffer: buf => ({ text: new TextDecoder().decode(buf) }),
+      getSuggestedSaveName: () => "note.md", refillPickedFile: async () => {},
+      showNotice: notice => { notices.push(notice); },
+      removeNotice: (kind, id) => { removed.push([kind, id]); },
+      setTimeout: (fn, ms) => { const id = nextTimerId++; timers.set(id, { fn, ms }); return id; },
+      clearTimeout: id => { timers.delete(id); },
+      Date: { now: () => now },
+      TAURI_RAW_PATH_HEADER: "x-path", encodeTauriPathHeader: v => v,
+      hashFileBytes: async buf => Buffer.from(buf).toString("base64"),
+      invokeTauri: async (cmd) => {
+        if (cmd === "desktop_file_stamp") {
+          stampCalls += 1;
+          if (!diskExists) return { exists: false, modified: 0, size: 0 };
+          return { exists: true, modified: diskModified, size: diskBytes.byteLength };
+        }
+        if (cmd === "desktop_save_target_exists") return diskExists;
+        if (cmd === "desktop_read_file_bytes") {
+          if (readErrors > 0) { readErrors -= 1; throw new Error("busy"); }
+          return diskBytes.slice().buffer;
+        }
+        throw new Error("unexpected command: " + cmd);
+      },
+      invokeTauriRaw: async (_cmd, data) => {
+        diskBytes = new Uint8Array(data).slice();
+        diskModified += 5000;
+        diskExists = true;
+      },
+      Uint8Array, ArrayBuffer, DataView, Number, Map, Set, Promise, Error,
+    });
+    for (const name of [
+      "createSaveError", "getSaveErrorCode", "describeSaveError", "getSaveErrorDetails",
+      "equalFileBytes", "bytesToArrayBuffer", "writeFileHandleBytes", "readSaveTarget", "writeSaveTarget",
+      "getSaveSnapshot", "isSaveSnapshotCurrent", "ensureWritableHandle", "createLastSave",
+      "canUndoLastSave", "queueFileWork", "undoLastSave", "putBackLastSave", "saveFile",
+      "sameDiskStamp", "clearExternalCheckTimer", "readFileStamp", "refreshDocumentDiskStamp",
+      "isAnyBlockingDialogOpen", "shouldDeferExternalCheck", "scheduleExternalFileCheck",
+      "handleExternalFileChange", "checkActiveDocumentExternalChange",
+    ]) {
+      vm.runInContext(extractFunction(name), ctx);
+    }
+    const flushTimers = async () => {
+      const pending = [...timers.entries()];
+      timers.clear();
+      for (const [, entry] of pending) await entry.fn();
+      for (let i = 0; i < 6; i += 1) await new Promise(resolve => setTimeout(resolve, 0));
+    };
+    return {
+      ctx, state, notices, removed, timers, flushTimers,
+      setDisk: (text, mod) => { diskBytes = enc(text); diskModified = mod; diskExists = true; },
+      setMissing: () => { diskExists = false; },
+      setNow: value => { now = value; },
+      setPerm: value => { perm = value; },
+      setReadErrors: count => { readErrors = count; },
+      setBlocking: value => { blockingOpen = value; },
+      stats: () => ({ queryPermCalls, requestPermCalls, getFileCalls, stampCalls }),
+    };
+  };
+
+  // 1. Timestamp changes with identical bytes -> updates diskStamp, no notice.
+  const sameContent = makeExternalHarness({ initial: "hello", modified: 1_000_000 });
+  sameContent.setDisk("hello", 1_005_000);
+  sameContent.setNow(1_010_000);
+  await sameContent.ctx.checkActiveDocumentExternalChange();
+  assert.equal(sameContent.notices.length, 0, "timestamp-only change shows no notice");
+  assert.equal(sameContent.state.diskStamp.modified, 1_005_000, "diskStamp refreshes silently");
+
+  // 2. Own save and own Undo save update diskStamp so returning focus shows no notice.
+  const ownOps = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  ownOps.state.text = "v2";
+  ownOps.state.unsaved = true;
+  await ownOps.ctx.saveFile();
+  ownOps.setNow(1_020_000);
+  await ownOps.ctx.checkActiveDocumentExternalChange();
+  assert.equal(ownOps.notices.length, 0, "own save does not trigger external-change notice");
+  await ownOps.ctx.undoLastSave();
+  ownOps.setNow(1_030_000);
+  await ownOps.ctx.checkActiveDocumentExternalChange();
+  assert.equal(ownOps.notices.length, 0, "own Undo save does not trigger external-change notice");
+
+  // 3. External change shows notice; dismissing with × suppresses repeat for identical bytes, but new bytes notify again.
+  const external = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  external.setDisk("from AI", 1_005_000);
+  external.setNow(1_010_000);
+  await external.ctx.checkActiveDocumentExternalChange();
+  assert.equal(external.notices.length, 1);
+  assert.equal(external.notices[0].kind, "fileChanged");
+  assert.equal(external.notices[0].title(), "fileChangedElsewhere");
+  external.notices[0].onClose();
+  // Touched again with same content -> stays suppressed.
+  external.setDisk("from AI", 1_008_000);
+  external.setNow(1_015_000);
+  await external.ctx.checkActiveDocumentExternalChange();
+  assert.equal(external.notices.length, 1, "dismissed external content is not shown again");
+  // Further modified with different content -> notifies again.
+  external.setDisk("from AI v2", 1_012_000);
+  external.setNow(1_020_000);
+  await external.ctx.checkActiveDocumentExternalChange();
+  assert.equal(external.notices.length, 2, "newer different content notifies again");
+
+  // 4. Blocking conditions (IME composing and open modal/dialog) defer check and retry after 1s.
+  for (const toggle of [
+    h => { h.ctx.sourceIsComposing = true; return () => { h.ctx.sourceIsComposing = false; }; },
+    h => { h.setBlocking(true); return () => { h.setBlocking(false); }; },
+    h => { h.state.encodingChangeInProgress = true; return () => { h.state.encodingChangeInProgress = false; }; },
+  ]) {
+    const blocked = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+    blocked.setDisk("changed", 1_005_000);
+    blocked.setNow(1_010_000);
+    const release = toggle(blocked);
+    await blocked.ctx.checkActiveDocumentExternalChange();
+    assert.equal(blocked.notices.length, 0, "deferred while busy/dialog open");
+    assert.equal(blocked.timers.size, 1, "schedules 1s retry");
+    release();
+    await blocked.flushTimers();
+    assert.equal(blocked.notices.length, 1, "notifies once unblocked");
+  }
+
+  // 5. Unstable writes (<1s old or 0 bytes) wait 1s and require 2 consecutive identical reads.
+  const settling = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  settling.setDisk("partial", 1_005_000);
+  settling.setNow(1_005_200); // 200ms old -> unstable
+  await settling.ctx.checkActiveDocumentExternalChange();
+  assert.equal(settling.notices.length, 0, "recent write waits before notifying");
+  assert.equal(settling.timers.size, 1);
+  settling.setDisk("final text", 1_005_800); // still changing on 2nd read
+  settling.setNow(1_006_200);
+  await settling.flushTimers();
+  assert.equal(settling.notices.length, 0, "changing bytes wait another second");
+  settling.setNow(1_007_200);
+  await settling.flushTimers();
+  assert.equal(settling.notices.length, 1, "notifies after two consecutive identical reads");
+
+  // 6. Browser permission prompt is never triggered, emptiedByPicker is ignored, and Desktop IPC path works.
+  const noPerm = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  noPerm.setPerm("prompt");
+  noPerm.setDisk("changed", 1_005_000);
+  await noPerm.ctx.checkActiveDocumentExternalChange();
+  assert.deepEqual([noPerm.notices.length, noPerm.stats().requestPermCalls, noPerm.stats().getFileCalls], [0, 0, 0]);
+
+  const pickerEmpty = makeExternalHarness({ initial: "v1", modified: 1_000_000 });
+  pickerEmpty.state.emptiedByPicker = true;
+  pickerEmpty.setDisk("", 1_005_000);
+  await pickerEmpty.ctx.checkActiveDocumentExternalChange();
+  assert.equal(pickerEmpty.notices.length, 0, "picker-emptied 0-byte state is not treated as external change");
+
+  const desktopExt = makeExternalHarness({ isTauri: true, initial: "v1", modified: 1_000_000 });
+  desktopExt.setDisk("desktop changed", 1_005_000);
+  desktopExt.setNow(1_010_000);
+  await desktopExt.ctx.checkActiveDocumentExternalChange();
+  assert.equal(desktopExt.notices.length, 1, "desktop detects external change via desktop_file_stamp");
+  assert.equal(desktopExt.stats().stampCalls, 1);
+  assert.match(extractFunction("showNotice"), /if \(typeof onClose === "function"\) onClose\(\);/, "showNotice supports onClose");
+}
+
 console.log("OK browser file operation contracts");

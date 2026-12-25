@@ -836,6 +836,59 @@ fn desktop_write_file_bytes(
     atomic_write_checked(&canonical, bytes.as_ref(), expected)
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopFileStamp {
+    exists: bool,
+    modified: u64,
+    size: u64,
+}
+
+fn read_file_stamp_in_allowlist(
+    allowlist: &WorkspaceAllowlist,
+    path: &str,
+) -> Result<DesktopFileStamp, String> {
+    reject_nul_in_path(path)?;
+    let canonical = allowlist.ensure_within_allowed_roots(Path::new(path))?;
+    reject_symlink_or_reparse(path)?;
+    match fs::metadata(&canonical) {
+        Ok(metadata) => {
+            if !metadata.is_file() {
+                return Ok(DesktopFileStamp {
+                    exists: false,
+                    modified: 0,
+                    size: 0,
+                });
+            }
+            let modified = metadata
+                .modified()
+                .ok()
+                .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
+                .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+                .unwrap_or(0);
+            Ok(DesktopFileStamp {
+                exists: true,
+                modified,
+                size: metadata.len(),
+            })
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(DesktopFileStamp {
+            exists: false,
+            modified: 0,
+            size: 0,
+        }),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+#[tauri::command]
+fn desktop_file_stamp(
+    allowlist: tauri::State<'_, WorkspaceAllowlist>,
+    path: String,
+) -> Result<DesktopFileStamp, String> {
+    read_file_stamp_in_allowlist(&allowlist, &path)
+}
+
 #[tauri::command]
 fn desktop_list_shallow_entries(
     allowlist: tauri::State<'_, WorkspaceAllowlist>,
@@ -2024,6 +2077,7 @@ pub fn run() {
             desktop_read_file_bytes,
             desktop_write_file_text,
             desktop_write_file_bytes,
+            desktop_file_stamp,
             desktop_save_target_exists,
             desktop_create_png,
             desktop_rename_file,
@@ -2758,5 +2812,63 @@ mod tests {
             .expect("authorize via file parent");
         assert!(allowlist.ensure_within_allowed_roots(&file).is_ok());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn file_stamp_checks_allowlist_links_and_missing_files() {
+        let root = test_directory("file-stamp-root");
+        let outside = test_directory("file-stamp-outside");
+        let file = root.join("note.md");
+        let outside_file = outside.join("secret.md");
+        let missing = root.join("gone.md");
+        fs::write(&file, b"hello stamp").unwrap();
+        fs::write(&outside_file, b"outside").unwrap();
+
+        let allowlist = WorkspaceAllowlist::default();
+        allowlist.authorize_workspace_path(&root).unwrap();
+
+        let present = read_file_stamp_in_allowlist(&allowlist, &path_to_string(&file)).unwrap();
+        assert!(present.exists);
+        assert_eq!(present.size, 11);
+        assert!(present.modified > 0);
+
+        let absent = read_file_stamp_in_allowlist(&allowlist, &path_to_string(&missing)).unwrap();
+        assert!(!absent.exists);
+        assert_eq!(absent.size, 0);
+        assert_eq!(absent.modified, 0);
+
+        let denied =
+            read_file_stamp_in_allowlist(&allowlist, &path_to_string(&outside_file)).unwrap_err();
+        assert!(denied.starts_with("NOT_AUTHORIZED:"), "{denied}");
+
+        let nul_err = read_file_stamp_in_allowlist(&allowlist, "bad\0path.md").unwrap_err();
+        assert_eq!(nul_err, "Invalid path.");
+
+        #[cfg(windows)]
+        {
+            let target_dir = root.join("real-dir");
+            fs::create_dir(&target_dir).unwrap();
+            assert!(Command::new("pwsh")
+                .current_dir(&root)
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "New-Item -ItemType Junction -Path linked-dir -Target (Resolve-Path real-dir) -ErrorAction Stop | Out-Null",
+                ])
+                .status()
+                .unwrap()
+                .success());
+            let linked = root.join("linked-dir");
+            let link_err =
+                read_file_stamp_in_allowlist(&allowlist, &path_to_string(&linked)).unwrap_err();
+            assert!(
+                link_err.contains("Reparse") || link_err.contains("Symbolic"),
+                "{link_err}"
+            );
+        }
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside);
     }
 }

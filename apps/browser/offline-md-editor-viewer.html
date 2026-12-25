@@ -13873,6 +13873,104 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         });
       }
 
+      const RECOVERY_DB_NAME = "offline-md-editor-recovery";
+      const RECOVERY_DB_VERSION = 1;
+      const RECOVERY_SCHEMA_VERSION = 1;
+      const RECOVERY_STORES = ["recent", "drafts", "sessions"];
+      let recoveryDatabase;
+
+      function recoveryDb() {
+        if (!recoveryDatabase) recoveryDatabase = new Promise((resolve, reject) => {
+          if (typeof indexedDB === "undefined") {
+            recoveryDatabase = null;
+            reject(new Error("IndexedDB is unavailable"));
+            return;
+          }
+          const req = indexedDB.open(RECOVERY_DB_NAME, RECOVERY_DB_VERSION);
+          let blocked = false;
+          req.onblocked = () => {
+            blocked = true;
+            recoveryDatabase = null;
+            reject(new Error("Recovery storage (IndexedDB: blocked)"));
+          };
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            for (const storeName of RECOVERY_STORES) {
+              if (!db.objectStoreNames.contains(storeName)) {
+                db.createObjectStore(storeName, { keyPath: "id" });
+              }
+            }
+          };
+          req.onsuccess = () => {
+            if (blocked) { req.result.close(); return; }
+            req.result.onversionchange = () => { req.result.close(); recoveryDatabase = null; };
+            resolve(req.result);
+          };
+          req.onerror = () => { if (!blocked) recoveryDatabase = null; reject(req.error); };
+        });
+        return recoveryDatabase;
+      }
+
+      function recoveryTransaction(tx) {
+        return new Promise((resolve, reject) => {
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error || new Error("Recovery transaction aborted"));
+          tx.onerror = () => reject(tx.error || new Error("Recovery transaction failed"));
+        });
+      }
+
+      function buildStoredDocumentRecord(state) {
+        if (!state || !state.handle) return null;
+        const tauriPath = state.handle.tauriPath || "";
+        return {
+          fileName: state.name || state.handle.name || "",
+          fileHandle: tauriPath ? null : state.handle,
+          tauriPath,
+          rootHandle: state.directoryRootHandle || null,
+          rootPath: state.directoryRootPath || "",
+          rootName: state.directoryRootName || "",
+          entryPath: state.directoryEntryPath || "",
+        };
+      }
+
+      async function recoveryStoreReadAll(storeName) {
+        const db = await recoveryDb();
+        const rows = await idbResult(db.transaction(storeName, "readonly").objectStore(storeName).getAll());
+        return Array.isArray(rows) ? rows.filter((row) => row && row.schema === RECOVERY_SCHEMA_VERSION) : [];
+      }
+
+      async function recoveryStoreGet(storeName, id) {
+        const db = await recoveryDb();
+        const row = await idbResult(db.transaction(storeName, "readonly").objectStore(storeName).get(id));
+        return row && row.schema === RECOVERY_SCHEMA_VERSION ? row : null;
+      }
+
+      async function recoveryStorePut(storeName, record) {
+        const db = await recoveryDb();
+        const tx = db.transaction(storeName, "readwrite");
+        const done = recoveryTransaction(tx);
+        tx.objectStore(storeName).put({ ...record, schema: RECOVERY_SCHEMA_VERSION });
+        await done;
+      }
+
+      async function recoveryStoreDelete(storeName, id) {
+        const db = await recoveryDb();
+        const tx = db.transaction(storeName, "readwrite");
+        const done = recoveryTransaction(tx);
+        tx.objectStore(storeName).delete(id);
+        await done;
+      }
+
+      async function clearRecoveryStores(storeNames = RECOVERY_STORES) {
+        const names = Array.from(storeNames || []).filter((name) => RECOVERY_STORES.includes(name));
+        if (!names.length) return;
+        const db = await recoveryDb();
+        const tx = db.transaction(names, "readwrite");
+        const done = recoveryTransaction(tx);
+        for (const name of names) tx.objectStore(name).clear();
+        await done;
+      }
+
       async function historyDocument(handle) {
         if (!handle) return null;
         const db = await historyDb();
@@ -17704,6 +17802,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         keysToRemove.forEach((key) => safeLocalStorageRemove(key));
         safeLocalStorageRemove(LEGACY_STORAGE_LAST_DIRECTORY_TAURI_KEY);
         await storeLastDirectoryHandle(null);
+        if (typeof clearRecoveryStores === "function") {
+          await clearRecoveryStores(["recent", "sessions"]).catch(() => {});
+        }
       }
 
       function isTerminalDirectoryHandleError(err) {
@@ -19702,22 +19803,93 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return button;
       }
 
-      async function openReadingBookmark(mark) {
-        let state = await findDocumentForIdentity(mark);
-        if (state) selectDocumentTab(state.id, { focus: false });
-        else {
-          const options = {
-            fileName: mark.fileName, fileHandle: mark.fileHandle || getTauriFileHandle(mark.tauriPath),
-            tauriPath: mark.tauriPath,
-            metadata: { directoryRootHandle: mark.rootHandle, directoryRootPath: mark.rootPath, directoryRootName: mark.rootName,
-              directoryEntryPath: mark.entryPath, directoryEntryTauriPath: mark.tauriPath },
-            load: () => mark.tauriPath ? readTauriMarkdownFile(mark.tauriPath) : mark.fileHandle.getFile().then(readMarkdownFile),
-          };
-          if (!mark.tauriPath && mark.fileHandle?.requestPermission) {
-            if ((await mark.fileHandle.requestPermission({ mode: "read" })) !== "granted") throw new Error(t("ui", "readingFileNeeded"));
+      async function openStoredDocument(record, options = {}) {
+        if (!record) return null;
+        const tauriPath = record.tauriPath || "";
+        const fileHandle = tauriPath ? null : (record.fileHandle || null);
+        let rootHandle = record.rootHandle || null;
+        let rootName = record.rootName || "";
+        let rootPath = record.rootPath || "";
+        let entryPath = record.entryPath || "";
+        if (!tauriPath && dirState && dirState.handle && typeof dirState.handle === "object") {
+          if (rootHandle && typeof dirState.handle.isSameEntry === "function") {
+            try {
+              if (rootHandle === dirState.handle || await dirState.handle.isSameEntry(rootHandle)) {
+                rootHandle = dirState.handle;
+              }
+            } catch (_err) {
+              // Keep stored handle if folder comparison fails.
+            }
+          } else if (!rootHandle && fileHandle && typeof dirState.handle.resolve === "function") {
+            try {
+              const rel = await dirState.handle.resolve(fileHandle);
+              if (Array.isArray(rel) && rel.length) {
+                rootHandle = dirState.handle;
+                rootName = dirState.name || dirState.handle.name || "";
+                entryPath = rel.join("/");
+              }
+            } catch (_err) {
+              // File is outside the open directory or handle is stale.
+            }
           }
-          state = await openDocumentTab(options);
         }
+        const metadata = {
+          directoryRootHandle: rootHandle,
+          directoryRootPath: rootPath,
+          directoryRootName: rootName,
+          directoryEntryPath: entryPath,
+          directoryEntryTauriPath: tauriPath,
+        };
+        const existing = await findDocumentForIdentity({ tauriPath, fileHandle });
+        if (existing) {
+          if (rootHandle && existing.directoryRootHandle !== rootHandle && rootHandle === dirState?.handle) {
+            existing.directoryRootHandle = rootHandle;
+            if (entryPath && !existing.directoryEntryPath) existing.directoryEntryPath = entryPath;
+          }
+          if (options.activate !== false) selectDocumentTab(existing.id, { focus: false });
+          return existing;
+        }
+        if (!tauriPath && fileHandle) {
+          let granted = false;
+          if (typeof fileHandle.queryPermission === "function") {
+            try {
+              granted = (await fileHandle.queryPermission({ mode: "read" })) === "granted";
+            } catch (_err) {
+              granted = false;
+            }
+          }
+          if (!granted) {
+            if (options.requestPermission === false) {
+              throw Object.assign(new Error(options.permissionDeniedMessage || t("ui", "readingFileNeeded")), { code: "PERMISSION_DENIED" });
+            }
+            if (typeof fileHandle.requestPermission === "function") {
+              if ((await fileHandle.requestPermission({ mode: "read" })) !== "granted") {
+                throw Object.assign(new Error(options.permissionDeniedMessage || t("ui", "readingFileNeeded")), { code: "PERMISSION_DENIED" });
+              }
+            }
+          }
+        }
+        const resolvedHandle = tauriPath ? getTauriFileHandle(tauriPath) : fileHandle;
+        if (!resolvedHandle) {
+          throw Object.assign(new Error(options.missingMessage || t("ui", "readingFileNeeded")), { code: "FILE_NOT_FOUND" });
+        }
+        const tabOptions = {
+          fileName: record.fileName || resolvedHandle.name || "",
+          fileHandle: resolvedHandle,
+          tauriPath,
+          viewModeKey: tauriPath || record.fileName || resolvedHandle.name || "",
+          metadata,
+          load: () => (tauriPath ? readTauriMarkdownFile(tauriPath) : resolvedHandle.getFile().then(readMarkdownFile)),
+        };
+        if (Object.prototype.hasOwnProperty.call(options, "beginIntent")) tabOptions.beginIntent = options.beginIntent;
+        if (Object.prototype.hasOwnProperty.call(options, "activate")) tabOptions.activate = options.activate;
+        if (Object.prototype.hasOwnProperty.call(options, "statusMessage")) tabOptions.statusMessage = options.statusMessage;
+        if (Object.prototype.hasOwnProperty.call(options, "showLoadedStatus")) tabOptions.showLoadedStatus = options.showLoadedStatus;
+        return await openDocumentTab(tabOptions);
+      }
+
+      async function openReadingBookmark(mark) {
+        const state = await openStoredDocument(mark);
         if (!state || state.id !== activeDocumentId || !readingMarkDialog.open) return;
         const items = readingHeadingRecords(source.value);
         const exact = items.filter(item => item.key === mark.headingKey);

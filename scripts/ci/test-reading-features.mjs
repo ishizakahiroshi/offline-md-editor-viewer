@@ -192,4 +192,111 @@ context.setReadingPreset("invalid", false);
 assert.equal(context.preview.dataset.readingPreset, "standard");
 assert.equal(persisted.get("test-reading_preset"), "relaxed");
 assert.equal(context.source.value, before);
+
+// Stored document opening replaces a matching stored rootHandle with dirState.handle (===) so the file list highlights it.
+{
+  const currentRoot = {
+    kind: "directory",
+    name: "project",
+    isSameEntry: async other => !!other && other._sameAsCurrent === true,
+  };
+  const storedRootCopy = { kind: "directory", name: "project", _sameAsCurrent: true };
+  let permCalls = 0;
+  const freshFile = file("guide.md", "# Guide");
+  freshFile.queryPermission = async () => "prompt";
+  freshFile.requestPermission = async () => { permCalls += 1; return "granted"; };
+  const openedArgs = [];
+  dirState.handle = currentRoot;
+  context.openDocumentTab = async opts => {
+    openedArgs.push(opts);
+    return { id: "new-doc", name: opts.fileName, handle: opts.fileHandle, ...opts.metadata };
+  };
+  const opened = await context.openStoredDocument({
+    fileName: "guide.md",
+    fileHandle: freshFile,
+    tauriPath: "",
+    rootHandle: storedRootCopy,
+    rootPath: "",
+    rootName: "project",
+    entryPath: "docs/guide.md",
+  });
+  assert.equal(permCalls, 1, "requests read permission once when not yet granted");
+  assert.equal(openedArgs.length, 1);
+  assert.strictEqual(openedArgs[0].metadata.directoryRootHandle, currentRoot, "matching stored rootHandle is replaced with dirState.handle");
+  assert.equal(openedArgs[0].metadata.directoryEntryPath, "docs/guide.md");
+  assert.equal(opened.id, "new-doc");
+
+  // Unknown schema versions in offline-md-editor-recovery are skipped on read without deleting them,
+  // and Reset settings clears recent + sessions while keeping drafts intact.
+  const stores = new Map();
+  const makeFakeIdb = ({ fail = false } = {}) => ({
+    open(name, version) {
+      assert.equal(name, "offline-md-editor-recovery");
+      assert.equal(version, 1);
+      const req = {};
+      queueMicrotask(() => {
+        if (fail) {
+          req.error = new Error("storage unavailable");
+          req.onerror?.();
+          return;
+        }
+        const db = {
+          objectStoreNames: { contains: storeName => stores.has(storeName) },
+          createObjectStore: storeName => { stores.set(storeName, new Map()); },
+          transaction(storeNames) {
+            const list = Array.isArray(storeNames) ? storeNames : [storeNames];
+            const tx = {
+              objectStore(storeName) {
+                assert.ok(list.includes(storeName), `store ${storeName} not in transaction`);
+                const map = stores.get(storeName);
+                return {
+                  getAll() { const r = {}; queueMicrotask(() => { r.result = [...map.values()]; r.onsuccess?.(); }); return r; },
+                  get(key) { const r = {}; queueMicrotask(() => { r.result = map.get(key); r.onsuccess?.(); }); return r; },
+                  put(val) { map.set(val.id, val); },
+                  delete(key) { map.delete(key); },
+                  clear() { map.clear(); },
+                };
+              },
+            };
+            queueMicrotask(() => tx.oncomplete?.());
+            return tx;
+          },
+          close() {},
+        };
+        req.result = db;
+        req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  });
+  const recCtx = vm.createContext({
+    indexedDB: makeFakeIdb(),
+    Promise, Error, Array, Map, Set, Object,
+    STORAGE_KEY_PREFIX: "test-",
+    LEGACY_STORAGE_LAST_DIRECTORY_TAURI_KEY: "legacy-dir",
+    localStorage: { length: 0, key: () => null },
+    safeLocalStorageRemove: () => {},
+    storeLastDirectoryHandle: async () => {},
+  });
+  vm.runInContext(between("      function idbResult(", "      async function historyDocument("), recCtx);
+  vm.runInContext(between("      async function resetPersistedSettings(", "      function isTerminalDirectoryHandleError("), recCtx);
+  await recCtx.recoveryStorePut("recent", { id: "r1", fileName: "a.md" });
+  await recCtx.recoveryStorePut("drafts", { id: "d1", fileName: "draft.md" });
+  await recCtx.recoveryStorePut("sessions", { id: "s1", items: [] });
+  assert.deepEqual([...stores.keys()], ["recent", "drafts", "sessions"], "creates all three stores in v1");
+  stores.get("recent").set("future", { id: "future", schema: 99, fileName: "future.md" });
+  const recentRows = await recCtx.recoveryStoreReadAll("recent");
+  assert.deepEqual(recentRows.map(r => r.id), ["r1"], "skips records with unknown schema version");
+  assert.ok(stores.get("recent").has("future"), "unknown schema record is preserved without deletion");
+  await recCtx.resetPersistedSettings();
+  assert.equal(stores.get("recent").size, 0, "resetPersistedSettings clears recent");
+  assert.equal(stores.get("sessions").size, 0, "resetPersistedSettings clears sessions");
+  assert.equal(stores.get("drafts").size, 1, "resetPersistedSettings preserves drafts");
+
+  // Unavailable IndexedDB rejects to the caller cleanly without throwing synchronously.
+  const brokenCtx = vm.createContext({ indexedDB: makeFakeIdb({ fail: true }), Promise, Error, Array });
+  vm.runInContext(between("      function idbResult(", "      async function historyDocument("), brokenCtx);
+  await assert.rejects(brokenCtx.recoveryStoreReadAll("recent"), /storage unavailable/);
+}
 console.log("OK reading features: folder recursion and decoding, tab snapshots, search limits/cancellation, heading bookmarks and reading presets");

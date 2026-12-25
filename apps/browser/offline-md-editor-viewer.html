@@ -492,6 +492,41 @@
       display: none;
     }
 
+    .notice-rows {
+      flex: 1 0 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 2px;
+    }
+
+    .notice-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+      padding-top: 4px;
+      border-top: 1px dashed var(--line);
+    }
+
+    .notice-row-label {
+      flex: 1 1 14em;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .notice-row-actions {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .notice-more {
+      flex: 1 0 100%;
+      color: var(--muted);
+      font-size: calc(0.8rem * var(--app-font-scale));
+    }
+
     .notice button {
       min-height: 30px;
       padding: 2px 12px;
@@ -7183,6 +7218,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.clearSavedWorkBtn": ["Clear now", "今すぐ消す", "立即清除", "立即清除", "Borrar ahora", "Jetzt löschen", "지금 지우기", "Limpar agora", "Очистить сейчас", "Xóa ngay", "Effacer maintenant", "Cancella ora", "Hapus sekarang"],
         "ui.keepWorkTurnOffConfirm": ["Turn off remembering work? Saved drafts, recent files, and last session records on this computer will be removed now.", "覚えておく設定を切りますか？このパソコンに残っている書きかけの控え・最近のファイル・前回の続きは、今すぐ消えます。", "要關閉記憶功能嗎？這台電腦上保存的草稿、最近檔案與上次工作階段記錄將立即清除。", "要关闭记忆功能吗？这台电脑上保存的草稿、最近文件和上次会话记录将立即清除。", "¿Desactivar esta opción? Se borrarán ahora los borradores, archivos recientes y la última sesión guardados en este equipo.", "Merken ausschalten? Gespeicherte Entwürfe, zuletzt verwendete Dateien und die letzte Sitzung auf diesem Computer werden jetzt gelöscht.", "기억하기를 끌까요? 이 컴퓨터에 남아 있는 임시 글, 최근 파일, 이전 작업 기록이 지금 삭제됩니다.", "Desativar a memorização? Os rascunhos, arquivos recentes e a última sessão salvos neste computador serão apagados agora.", "Отключить запоминание? Сохранённые черновики, недавние файлы и последняя сессия на этом компьютере будут удалены сейчас.", "Tắt ghi nhớ? Bản nháp, tệp gần đây và phiên làm việc trước trên máy tính này sẽ bị xóa ngay.", "Désactiver la mémorisation ? Les brouillons, fichiers récents et la dernière session enregistrés sur cet ordinateur seront supprimés maintenant.", "Disattivare la memorizzazione? Bozze salvate, file recenti e ultima sessione su questo computer verranno eliminati ora.", "Matikan penyimpanan? Draf tersimpan, berkas terbaru, dan sesi terakhir di komputer ini akan dihapus sekarang."],
         "ui.clearSavedWorkConfirm": ["Clear saved drafts, recent files, last session, and last opened folder now? Save history, heading bookmarks, settings, and original files on disk will not be deleted.", "書きかけの控え・最近のファイル・前回の続き・前回のフォルダの記憶を、今すぐ消しますか？保存履歴・見出しのしおり・設定・元のファイルは消えません。", "要立即清除草稿、最近檔案、上次工作階段與上次開啟的資料夾記錄嗎？儲存紀錄、標題書籤、設定與磁碟上的原始檔案不會被刪除。", "要立即清除草稿、最近文件、上次会话和上次打开的文件夹记录吗？保存历史、标题书签、设置和磁盘上的原文件不会被删除。", "¿Borrar ahora los borradores, archivos recientes, la última sesión y la última carpeta abierta? El historial de guardado, los marcadores de títulos, los ajustes y los archivos originales no se borrarán.", "Gespeicherte Entwürfe, zuletzt verwendete Dateien, letzte Sitzung und zuletzt geöffneten Ordner jetzt löschen? Speicherverlauf, Überschriften-Lesezeichen, Einstellungen und Originaldateien bleiben erhalten.", "임시 글, 최근 파일, 이전 작업, 마지막으로 연 폴더 기록을 지금 지울까요? 저장 기록, 제목 북마크, 설정, 원본 파일은 지워지지 않습니다.", "Limpar agora os rascunhos, arquivos recentes, a última sessão e a última pasta aberta? O histórico de salvamento, os marcadores de títulos, as configurações e os arquivos originais não serão apagados.", "Очистить сейчас черновики, недавние файлы, последнюю сессию и последнюю папку? История сохранений, закладки заголовков, настройки и исходные файлы не будут удалены.", "Xóa ngay bản nháp, tệp gần đây, phiên làm việc trước và thư mục mở lần cuối? Lịch sử lưu, dấu trang tiêu đề, cài đặt và tệp gốc sẽ không bị xóa.", "Effacer maintenant les brouillons, fichiers récents, dernière session et dernier dossier ouvert ? L’historique des enregistrements, les signets de titres, les paramètres et les fichiers d’origine ne seront pas supprimés.", "Cancellare ora bozze, file recenti, ultima sessione e ultima cartella aperta? Cronologia di salvataggio, segnalibri dei titoli, impostazioni e file originali non verranno eliminati.", "Hapus sekarang draf tersimpan, berkas terbaru, sesi terakhir, dan folder terakhir dibuka? Riwayat simpan, penanda judul, pengaturan, dan berkas asli tidak akan dihapus."],
+        "ui.draftRestore": ["Restore", "戻す", "還原", "恢复", "Restaurar", "Wiederherstellen", "복원", "Restaurar", "Восстановить", "Khôi phục", "Restaurer", "Ripristina", "Pulihkan"],
+        "ui.draftDiscard": ["Discard", "捨てる", "捨棄", "丢弃", "Descartar", "Verwerfen", "버리기", "Descartar", "Удалить", "Bỏ", "Supprimer", "Scarta", "Buang"],
         "ui.fontSizeSmall": ["Small", "小", "小", "小", "Pequeña", "Klein", "작게", "Pequena", "Мелкий", "Nhỏ", "Petit", "Piccolo", "Kecil"],
         "ui.fontSizeMedium": ["Medium", "中", "中", "中", "Mediana", "Mittel", "보통", "Media", "Средний", "Vừa", "Moyen", "Medio", "Sedang"],
         "ui.fontSizeLarge": ["Large", "大", "大", "大", "Grande", "Gross", "크게", "Grande", "Крупный", "Lớn", "Grand", "Grande", "Besar"],
@@ -7571,6 +7608,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "status.clearSavedWorkDone": ["Cleared saved drafts, recent files, last session, and last folder.", "書きかけの控え・最近のファイル・前回の続き・前回のフォルダの記憶を消しました。", "已清除草稿、最近檔案、上次工作階段與上次資料夾的記錄。", "已清除草稿、最近文件、上次会话和上次文件夹的记录。", "Se borraron los borradores, archivos recientes, la última sesión y la última carpeta.", "Entwürfe, zuletzt verwendete Dateien, letzte Sitzung und letzter Ordner wurden gelöscht.", "임시 글, 최근 파일, 이전 작업, 마지막 폴더 기록을 지웠습니다.", "Rascunhos, arquivos recentes, última sessão e última pasta foram limpos.", "Черновики, недавние файлы, последняя сессия и последняя папка очищены.", "Đã xóa bản nháp, tệp gần đây, phiên trước và thư mục lần cuối.", "Brouillons, fichiers récents, dernière session et dernier dossier effacés.", "Bozze, file recenti, ultima sessione e ultima cartella cancellati.", "Draf, berkas terbaru, sesi terakhir, dan folder terakhir telah dihapus."],
         "status.draftSaveFailedTitle": ["Draft backup could not be saved.", "控えを残せていません。", "無法儲存草稿備份。", "无法保存草稿备份。", "No se pudo guardar la copia de borrador.", "Entwurfssicherung konnte nicht gespeichert werden.", "임시 글 백업을 저장하지 못했습니다.", "Não foi possível salvar a cópia de rascunho.", "Не удалось сохранить резервную копию черновика.", "Không thể lưu bản sao bản nháp.", "Impossible d’enregistrer la copie de brouillon.", "Impossibile salvare la copia della bozza.", "Salinan draf tidak dapat disimpan."],
         "status.draftSaveFailedText": ["Press Ctrl+S to save your work.", "Ctrl+S で保存してください。", "請按 Ctrl+S 儲存您的內容。", "请按 Ctrl+S 保存您的内容。", "Pulsa Ctrl+S para guardar tu trabajo.", "Drücken Sie Strg+S, um Ihre Arbeit zu speichern.", "Ctrl+S를 눌러 작업을 저장하세요.", "Pressione Ctrl+S para salvar seu trabalho.", "Нажмите Ctrl+S, чтобы сохранить документ.", "Hãy nhấn Ctrl+S để lưu bài viết của bạn.", "Appuyez sur Ctrl+S pour enregistrer votre travail.", "Premi Ctrl+S per salvare il tuo lavoro.", "Tekan Ctrl+S untuk menyimpan pekerjaan Anda."],
+        "status.recoveryDraftsTitle": ["Unsaved text was found.", "保存していない文章があります。", "發現尚未儲存的內容。", "发现尚未保存的内容。", "Se encontró texto sin guardar.", "Es wurde ungespeicherter Text gefunden.", "저장하지 않은 글이 있습니다.", "Foi encontrado texto não salvo.", "Найдены несохранённые тексты.", "Có văn bản chưa được lưu.", "Du texte non enregistré a été trouvé.", "È stato trovato testo non salvato.", "Ditemukan teks yang belum disimpan."],
+        "status.recoveryOtherWindowHint": ["Some items may still be open in another window.", "別の窓で書いている途中の物かもしれません。", "部分項目可能正在其他視窗中編輯。", "部分项目可能正在其他窗口中编辑。", "Algunos elementos podrían estar abiertos en otra ventana.", "Einige Einträge sind möglicherweise noch in einem anderen Fenster geöffnet.", "일부 항목은 다른 창에서 작성 중일 수 있습니다.", "Alguns itens podem ainda estar abertos em outra janela.", "Некоторые черновики могут быть открыты в другом окне.", "Một số mục có thể đang mở ở cửa sổ khác.", "Certains éléments sont peut-être encore ouverts dans une autre fenêtre.", "Alcuni elementi potrebbero essere ancora aperti in un’altra finestra.", "Beberapa item mungkin masih terbuka di jendela lain."],
+        "status.draftExpiresNextLaunch": ["Will be removed after this", "この後、消えます", "此後將會清除", "此后将会清除", "Se eliminará después de esto", "Wird danach entfernt", "다음에 삭제됩니다", "Será removido depois disso", "Будет удалено при следующем запуске", "Sẽ bị xóa sau lần này", "Sera supprimé après ceci", "Verrà rimosso dopo questo avvio", "Akan dihapus setelah ini"],
+        "status.draftMoreCount": ["{count} more", "ほか {count} 件", "另有 {count} 筆", "另有 {count} 条", "{count} más", "{count} weitere", "외 {count}건", "mais {count}", "ещё {count}", "còn {count} mục nữa", "{count} de plus", "altri {count}", "{count} lainnya"],
+        "status.draftDiscardConfirm": ["Discard the unsaved backup of {name}? This cannot be undone.", "「{name}」の保存していない控えを捨てますか？元には戻せません。", "要捨棄「{name}」尚未儲存的備份嗎？此操作無法復原。", "要丢弃“{name}”尚未保存的备份吗？此操作无法撤销。", "¿Descartar la copia sin guardar de {name}? Esta acción no se puede deshacer.", "Ungespeicherte Sicherung von {name} verwerfen? Dies kann nicht rückgängig gemacht werden.", "{name}의 저장하지 않은 백업을 버릴까요? 되돌릴 수 없습니다.", "Descartar a cópia não salva de {name}? Isso não pode ser desfeito.", "Удалить несохранённую копию {name}? Это действие нельзя отменить.", "Bỏ bản sao chưa lưu của {name}? Không thể hoàn tác thao tác này.", "Supprimer la copie non enregistrée de {name} ? Cette action est irréversible.", "Scartare la copia non salvata di {name}? Questa azione non può essere annullata.", "Buang salinan belum tersimpan untuk {name}? Tindakan ini tidak dapat dibatalkan."],
         "status.undoSaveDone": ["The file is back to how it was before the save. The text on screen was kept.", "ファイルを保存前の中身に戻しました。画面の文章はそのままです。", "已將檔案還原到儲存前的內容。畫面上的文字保持不變。", "已将文件恢复到保存前的内容。屏幕上的文字保持不变。", "El archivo volvió a estar como antes de guardar. El texto en pantalla se conserva.", "Die Datei ist wieder auf dem Stand vor dem Speichern. Der Text auf dem Bildschirm bleibt erhalten.", "파일을 저장 전 내용으로 되돌렸습니다. 화면의 글은 그대로입니다.", "O arquivo voltou a ser como era antes de salvar. O texto na tela foi mantido.", "Файл снова такой, каким был до сохранения. Текст на экране остался.", "Tệp đã trở lại như trước khi lưu. Văn bản trên màn hình vẫn giữ nguyên.", "Le fichier est redevenu tel qu’avant l’enregistrement. Le texte à l’écran est conservé.", "Il file è tornato com’era prima del salvataggio. Il testo sullo schermo è rimasto.", "Berkas sudah kembali seperti sebelum disimpan. Teks di layar tetap ada."],
         "status.undoSaveNotDone": ["{name} was not put back to how it was before the save.", "「{name}」を保存前に戻していません。", "「{name}」未還原到儲存前。", "“{name}”未恢复到保存前。", "No se ha deshecho el guardado de {name}.", "Das Speichern von {name} wurde nicht rückgängig gemacht.", "{name} 문서를 저장 전으로 되돌리지 않았습니다.", "O salvamento de {name} não foi desfeito.", "Документ {name} не возвращён к состоянию до сохранения.", "Chưa hoàn tác lần lưu {name}.", "{name} n’est pas revenu à son état d’avant l’enregistrement.", "{name} non è tornato com’era prima del salvataggio.", "{name} tidak dikembalikan ke keadaan sebelum disimpan."],
         "status.undoSaveChanged": ["Another app has changed the file since that save.", "保存した後に、ほかのアプリがファイルを書き換えています。", "儲存之後，其他應用程式變更了此檔案。", "保存之后，其他应用更改了此文件。", "Otra aplicación ha cambiado el archivo después de guardarlo.", "Eine andere App hat die Datei seit dem Speichern geändert.", "저장한 뒤에 다른 앱이 파일을 변경했습니다.", "Outro aplicativo alterou o arquivo depois do salvamento.", "После сохранения файл изменило другое приложение.", "Ứng dụng khác đã thay đổi tệp sau lần lưu đó.", "Une autre application a modifié le fichier depuis cet enregistrement.", "Un’altra app ha modificato il file dopo quel salvataggio.", "Aplikasi lain sudah mengubah berkas ini setelah disimpan."],
@@ -12605,6 +12647,36 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const closeBtn = addButton(onClose);
         closeBtn.className = "notice-close";
         closeBtn.textContent = "×";
+        const rowViews = [];
+        if (Array.isArray(notice.rows) && notice.rows.length > 0) {
+          const rowsWrap = document.createElement("div");
+          rowsWrap.className = "notice-rows";
+          for (const rowSpec of notice.rows) {
+            const rowEl = document.createElement("div");
+            rowEl.className = "notice-row";
+            const labelEl = document.createElement("span");
+            labelEl.className = "notice-row-label";
+            const actionsEl = document.createElement("span");
+            actionsEl.className = "notice-row-actions";
+            const rowButtons = (rowSpec.actions || []).map((action) => {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.addEventListener("click", action.run);
+              actionsEl.append(btn);
+              return { btn, action };
+            });
+            rowEl.append(labelEl, actionsEl);
+            rowsWrap.append(rowEl);
+            rowViews.push({ rowSpec, labelEl, rowButtons });
+          }
+          element.append(rowsWrap);
+        }
+        let footerEl = null;
+        if (typeof notice.footer === "function") {
+          footerEl = document.createElement("div");
+          footerEl.className = "notice-more";
+          element.append(footerEl);
+        }
         if (notice.details) {
           details = document.createElement("p");
           details.className = "notice-details";
@@ -12616,6 +12688,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           title.textContent = notice.title();
           body.textContent = notice.text ? notice.text() : "";
           buttons.forEach((button, index) => { button.textContent = notice.actions[index].label(); });
+          rowViews.forEach(({ rowSpec, labelEl, rowButtons }) => {
+            labelEl.textContent = rowSpec.text();
+            rowButtons.forEach(({ btn, action }) => { btn.textContent = action.label(); });
+          });
+          if (footerEl) {
+            const footerText = notice.footer() || "";
+            footerEl.textContent = footerText;
+            footerEl.hidden = !footerText;
+          }
           if (detailsBtn) detailsBtn.textContent = t("ui", "noticeDetails");
           setUiTooltip(closeBtn, t("ui", "noticeClose"));
         };
@@ -14220,6 +14301,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
         }
         draftWriteFailureNoticed = false;
+        if (typeof pendingRecoveryDrafts !== "undefined" && pendingRecoveryDrafts) {
+          pendingRecoveryDrafts = { items: [], locksSupported: true };
+        }
         if (typeof removeNotice === "function") removeNotice("draftFailed");
       }
 
@@ -14601,6 +14685,383 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
           }
         });
+      }
+
+      const RECOVERY_NOTICE_MAX_ROWS = 5;
+      let pendingRecoveryDrafts = { items: [], locksSupported: true };
+      const restoringDraftIds = new Set();
+
+      function formatDraftTimestamp(when) {
+        const d = new Date(Number(when) || Date.now());
+        if (Number.isNaN(d.getTime())) return "";
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        return `${m}/${day} ${hh}:${mm}`;
+      }
+
+      function formatDraftExpiryDate(when) {
+        const d = new Date(Number(when) || Date.now());
+        if (Number.isNaN(d.getTime())) return "";
+        try {
+          const locale = typeof currentLang === "string" && currentLang ? currentLang : undefined;
+          return d.toLocaleDateString(locale, { month: "2-digit", day: "2-digit" });
+        } catch (_err) {
+          return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+        }
+      }
+
+      function getDraftDisplayName(record) {
+        if (record && typeof record.fileName === "string" && record.fileName.trim()) {
+          return record.fileName.trim();
+        }
+        const base = t("ui", "untitledDocument");
+        const snippet = record && typeof record.firstLine === "string" ? record.firstLine.trim() : "";
+        return snippet ? `${base} (${snippet})` : base;
+      }
+
+      async function loadRecoverableDrafts() {
+        if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) {
+          return { items: [], locksSupported: true };
+        }
+        const clearGen = draftClearGeneration;
+        const { supported: locksSupported, activeIds } = await listActiveRecoveryWindowIds();
+        if (clearGen !== draftClearGeneration || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled())) {
+          return { items: [], locksSupported };
+        }
+        const rows = await recoveryStoreReadAll("drafts").catch(() => []);
+        if (clearGen !== draftClearGeneration || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled())) {
+          return { items: [], locksSupported };
+        }
+        const now = Date.now();
+        const items = [];
+        const toDeleteIds = [];
+        const toMarkExpired = [];
+        for (const row of rows) {
+          if (!row || !row.id) continue;
+          if (row.windowId === windowInstanceId) continue;
+          if (locksSupported && row.windowId && activeIds.has(row.windowId)) continue;
+          const updatedAt = Number(row.updatedAt) || 0;
+          const isExpired = updatedAt > 0 && (now - updatedAt) > DRAFT_RETENTION_MS;
+          if (isExpired) {
+            if (row.expiredShown) {
+              toDeleteIds.push(row.id);
+              continue;
+            }
+            const marked = { ...row, expiredShown: true };
+            toMarkExpired.push(marked);
+            items.push({ ...marked, expiredNotice: true });
+          } else {
+            items.push({ ...row, expiredNotice: false });
+          }
+        }
+        if (toDeleteIds.length || toMarkExpired.length) {
+          await queueDraftStoreWork(async () => {
+            if (clearGen !== draftClearGeneration) return;
+            for (const id of toDeleteIds) {
+              await recoveryStoreDelete("drafts", id).catch(() => {});
+            }
+            if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) return;
+            for (const row of toMarkExpired) {
+              if (clearGen !== draftClearGeneration) return;
+              await recoveryStorePut("drafts", row).catch(() => {});
+            }
+          }).catch(() => {});
+        }
+        items.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+        return { items, locksSupported };
+      }
+
+      async function findOpenDocumentForStoredRecord(record) {
+        if (!record || typeof documentStates === "undefined" || !documentStates) return null;
+        if (record.tauriPath) {
+          const targetNorm = normalizePathForCompare(record.tauriPath);
+          for (const state of documentStates.values()) {
+            if (!state || state.closed || !state.handle || !state.handle.tauriPath) continue;
+            if (normalizePathForCompare(state.handle.tauriPath) === targetNorm) return state;
+          }
+          return null;
+        }
+        if (record.fileHandle) {
+          for (const state of documentStates.values()) {
+            if (!state || state.closed || !state.handle || state.handle.tauriPath) continue;
+            if (await isSameBrowserHandle(state.handle, record.fileHandle)) return state;
+          }
+        }
+        return null;
+      }
+
+      async function readOriginalFileSilently(handle) {
+        if (!handle) return null;
+        if (isTauri && handle.tauriPath) {
+          try {
+            return await readSaveTarget(handle);
+          } catch (_err) {
+            return null;
+          }
+        }
+        if (handle.tauriPath) return null;
+        try {
+          if (typeof handle.queryPermission === "function") {
+            const perm = await handle.queryPermission({ mode: "read" });
+            if (perm !== "granted") return null;
+          }
+          return await readSaveTarget(handle);
+        } catch (_err) {
+          return null;
+        }
+      }
+
+      async function restoreRecoveryDraft(record) {
+        if (!record || !record.id || restoringDraftIds.has(record.id)) return null;
+        restoringDraftIds.add(record.id);
+        try {
+          let restoredText = "";
+          if (record.body && typeof record.body.text === "function") {
+            restoredText = await record.body.text();
+          } else if (typeof record.text === "string") {
+            restoredText = record.text;
+          }
+          const clampPos = (n) => Math.max(0, Math.min(restoredText.length, Number(n) || 0));
+          const selStart = clampPos(record.selectionStart);
+          const selEnd = Math.max(selStart, clampPos(record.selectionEnd));
+          const encoding = record.encoding && record.encoding !== "auto" ? record.encoding : "utf-8";
+          const encodingChosen = !!record.encodingChosen;
+          const bom = !!record.bom;
+          const lineEnding = record.lineEnding === "crlf" || record.lineEnding === "cr" ? record.lineEnding : "lf";
+
+          const existing = await findOpenDocumentForStoredRecord(record);
+          let restoredState = null;
+
+          if (existing && !existing.unsaved) {
+            existing.text = restoredText;
+            existing.encoding = encoding;
+            existing.encodingChosen = encodingChosen;
+            existing.bom = bom;
+            existing.lineEnding = lineEnding;
+            existing.selectionStart = selStart;
+            existing.selectionEnd = selEnd;
+            existing.sourceScrollTop = Number(record.sourceScrollTop) || 0;
+            existing.sourceScrollLeft = Number(record.sourceScrollLeft) || 0;
+            existing.previewScrollTop = Number(record.previewScrollTop) || 0;
+            existing.unsaved = true;
+            existing.hasContent = true;
+            existing.readOnly = false;
+            existing.savedAt = null;
+            existing.lastSave = null;
+            existing.download = null;
+            existing.previousContent = null;
+            existing.externalUpdatedAt = null;
+            existing.externalConflict = null;
+            existing.externalMissing = null;
+            if (existing.buffer instanceof ArrayBuffer) {
+              if (record.baseDigest === "unknown") {
+                existing.buffer = null;
+                existing.baseDigest = "unknown";
+              } else if (record.baseDigest) {
+                const existingDigest = await hashFileBytes(existing.buffer).catch(() => "unknown");
+                if (existingDigest !== record.baseDigest) {
+                  existing.buffer = null;
+                  existing.baseDigest = record.baseDigest;
+                }
+              }
+            } else {
+              existing.baseDigest = record.baseDigest || (existing.handle ? "unknown" : "");
+            }
+            restoredState = existing;
+            activateDocumentState(existing.id);
+          } else {
+            const linkedToOriginal = !existing;
+            let handle = null;
+            let name = record.fileName || "";
+            let directoryRootHandle = null;
+            let directoryRootPath = "";
+            let directoryRootName = "";
+            let directoryEntryPath = "";
+            let directoryEntryTauriPath = "";
+            let baseDigest = "";
+
+            if (linkedToOriginal) {
+              if (isTauri && record.tauriPath) {
+                handle = typeof getTauriFileHandle === "function"
+                  ? getTauriFileHandle(record.tauriPath)
+                  : { name: name || record.tauriPath, tauriPath: record.tauriPath };
+                directoryEntryTauriPath = record.tauriPath;
+                directoryRootPath = record.rootPath || "";
+                directoryRootHandle = record.rootHandle || (directoryRootPath || null);
+                directoryRootName = record.rootName || "";
+                directoryEntryPath = record.entryPath || "";
+                if (typeof dirState !== "undefined" && typeof dirState.handle === "string" && dirState.handle) {
+                  const curNorm = normalizePathForCompare(dirState.handle);
+                  const fileNorm = normalizePathForCompare(record.tauriPath);
+                  if (fileNorm.startsWith(`${curNorm}/`)) {
+                    directoryRootHandle = dirState.handle;
+                    directoryRootPath = dirState.handle;
+                    directoryRootName = dirState.name || directoryRootName;
+                    directoryEntryPath = String(record.tauriPath).replace(/\\/g, "/").slice(dirState.handle.replace(/\\/g, "/").replace(/\/+$/, "").length + 1);
+                  }
+                }
+              } else if (!isTauri && record.fileHandle) {
+                handle = record.fileHandle;
+                directoryRootHandle = record.rootHandle || null;
+                directoryRootName = record.rootName || "";
+                directoryEntryPath = record.entryPath || "";
+                if (typeof dirState !== "undefined" && dirState.handle && typeof dirState.handle !== "string") {
+                  if (directoryRootHandle && await isSameBrowserHandle(directoryRootHandle, dirState.handle)) {
+                    directoryRootHandle = dirState.handle;
+                    directoryRootName = dirState.name || directoryRootName;
+                  } else if (typeof dirState.handle.resolve === "function") {
+                    const resolved = await dirState.handle.resolve(handle).catch(() => null);
+                    if (Array.isArray(resolved) && resolved.length) {
+                      directoryRootHandle = dirState.handle;
+                      directoryRootName = dirState.name || directoryRootName;
+                      directoryEntryPath = resolved.join("/");
+                    }
+                  }
+                }
+              }
+              baseDigest = handle ? (record.baseDigest || "unknown") : "";
+            } else {
+              // Original file is already open with unsaved edits: open as an unlinked copy tab.
+              name = record.fileName && typeof buildCopySuggestedName === "function"
+                ? buildCopySuggestedName(record.fileName)
+                : "";
+            }
+
+            const prevActive = getDocumentState();
+            const shouldReplaceBlankInitial = !!(prevActive
+              && !prevActive.hasContent
+              && !prevActive.unsaved
+              && !prevActive.name
+              && !prevActive.handle
+              && !prevActive.buffer
+              && !prevActive.text
+              && (typeof source === "undefined" || !source || !source.value));
+
+            const isPlain = name && typeof isPlainTextFileName === "function" ? isPlainTextFileName(name) : false;
+            restoredState = addDocumentState({
+              name,
+              handle,
+              directoryRootHandle,
+              directoryRootPath,
+              directoryRootName,
+              directoryEntryPath,
+              directoryEntryTauriPath,
+              encoding,
+              encodingChosen,
+              bom,
+              lineEnding,
+              buffer: null,
+              baseDigest,
+              unsaved: true,
+              readOnly: false,
+              hasContent: true,
+              viewMode: isPlain ? "plain" : "markdown",
+              previewAutoCollapsed: isPlain,
+              baselineText: "",
+              text: restoredText,
+              selectionStart: selStart,
+              selectionEnd: selEnd,
+              sourceScrollTop: Number(record.sourceScrollTop) || 0,
+              sourceScrollLeft: Number(record.sourceScrollLeft) || 0,
+              previewScrollTop: Number(record.previewScrollTop) || 0,
+            });
+            activateDocumentState(restoredState.id);
+            if (shouldReplaceBlankInitial && prevActive.id !== restoredState.id) {
+              closeDocumentState(prevActive.id);
+            }
+          }
+
+          // Try hydrating buffer/baselineText silently (never prompts for permission).
+          if (restoredState.handle && !restoredState.buffer) {
+            const origBytes = await readOriginalFileSilently(restoredState.handle);
+            if (origBytes instanceof ArrayBuffer && !restoredState.closed) {
+              const origDigest = await hashFileBytes(origBytes).catch(() => "unknown");
+              if (record.baseDigest && record.baseDigest !== "unknown" && origDigest === record.baseDigest) {
+                restoredState.buffer = origBytes;
+                restoredState.baseDigest = "";
+                if (typeof decodeDiskBytesForState === "function") {
+                  restoredState.baselineText = decodeDiskBytesForState(restoredState, origBytes).text;
+                } else if (typeof decodeMarkdownBuffer === "function") {
+                  restoredState.baselineText = decodeMarkdownBuffer(origBytes).text;
+                }
+                if (typeof refreshDocumentDiskStamp === "function") {
+                  await refreshDocumentDiskStamp(restoredState).catch(() => {});
+                }
+              }
+            }
+          }
+
+          // Persist a fresh draft for the current window BEFORE deleting the old crashed-window draft.
+          const wroteNewDraft = await flushDocumentDraft(restoredState, { force: true, ignoreComposing: true });
+          if (wroteNewDraft) {
+            await queueDraftStoreWork(async () => {
+              await recoveryStoreDelete("drafts", record.id).catch(() => {});
+            }).catch(() => {});
+            pendingRecoveryDrafts.items = pendingRecoveryDrafts.items.filter((item) => item.id !== record.id);
+            renderRecoveryDraftsNotice();
+          }
+          return restoredState;
+        } finally {
+          restoringDraftIds.delete(record.id);
+        }
+      }
+
+      async function discardRecoveryDraft(record) {
+        if (!record || !record.id) return false;
+        const confirmed = await openConfirmDialog(
+          t("ui", "draftDiscard"),
+          t("status", "draftDiscardConfirm").replace("{name}", () => getDraftDisplayName(record))
+        );
+        if (!confirmed) return false;
+        await queueDraftStoreWork(async () => {
+          await recoveryStoreDelete("drafts", record.id).catch(() => {});
+        }).catch(() => {});
+        pendingRecoveryDrafts.items = pendingRecoveryDrafts.items.filter((item) => item.id !== record.id);
+        renderRecoveryDraftsNotice();
+        return true;
+      }
+
+      function renderRecoveryDraftsNotice(items = pendingRecoveryDrafts.items, options = {}) {
+        const list = Array.isArray(items) ? items : [];
+        const locksSupported = options.locksSupported !== undefined
+          ? !!options.locksSupported
+          : pendingRecoveryDrafts.locksSupported;
+        pendingRecoveryDrafts = { items: list, locksSupported };
+        if (!list.length) {
+          if (typeof removeNotice === "function") removeNotice("recovery");
+          return;
+        }
+        const visible = list.slice(0, RECOVERY_NOTICE_MAX_ROWS);
+        const hiddenCount = Math.max(0, list.length - visible.length);
+        if (typeof showNotice !== "function") return;
+        showNotice({
+          kind: "recovery",
+          title: () => t("status", "recoveryDraftsTitle"),
+          text: () => (locksSupported ? "" : t("status", "recoveryOtherWindowHint")),
+          rows: visible.map((record) => ({
+            text: () => {
+              const name = getDraftDisplayName(record);
+              const when = formatDraftTimestamp(record.updatedAt);
+              const expiry = record.expiredNotice
+                ? t("status", "draftExpiresNextLaunch")
+                : editingText("expires").replace("{date}", formatDraftExpiryDate((Number(record.updatedAt) || Date.now()) + DRAFT_RETENTION_MS));
+              return [name, when, expiry].filter(Boolean).join(" · ");
+            },
+            actions: [
+              { label: () => t("ui", "draftDiscard"), run: () => { discardRecoveryDraft(record).catch(() => {}); } },
+              { label: () => t("ui", "draftRestore"), run: () => { restoreRecoveryDraft(record).catch(() => {}); } },
+            ],
+          })),
+          footer: () => (hiddenCount > 0 ? t("status", "draftMoreCount").replace("{count}", String(hiddenCount)) : ""),
+        });
+      }
+
+      async function checkStartupRecoveryDrafts() {
+        const result = await loadRecoverableDrafts();
+        renderRecoveryDraftsNotice(result.items, { locksSupported: result.locksSupported });
+        return result;
       }
 
       async function historyDocument(handle) {
@@ -15045,8 +15506,25 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
             const emptiedByPicker = target.emptiedByPicker && original?.byteLength === 0;
             const compareBuffer = expectedDiskBytes || target.buffer;
-            changedElsewhere = handleState.existing && original !== null && compareBuffer && !emptiedByPicker &&
-              !equalFileBytes(original, compareBuffer);
+            let unknownBaseDigest = false;
+            if (handleState.existing && original !== null && !emptiedByPicker) {
+              if (compareBuffer) {
+                changedElsewhere = !equalFileBytes(original, compareBuffer);
+              } else if (target.baseDigest) {
+                if (target.baseDigest === "unknown") {
+                  unknownBaseDigest = true;
+                } else {
+                  let currentDigest = "unknown";
+                  try {
+                    if (typeof hashFileBytes === "function") currentDigest = await hashFileBytes(original);
+                  } catch (_hashErr) {
+                    currentDigest = "unknown";
+                  }
+                  if (currentDigest === "unknown") unknownBaseDigest = true;
+                  else changedElsewhere = currentDigest !== target.baseDigest;
+                }
+              }
+            }
             if (changedElsewhere) {
               if (!handleState.pickedOpenFile) {
                 target.externalConflict = { diskBytes: original, stamp: null, fromSave: true };
@@ -15060,8 +15538,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
             // BUG-SAVE-SYNC-CONFIRM-001: 保存の途中の確認は、どれも openConfirmDialog を使う。同期
             // window.confirm は Tauri webview ではネイティブモーダルとして出て webview と IPC を止める。
-            if (!handleState.existing && original?.byteLength > 0 &&
-                !await openConfirmDialog("", t("status", "saveHint").replace("{name}", () => destination.name))) return;
+            if (((!handleState.existing && original?.byteLength > 0) || unknownBaseDigest) &&
+                !await openConfirmDialog("", t("status", "saveHint").replace("{name}", () => destination.name))) {
+              if (unknownBaseDigest && activeDocumentId === saveDocumentId) setStatus(t("status", "saveCanceled"), false);
+              return;
+            }
             if (original && (handleState.existing || original.byteLength > 0)) {
               try {
                 await rememberVersion(destination, original, target.buffer, target.encoding);
@@ -15951,7 +16432,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       async function checkActiveDocumentExternalChange(options = {}) {
         const state = getDocumentState(activeDocumentId);
-        if (!state || state.closed || !state.handle || !state.buffer || state.emptiedByPicker) return;
+        const hasBaseDigest = !!(state && typeof state.baseDigest === "string" && state.baseDigest && state.baseDigest !== "unknown");
+        if (!state || state.closed || !state.handle || (!state.buffer && !hasBaseDigest) || state.emptiedByPicker) return;
         if (state.externalCheckRunning) {
           state.externalCheckQueued = true;
           return;
@@ -15964,6 +16446,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const docId = state.id;
         const handle = state.handle;
         const bufferAtStart = state.buffer;
+        const baseDigestAtStart = state.baseDigest || "";
         const textAtStart = typeof options.textAtStart === "string" ? options.textAtStart : source.value;
         state.externalCheckRunning = true;
         try {
@@ -15984,7 +16467,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             return;
           }
           if (state.closed || state.id !== activeDocumentId || state.handle !== handle
-            || state.buffer !== bufferAtStart || state.emptiedByPicker) return;
+            || state.buffer !== bufferAtStart || (state.baseDigest || "") !== baseDigestAtStart || state.emptiedByPicker) return;
           if (shouldDeferExternalCheck(state)) {
             scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
             return;
@@ -16062,7 +16545,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
           }
           if (state.closed || state.id !== activeDocumentId || state.handle !== handle
-            || state.buffer !== bufferAtStart || state.emptiedByPicker) return;
+            || state.buffer !== bufferAtStart || (state.baseDigest || "") !== baseDigestAtStart || state.emptiedByPicker) return;
           if (shouldDeferExternalCheck(state)) {
             scheduleExternalFileCheck(docId, EXTERNAL_CHECK_RETRY_MS);
             return;
@@ -16090,7 +16573,30 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             return;
           }
           state.externalReadRetries = 0;
-          if (equalFileBytes(diskBytes, state.buffer)) {
+          let matchesBaseline = false;
+          if (state.buffer) {
+            matchesBaseline = equalFileBytes(diskBytes, state.buffer);
+          } else if (baseDigestAtStart && baseDigestAtStart !== "unknown") {
+            try {
+              const diskDigest = typeof hashFileBytes === "function" ? await hashFileBytes(diskBytes) : "unknown";
+              if (state.closed || state.id !== activeDocumentId || state.handle !== handle
+                || state.buffer !== bufferAtStart || (state.baseDigest || "") !== baseDigestAtStart || state.emptiedByPicker) return;
+              if (diskDigest === "unknown") return;
+              matchesBaseline = diskDigest === baseDigestAtStart;
+              if (matchesBaseline) {
+                state.buffer = diskBytes;
+                state.baseDigest = "";
+                if (typeof decodeDiskBytesForState === "function") {
+                  state.baselineText = decodeDiskBytesForState(state, diskBytes).text;
+                } else if (typeof decodeMarkdownBuffer === "function") {
+                  state.baselineText = decodeMarkdownBuffer(diskBytes).text;
+                }
+              }
+            } catch (_hashErr) {
+              return;
+            }
+          }
+          if (matchesBaseline) {
             state.diskStamp = { modified: stamp.modified, size: stamp.size };
             state.externalPendingBytes = null;
             state.externalPendingSince = 0;
@@ -22404,6 +22910,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       restoreLastDirectory().catch((err) => {
         setStatus(t("status", "folderRestoreFailed") + (err && err.message ? err.message : String(err)), true);
       });
+      checkStartupRecoveryDrafts().catch(() => {});
 
       if (isTauri) {
         // C3: 初回起動（関連付け・引数起動）も openDocumentTab 経由のタブ追加へ寄せ、

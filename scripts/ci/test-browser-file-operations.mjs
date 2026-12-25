@@ -4311,7 +4311,7 @@ assert.match(
     const removedNotices = [];
     const timers = new Map();
     let nextTimerId = 1;
-    let fakeNow = 100000;
+    let fakeNow = 1766664000000;
     const ls = new Map();
     const confirmAnswers = [];
     const closeDialogAnswers = [];
@@ -4374,7 +4374,10 @@ assert.match(
     const ctx = vm.createContext({
       Promise, Error, Array, Map, Set, Object, Number, String, Math, Uint8Array, ArrayBuffer, Blob,
       TextEncoder, TextDecoder, URL: { createObjectURL: () => "blob:test", revokeObjectURL: () => {} },
-      Date: { now: () => fakeNow },
+      Date: class FakeDate extends Date {
+        constructor(...args) { super(...(args.length ? args : [fakeNow])); }
+        static now() { return fakeNow; }
+      },
       crypto: {
         getRandomValues: arr => { for (let i = 0; i < arr.length; i += 1) arr[i] = (i + 1) & 0xff; return arr; },
         subtle: {
@@ -4805,6 +4808,198 @@ assert.match(
     await h.advanceMs(2000);
     assert.equal(h.stores.get("drafts").size, 1, "Undo save while switching tabs still schedules and writes 1 draft");
     assert.equal(Array.from(h.stores.get("drafts").values())[0].documentId, "doc-1");
+  }
+
+  // 9. Crash recovery: active vs inactive window filtering, locks-unavailable hint, >5 rows footer,
+  // 30-day expiry show-once-then-delete, restore without permission, baseDigest save/external checks,
+  // write-new-before-delete-old, and already-open clean vs dirty tab handling.
+  {
+    const extendRecovery = (h) => {
+      vm.runInContext(`
+        const RECOVERY_NOTICE_MAX_ROWS = 5;
+        let pendingRecoveryDrafts = { items: [], locksSupported: true };
+        const restoringDraftIds = new Set();
+        const EXTERNAL_CHECK_RETRY_MS = 1000;
+        const EXTERNAL_WRITE_SETTLE_MS = 1000;
+        const EXTERNAL_READ_MAX_RETRIES = 5;
+        let currentLang = "en";
+      `, h.ctx);
+      Object.assign(h.ctx, {
+        buildCopySuggestedName: name => name.replace(/(\.[^.]+)?$/, " (2)$1"),
+        isPlainTextFileName: () => false,
+        readFileStamp: async handle => handle._stamp || { exists: true, modified: 1000, size: (handle._disk?.byteLength || 0) },
+        sameDiskStamp: (a, b) => !!a && !!b && a.modified === b.modified && a.size === b.size,
+        clearExternalCheckTimer: () => {},
+        scheduleExternalFileCheck: () => {},
+        shouldDeferExternalCheck: () => false,
+        showExternalMissingNotice: () => {},
+        showExternalChangedConflictNotice: (state, diskBytes) => { h.notices.push({ kind: "fileChanged", documentId: state.id, diskBytes }); },
+        applyDiskContent: () => {},
+        isBinaryBufferForState: () => false,
+        decodeDiskBytesForState: (_s, buf) => ({ text: new TextDecoder().decode(buf) }),
+      });
+      for (const name of [
+        "formatDraftTimestamp", "formatDraftExpiryDate", "getDraftDisplayName",
+        "loadRecoverableDrafts", "findOpenDocumentForStoredRecord", "readOriginalFileSilently",
+        "restoreRecoveryDraft", "discardRecoveryDraft", "renderRecoveryDraftsNotice",
+        "checkStartupRecoveryDrafts", "handleExternalFileChange", "checkActiveDocumentExternalChange",
+      ]) {
+        vm.runInContext(extractFunction(name), h.ctx);
+      }
+      return h;
+    };
+
+    // 9a. Active window drafts are excluded; dead window drafts are shown; >5 drafts show 5 rows + footer.
+    const h = extendRecovery(makeDraftHarness({ activeLockWindowIds: ["live-win"] }));
+    const nowBase = h.ctx.Date.now();
+    await h.ctx.recoveryStorePut("drafts", {
+      id: "live-win:d1", windowId: "live-win", documentId: "d1", updatedAt: nowBase - 5000,
+      fileName: "live.md", body: new Blob(["live"]), size: 4,
+    });
+    for (let i = 1; i <= 6; i += 1) {
+      await h.ctx.recoveryStorePut("drafts", {
+        id: `dead-win:d${i}`, windowId: "dead-win", documentId: `d${i}`, updatedAt: nowBase - 10000 + i * 100,
+        fileName: i === 6 ? "" : `dead-${i}.md`, firstLine: i === 6 ? "First untitled line" : "",
+        body: new Blob([`text ${i}`]), size: 6,
+      });
+    }
+    const res = await h.ctx.checkStartupRecoveryDrafts();
+    assert.equal(res.locksSupported, true);
+    assert.equal(res.items.length, 6, "excludes active window draft and returns 6 dead-window drafts");
+    const recNotice = h.notices.at(-1);
+    assert.equal(recNotice.kind, "recovery");
+    assert.equal(recNotice.rows.length, 5, "shows at most 5 rows in recovery banner");
+    assert.ok(recNotice.rows[0].text().includes("First untitled line"), "untitled draft shows firstLine snippet");
+    assert.equal(recNotice.footer(), "draftMoreCount", "shows +N more footer when > 5 drafts");
+    assert.equal(recNotice.text(), "", "no other-window warning when Web Locks supported");
+
+    // 9b. When navigator.locks is unavailable, shows other-window hint.
+    const noLocks = extendRecovery(makeDraftHarness({ activeLockWindowIds: false }));
+    await noLocks.ctx.recoveryStorePut("drafts", {
+      id: "other:d1", windowId: "other", documentId: "d1", updatedAt: noLocks.ctx.Date.now() - 5000,
+      fileName: "a.md", body: new Blob(["abc"]), size: 3,
+    });
+    const noLocksRes = await noLocks.ctx.checkStartupRecoveryDrafts();
+    assert.equal(noLocksRes.locksSupported, false);
+    assert.equal(noLocks.notices.at(-1).text(), "recoveryOtherWindowHint", "warns when locks API is unavailable");
+
+    // 9c. 30-day expired draft is shown once with expiredNotice, then deleted on next startup.
+    const exp = extendRecovery(makeDraftHarness());
+    const oldTime = exp.ctx.Date.now() - (31 * 24 * 60 * 60 * 1000);
+    await exp.ctx.recoveryStorePut("drafts", {
+      id: "dead:old", windowId: "dead", documentId: "old", updatedAt: oldTime,
+      fileName: "old.md", body: new Blob(["old text"]), size: 8,
+    });
+    const firstBoot = await exp.ctx.loadRecoverableDrafts();
+    assert.equal(firstBoot.items.length, 1, "expired draft shown once");
+    assert.equal(firstBoot.items[0].expiredNotice, true);
+    assert.equal(exp.stores.get("drafts").get("dead:old").expiredShown, true, "marks expiredShown in IDB");
+    const secondBoot = await exp.ctx.loadRecoverableDrafts();
+    assert.equal(secondBoot.items.length, 0, "expired draft omitted on next startup");
+    assert.equal(exp.stores.get("drafts").has("dead:old"), false, "expired draft deleted from IDB on next startup");
+
+    // 9d. Restore keeps old draft if writing new draft fails.
+    const failRestore = extendRecovery(makeDraftHarness({ failPut: true }));
+    failRestore.stores.get("drafts").set("dead:keep", {
+      id: "dead:keep", schema: 1, windowId: "dead", documentId: "keep", updatedAt: failRestore.ctx.Date.now() - 5000,
+      fileName: "keep.md", body: new Blob(["important"]), size: 9,
+    });
+    const restoredOnFail = await failRestore.ctx.restoreRecoveryDraft(failRestore.stores.get("drafts").get("dead:keep"));
+    assert.ok(restoredOnFail, "still restores text onto screen");
+    assert.equal(failRestore.stores.get("drafts").has("dead:keep"), true, "old draft kept when writing new draft fails");
+
+    // 9e. Restored draft without buffer (permission prompt) checks baseDigest on save and external-change check.
+    const digestH = extendRecovery(makeDraftHarness());
+    const origBytes = new TextEncoder().encode("original on disk").buffer;
+    const origDigest = await digestH.ctx.hashFileBytes(origBytes);
+    let permAsked = 0;
+    const fh = {
+      kind: "file", name: "doc.md",
+      isSameEntry: async o => o === fh,
+      queryPermission: async () => "prompt",
+      requestPermission: async () => { permAsked += 1; return "granted"; },
+      _disk: origBytes,
+    };
+    await digestH.ctx.recoveryStorePut("drafts", {
+      id: "dead:doc", windowId: "dead", documentId: "doc", updatedAt: digestH.ctx.Date.now() - 5000,
+      fileName: "doc.md", fileHandle: fh, baseDigest: origDigest,
+      body: new Blob(["edited before crash"]), size: 19,
+    });
+    const restored = await digestH.ctx.restoreRecoveryDraft(digestH.stores.get("drafts").get("dead:doc"));
+    assert.equal(permAsked, 0, "restoring does not prompt for file permission");
+    assert.equal(restored.text, "edited before crash");
+    assert.equal(restored.unsaved, true);
+    assert.equal(restored.buffer, null, "buffer stays null when file is not silently readable");
+    assert.equal(restored.baseDigest, origDigest, "retains baseDigest for save/external checks");
+    assert.equal(digestH.stores.get("drafts").has("dead:doc"), false, "old draft removed after new draft succeeded");
+
+    // If disk changed externally, saveFile rejects with FILE_CHANGED and does not overwrite.
+    fh._disk = new TextEncoder().encode("modified by another app").buffer;
+    digestH.ctx.source.value = "edited before crash";
+    await assert.rejects(
+      digestH.ctx.saveFile({ documentId: restored.id }),
+      { code: "FILE_CHANGED" },
+      "refuses to overwrite when disk differs from restored draft baseDigest"
+    );
+
+    // If disk is unchanged, external-change check hydrates buffer and emits NO conflict notice.
+    fh._disk = origBytes;
+    fh.queryPermission = async () => "granted";
+    const noticesBefore = digestH.notices.length;
+    await digestH.ctx.checkActiveDocumentExternalChange({ forceRead: true });
+    assert.equal(digestH.notices.length, noticesBefore, "no external-change banner when disk matches baseDigest");
+    assert.ok(restored.buffer instanceof ArrayBuffer, "hydrates buffer when disk matches baseDigest");
+    assert.equal(restored.baseDigest, "");
+
+    // Unknown baseDigest asks confirmation before overwriting on save.
+    const unk = extendRecovery(makeDraftHarness());
+    const unkHandle = {
+      kind: "file", name: "u.md", requestPermission: async () => "granted",
+      _disk: new TextEncoder().encode("disk bytes").buffer,
+    };
+    const unkDoc = unk.makeDoc("doc-u", { handle: unkHandle, buffer: null, baseDigest: "unknown", unsaved: true });
+    unk.ctx.activeDocumentId = "doc-u";
+    unk.ctx.source.value = "restored unknown";
+    unk.confirmAnswers.push(false);
+    const canceledSave = await unk.ctx.saveFile({ documentId: unkDoc.id });
+    assert.equal(canceledSave, undefined, "unknown baseDigest stops when user declines confirmation");
+    assert.equal(new TextDecoder().decode(unkHandle._disk), "disk bytes", "disk unchanged when confirmation declined");
+
+    // 9f. Already-open clean doc gets restored in place; already-open dirty doc gets an unlinked copy tab.
+    const openH = extendRecovery(makeDraftHarness());
+    const sameHandle = { kind: "file", name: "shared.md", isSameEntry: async o => o === sameHandle, queryPermission: async () => "prompt", requestPermission: async () => "granted" };
+    const cleanDoc = openH.makeDoc("doc-clean", { name: "shared.md", handle: sameHandle, unsaved: false, text: "orig" });
+    await openH.ctx.recoveryStorePut("drafts", {
+      id: "dead:s1", windowId: "dead", documentId: "s1", updatedAt: openH.ctx.Date.now() - 5000,
+      fileName: "shared.md", fileHandle: sameHandle, baseDigest: origDigest,
+      body: new Blob(["recovered into clean"]), size: 20,
+    });
+    const inPlace = await openH.ctx.restoreRecoveryDraft(openH.stores.get("drafts").get("dead:s1"));
+    assert.equal(inPlace.id, cleanDoc.id, "restores into already-open clean tab");
+    assert.equal(inPlace.text, "recovered into clean");
+
+    // Now cleanDoc is dirty; restoring another draft for the same file opens an unlinked copy tab!
+    await openH.ctx.recoveryStorePut("drafts", {
+      id: "dead:s2", windowId: "dead", documentId: "s2", updatedAt: openH.ctx.Date.now() - 4000,
+      fileName: "shared.md", fileHandle: sameHandle, baseDigest: origDigest,
+      body: new Blob(["second draft"]), size: 12,
+    });
+    const copyTab = await openH.ctx.restoreRecoveryDraft(openH.stores.get("drafts").get("dead:s2"));
+    assert.notEqual(copyTab.id, cleanDoc.id, "opens a separate tab when original file is already dirty");
+    assert.equal(copyTab.handle, null, "copy tab is unlinked from original file");
+    assert.equal(copyTab.text, "second draft");
+
+    // 9g. Discard asks confirmation before deleting.
+    openH.confirmAnswers.push(false);
+    await openH.ctx.recoveryStorePut("drafts", {
+      id: "dead:disc", windowId: "dead", documentId: "disc", updatedAt: openH.ctx.Date.now() - 3000,
+      fileName: "disc.md", body: new Blob(["x"]), size: 1,
+    });
+    assert.equal(await openH.ctx.discardRecoveryDraft(openH.stores.get("drafts").get("dead:disc")), false);
+    assert.equal(openH.stores.get("drafts").has("dead:disc"), true, "cancel keeps draft");
+    openH.confirmAnswers.push(true);
+    assert.equal(await openH.ctx.discardRecoveryDraft(openH.stores.get("drafts").get("dead:disc")), true);
+    assert.equal(openH.stores.get("drafts").has("dead:disc"), false, "confirm deletes draft");
   }
 }
 

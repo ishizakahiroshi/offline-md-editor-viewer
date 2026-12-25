@@ -95,6 +95,8 @@ Edits on the left source pane update the right preview pane in real time. `Save 
 
 In edit mode, use `Ctrl/Cmd+F` to open the floating find bar and `Ctrl/Cmd+H` or `Ctrl/Cmd+R` to expand replace controls. `Enter` moves to the next match, `Shift+Enter` moves to the previous match, and `Esc` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. `(?<=foo)bar`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
 
+In edit mode, `Tab` indents and `Shift+Tab` takes the indent back. On a list item, or with text selected, whole lines move by one level. Elsewhere `Tab` inserts two spaces, or a tab character in `.tsv` files and in files already indented with tabs. To leave the text with the keyboard, press `Esc` and then `Tab`.
+
 MathJax renders TeX math in the Markdown preview. Write inline math as `$...$` and display math as `$$...$$`. Prices such as `$5 and $10` stay plain text, `\$` always shows a dollar sign, and code spans and code blocks stay literal. Turn off the Math typesetting setting to show the TeX source as text.
 
 Press `Ctrl/Cmd+K` (or `Ctrl/Cmd+Shift+P`) to open the command palette and run most editor actions from the keyboard. Zen mode hides the surrounding panels so you can focus on writing; press `Esc` to exit.

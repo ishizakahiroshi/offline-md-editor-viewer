@@ -175,6 +175,7 @@ const context = {
   sourceCompositionChanged: false,
   sourceCompositionFlushText: null,
   sourceProgrammaticChange: false,
+  sourceTabLeavesEditor: false,
   activeDocumentId: "document-a",
   STORAGE_OUTLINE_VISIBLE_KEY: "outline",
   fileState: {
@@ -268,6 +269,13 @@ for (const name of [
   "runSourceChangePipeline",
   "pushDocumentUndoSnapshot",
   "applySourceTextChange",
+  "applySourceRangeChange",
+  "getLineStart",
+  "parseListMarker",
+  "findListItemAbove",
+  "getSourceIndentUnit",
+  "getSourceTabEdit",
+  "handleSourceTabKey",
   "handleSourceCompositionStart",
   "handleSourceCompositionEnd",
   "handleSourceInput",
@@ -334,6 +342,96 @@ historyKey("z", true);
 assert.equal(context.source.value, "first", "the source redo shortcut uses the active document stack");
 historyKey("z");
 assert.equal(context.source.value, "before", "one shortcut can undo a programmatic edit without a native history event");
+
+// Tab indents the text instead of leaving it. "|" marks the caret, or both ends of the selection.
+function pressTab(marked, { shift = false, name = "note.md", readOnly = false, event = {} } = {}) {
+  const [before, ...rest] = marked.split("|");
+  const selected = rest.length > 1 ? rest[0] : "";
+  context.source.value = before + selected + rest.at(-1);
+  context.source.setSelectionRange(before.length, before.length + selected.length);
+  Object.assign(context.fileState, { name, readOnly, undoStack: [], redoStack: [] });
+  let prevented = false;
+  context.handleSourceTabKey({ key: "Tab", shiftKey: shift, preventDefault() { prevented = true; }, ...event });
+  context.fileState.readOnly = false;
+  return { prevented, text: showSelection() };
+}
+function showSelection() {
+  const { value, selectionStart, selectionEnd } = context.source;
+  return selectionStart === selectionEnd
+    ? value.slice(0, selectionStart) + "|" + value.slice(selectionStart)
+    : value.slice(0, selectionStart) + "|" + value.slice(selectionStart, selectionEnd) + "|" + value.slice(selectionEnd);
+}
+for (const [title, before, after, name] of [
+  ["a bullet", "- 日程|", "  - 日程|"],
+  ["an empty bullet", "- 会場\n- |", "- 会場\n  - |"],
+  ["a task", "- [ ] 手紙|", "  - [ ] 手紙|"],
+  ["a caret at the head of the line", "|- 日程", "  |- 日程"],
+  ["a number", "1. 駐車場\n2. ごみ|", "1. 駐車場\n   2. ごみ|"],
+  ["a wide number", "10. 駐車場\n- ごみ|", "10. 駐車場\n    - ごみ|"],
+  ["a bullet below a number", "1. 駐車場\n\n- 案内板|", "1. 駐車場\n\n   - 案内板|"],
+  ["a bullet below a nested one", "1. a\n   - b\n   - c|", "1. a\n   - b\n     - c|"],
+  ["a bullet of the next list", "1. a\n\n本文\n\n- b|", "1. a\n\n本文\n\n  - b|"],
+  ["a number after a bullet that is not nested", "1. a\n  - b\n2. c|", "1. a\n  - b\n   2. c|"],
+  ["three selected lines", "|- a\n- b\n- c|", "|  - a\n  - b\n  - c|"],
+  ["selected lines below a number", "1. a\n2. |b\n   - c\n3. d|", "1. a\n   2. |b\n      - c\n   3. d|"],
+  ["a selection that ends at the head of a line", "|- a\n- b\n|- c", "|  - a\n  - b\n|- c"],
+  ["empty lines in between", "|a\n\nb|\n", "|  a\n\n  b|\n"],
+  ["a list in a file indented with tabs", "- a\n\t- b\n- c|", "- a\n\t- b\n\t- c|", "tabs.md"],
+]) {
+  const tabbed = pressTab(before, { name });
+  assert.deepEqual(tabbed, { prevented: true, text: after }, "Tab: " + title);
+  assert.equal(context.fileState.undoStack.length, 1, "one step to undo: " + title);
+  assert.deepEqual(pressTab(after, { name, shift: true }), { prevented: true, text: before }, "Shift+Tab: " + title);
+}
+for (const [title, before, after, name] of [
+  ["text", "本|文", "本  |文"],
+  ["text in a file indented with tabs", "\ta\nb|", "\ta\nb\t|"],
+  ["a cell", "- 5|\tb", "- 5\t|\tb", "budget.tsv"],
+]) assert.deepEqual(pressTab(before, { name }), { prevented: true, text: after }, "Tab in " + title);
+assert.equal(pressTab("本|文|です").text, "  本|文|です", "Tab does not replace a selected word");
+for (const [title, before, after] of [
+  ["one level of text", "    本文|", "  本文|"],
+  ["a single space", " 本文|", "本文|"],
+  ["a tab", "\t本文|", "本文|"],
+  ["a caret inside the indent", "本文\n | 本文", "本文\n|本文"],
+  ["nothing to take back", "本文|", "本文|"],
+]) assert.deepEqual(pressTab(before, { shift: true }), { prevented: true, text: after }, "Shift+Tab: " + title);
+assert.equal(context.fileState.undoStack.length, 0, "a key press that changes nothing leaves nothing to undo");
+assert.equal(pressTab("\ta\tb|", { shift: true, name: "budget.tsv" }).text, "a\tb|", "Shift+Tab in a .tsv takes one tab back");
+
+pressTab("- 日程|");
+historyKey("z");
+assert.equal(showSelection(), "- 日程|", "undo takes the indent back");
+historyKey("y");
+assert.equal(showSelection(), "  - 日程|", "redo puts it back in");
+
+const untouched = { prevented: false, text: "- 日程|" };
+assert.deepEqual(pressTab("- 日程|", { readOnly: true }), untouched, "Tab is left alone in a read-only document");
+for (const event of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+  assert.deepEqual(pressTab("- 日程|", { event }), untouched, "Tab is left alone with " + Object.keys(event)[0]);
+}
+context.sourceIsComposing = true;
+assert.deepEqual(pressTab("- 日程|"), untouched, "Tab is left alone while text is being converted");
+context.sourceIsComposing = false;
+
+const pressKey = (key, more = {}) => context.handleSourceTabKey({ key, preventDefault() { assert.fail(key + " is taken"); }, ...more });
+pressKey("Escape");
+assert.deepEqual(pressTab("- 日程|"), untouched, "Tab after Esc moves to the next control");
+pressKey("Shift", { shiftKey: true });
+assert.deepEqual(pressTab("- 日程|", { shift: true }), untouched, "Shift+Tab after Esc moves to the previous control");
+pressKey("a");
+assert.equal(pressTab("- 日程|").prevented, true, "any other key makes Tab indent again");
+pressKey("Escape", { isComposing: true });
+assert.equal(pressTab("- 日程|").prevented, true, "Esc that cancels a conversion does not make Tab leave the text");
+pressKey("Escape");
+pressKey("Process", { keyCode: 229 });
+assert.equal(pressTab("- 日程|").prevented, true, "starting a conversion makes Tab indent again");
+assert.match(html, /source\.addEventListener\("keydown", handleSourceTabKey\);/);
+for (const type of ["pointerdown", "blur"]) {
+  assert.ok(html.includes(`source.addEventListener("${type}", () => { sourceTabLeavesEditor = false; });`), type + " makes Tab indent again");
+}
+assert.match(html, /<textarea id="source"[^>]* aria-describedby="sourceTabHelp"/, "a screen reader says how to leave the text");
+assert.ok(html.includes('document.getElementById("sourceTabHelp").textContent = t("ui", "sourceTabHelp");'), "in the chosen language");
 
 // Seeded as composing: switching tabs mid-conversion must clear the marker, otherwise the next
 // document keeps the overlay hidden and the textarea opaque.

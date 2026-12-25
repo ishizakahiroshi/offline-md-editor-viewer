@@ -5441,7 +5441,8 @@
                 <pre id="sourceHighlight" class="source-highlight" aria-hidden="true"></pre>
                 <pre id="sourceFindHighlight" class="source-find-highlight" aria-hidden="true"></pre>
                 <pre id="sourceSelectionMirror" class="source-selection-mirror" aria-hidden="true"></pre>
-                <textarea id="source" spellcheck="false"></textarea>
+                <textarea id="source" spellcheck="false" aria-describedby="sourceTabHelp"></textarea>
+                <span id="sourceTabHelp" class="visually-hidden"></span>
                 <div id="sourceEofMarker" class="source-eof-marker" aria-hidden="true">[EOF]</div>
               </div>
             </div>
@@ -5935,6 +5936,8 @@ Edits on the left source pane update the right preview pane in real time. \`Save
 
 In edit mode, use \`Ctrl/Cmd+F\` to open the floating find bar and \`Ctrl/Cmd+H\` or \`Ctrl/Cmd+R\` to expand replace controls. \`Enter\` moves to the next match, \`Shift+Enter\` moves to the previous match, and \`Esc\` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. \`(?<=foo)bar\`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
 
+In edit mode, \`Tab\` indents and \`Shift+Tab\` takes the indent back. On a list item, or with text selected, whole lines move by one level. Elsewhere \`Tab\` inserts two spaces, or a tab character in \`.tsv\` files and in files already indented with tabs. To leave the text with the keyboard, press \`Esc\` and then \`Tab\`.
+
 MathJax renders TeX math in the Markdown preview. Write inline math as \`$...$\` and display math as \`$$...$$\`. Prices such as \`$5 and $10\` stay plain text, \`\\$\` always shows a dollar sign, and code spans and code blocks stay literal. Turn off the Math typesetting setting to show the TeX source as text.
 
 Press \`Ctrl/Cmd+K\` (or \`Ctrl/Cmd+Shift+P\`) to open the command palette and run most editor actions from the keyboard. Zen mode hides the surrounding panels so you can focus on writing; press \`Esc\` to exit.
@@ -6181,6 +6184,8 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 左側のソースを編集すると右側のプレビューに即時反映され、\`保存（上書き）\` を押すと、確認なしで元のファイルへ書き戻します。ステータスバーの左端に \`● 未保存\` か、保存した時刻が出ます。保存すると文字が失われるときは、止まって確認します。ほかのアプリが書き換えたファイルは、上書きしません。時刻の横の \`保存前に戻す\` を押すと、ファイルだけが直前の保存の前に戻り、画面の文章は残ります。単体ファイルだけを開くこともできます。
 
 編集モードでは \`Ctrl/Cmd+F\` でフローティング検索バーを開き、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
+
+編集モードでは、\`Tab\` で字下げし、\`Shift+Tab\` で 1 段戻します。箇条書きの行と、文字を選んでいるときは、行ごと 1 段動きます。ほかの場所の \`Tab\` は、空白 2 つを入れます（\`.tsv\` と、行頭をタブで字下げしているファイルでは、タブの文字）。キーボードで本文の外へ出るときは、\`Esc\` の後に \`Tab\` を押します。
 
 MathJax で Markdown プレビューに TeX 数式を表示できます。インライン数式は \`$...$\`、別行数式は \`$$...$$\` で書きます。\`$5 と $10\` のような金額は文字のまま表示され、\`\\$\` と書けば必ずドル記号になります。コードとコードブロックの中も文字のままです。設定の「数式の組版」を OFF にすると TeX のソースをそのまま表示します。
 
@@ -6638,6 +6643,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       let sourceIsComposing = false;
       let sourceCompositionChanged = false;
       let sourceCompositionFlushText = null;
+      let sourceTabLeavesEditor = false;
       let sourceProgrammaticChange = false;
       let promptResolver = null;
       let confirmResolver = null;
@@ -6964,6 +6970,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
         "ui.previewHeader": ["Preview", "プレビュー", "預覽", "预览", "Vista previa", "Vorschau", "미리보기", "Previa", "Предпросмотр", "Xem trước", "Aperçu", "Anteprima", "Pratinjau"],
         "ui.sourcePlaceholder": ["File content appears here.", "ここにファイルの内容が表示されます。", "檔案內容將顯示於此。", "文件内容将显示在此处。", "El contenido del archivo aparece aquí.", "Dateiinhalt erscheint hier.", "파일 내용이 여기에 표시됩니다.", "O conteudo do arquivo aparece aqui.", "Содержимое файла появится здесь.", "Nội dung tệp sẽ xuất hiện ở đây.", "Le contenu du fichier s'affiche ici.", "Il contenuto del file appare qui.", "Konten berkas muncul di sini."],
+        "ui.sourceTabHelp": ["Press Esc, then Tab to leave the editor.", "Esc の後に Tab を押すと、欄の外へ移ります。", "先按 Esc，再按 Tab，即可離開編輯區。", "先按 Esc，再按 Tab，即可离开编辑区。", "Pulsa Esc y después Tab para salir del editor.", "Drücken Sie Esc und dann Tab, um den Editor zu verlassen.", "Esc를 누른 다음 Tab을 누르면 편집 영역을 벗어납니다.", "Pressione Esc e depois Tab para sair do editor.", "Нажмите Esc, затем Tab, чтобы выйти из редактора.", "Nhấn Esc rồi nhấn Tab để rời khỏi vùng soạn thảo.", "Appuyez sur Échap, puis sur Tab pour quitter l’éditeur.", "Premi Esc e poi Tab per uscire dall’editor.", "Tekan Esc, lalu Tab untuk keluar dari editor."],
         "ui.splitterTooltip": ["Drag left / right to resize", "左右にドラッグして幅を調整", "左右拖曳以調整大小", "左右拖动以调整宽度", "Arrastra a izquierda / derecha para redimensionar", "Nach links / rechts ziehen zum Anpassen", "좌우로 끌어 크기 조정", "Arraste para esquerda / direita para redimensionar", "Перетащите влево / вправо для изменения размера", "Kéo trái / phải để đổi kích thước", "Glissez à gauche / droite pour redimensionner", "Trascina a sinistra / destra per ridimensionare", "Seret kiri / kanan untuk mengubah ukuran"],
         "ui.fileListSplitterTooltip": ["Drag left / right to resize file list", "左右にドラッグしてファイル一覧の幅を調整", "左右拖曳以調整檔案清單大小", "左右拖动以调整文件列表宽度", "Arrastra para redimensionar la lista de archivos", "Ziehen, um die Dateiliste anzupassen", "좌우로 끌어 파일 목록 크기 조정", "Arraste para redimensionar a lista de arquivos", "Перетащите, чтобы изменить ширину списка файлов", "Kéo để đổi kích thước danh sách tệp", "Glissez à gauche / droite pour redimensionner la liste de fichiers", "Trascina a sinistra / destra per ridimensionare l'elenco file", "Seret kiri / kanan untuk mengubah ukuran daftar file"],
         "ui.fileListTitle": ["Folder", "フォルダ", "資料夾", "文件夹", "Carpeta", "Ordner", "폴더", "Pasta", "Папка", "Thư mục", "Dossier", "Cartella", "Folder"],
@@ -8754,6 +8761,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         updateEditorMetrics();
         if (typeof applyUxDelightLanguage === "function") applyUxDelightLanguage();
         source.placeholder = t("ui", "sourcePlaceholder");
+        document.getElementById("sourceTabHelp").textContent = t("ui", "sourceTabHelp");
         document.getElementById("splitterTooltip").textContent = t("ui", "splitterTooltip");
         document.getElementById("fileListSplitterTooltip").textContent = t("ui", "fileListSplitterTooltip");
         if (!fileState.hasContent) {
@@ -11050,7 +11058,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function applySourceTextChange(nextText, selectionStart, selectionEnd) {
-        // setRangeText で全文置換すると textarea の undo スタックを保てる。
+        applySourceRangeChange(0, source.value.length, nextText, selectionStart, selectionEnd);
+      }
+
+      // 本文の start から end までを text に替え、選ぶ範囲を置き直す。
+      function applySourceRangeChange(start, end, text, selectionStart, selectionEnd) {
+        // setRangeText で置換すると textarea の undo スタックを保てる。
         // setRangeText は input 後処理を保証しないため、ここで共通pipelineを明示的に通す。
         const state = getDocumentState();
         if (state) {
@@ -11059,9 +11072,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         sourceProgrammaticChange = true;
         try {
           if (typeof source.setRangeText === "function") {
-            source.setRangeText(nextText, 0, source.value.length, "end");
+            source.setRangeText(text, start, end, "end");
           } else {
-            source.value = nextText;
+            source.value = source.value.slice(0, start) + text + source.value.slice(end);
           }
           source.setSelectionRange(selectionStart, selectionEnd);
         } finally {
@@ -16528,7 +16541,103 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         pushDocumentUndoSnapshot(state, source.value, source.selectionStart || 0, source.selectionEnd || 0);
       }
 
+      function getLineStart(text, offset) {
+        return offset > 0 ? text.lastIndexOf("\n", offset - 1) + 1 : 0;
+      }
+
+      // 箇条書きの行なら、行頭からの字下げの桁と、印の幅（「- 」は 2、「1. 」は 3）を返す。
+      function parseListMarker(line) {
+        const match = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+|$)(.?)/.exec(line);
+        if (!match) return null;
+        let indent = 0;
+        for (const ch of match[1]) indent += ch === "\t" ? 4 - indent % 4 : 1;
+        const gap = match[4] && /^ {1,4}$/.test(match[3]) ? match[3].length : 1;
+        return { indent, width: match[2].length + gap };
+      }
+
+      // lineStart の行より上にある同じ箇条書きの項目を、近い方から調べ、accept が真を返した項目を返す。
+      function findListItemAbove(text, lineStart, accept) {
+        let paragraph = false;
+        for (let end = lineStart - 1; end >= 0;) {
+          const start = getLineStart(text, end);
+          const line = text.slice(start, end);
+          end = start - 1;
+          if (!line.trim()) {
+            // 空行の下に字下げの無い文があれば、箇条書きはそこで終わっている。
+            if (paragraph) return null;
+            continue;
+          }
+          const item = parseListMarker(line);
+          if (item && accept(item)) return item;
+          paragraph = !item && !/^[ \t]/.test(line);
+        }
+        return null;
+      }
+
+      // lineStart の行を 1 段動かすときの幅。上の項目の印の幅に合わせないと、番号の下で段が変わらない。
+      function getSourceIndentUnit(text, lineStart, outdent, tabSeparated) {
+        const tabLines = (text.match(/^\t/gm) || []).length;
+        if (tabSeparated || (tabLines && tabLines >= (text.match(/^ {2}/gm) || []).length)) return "\t";
+        const lineEnd = text.indexOf("\n", lineStart);
+        const own = parseListMarker(text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd));
+        if (!own) return "  ";
+        const above = findListItemAbove(text, lineStart, item =>
+          outdent ? item.indent + item.width <= own.indent : item.indent <= own.indent);
+        return " ".repeat((above || own).width);
+      }
+
+      // Tab と Shift+Tab で本文をどう替えるか。替える所が無ければ null を返す。
+      function getSourceTabEdit(text, selectionStart, selectionEnd, outdent, tabSeparated) {
+        const from = getLineStart(text, selectionStart);
+        // 選んだ終わりが行の頭なら、その行は選んでいない。
+        const last = selectionEnd > selectionStart && text[selectionEnd - 1] === "\n" ? selectionEnd - 1 : selectionEnd;
+        const lineEnd = text.indexOf("\n", last);
+        const to = lineEnd < 0 ? text.length : lineEnd;
+        const block = text.slice(from, to);
+        const lines = block.split("\n");
+        const collapsed = selectionStart === selectionEnd;
+        const firstFilled = from + Math.max(0, block.search(/^.*\S/m));
+        const unit = getSourceIndentUnit(text, firstFilled, outdent, tabSeparated);
+        if (!outdent && collapsed && (tabSeparated || !parseListMarker(block))) {
+          const caret = selectionStart + unit.length;
+          return { start: selectionStart, end: selectionStart, text: unit, selectionStart: caret, selectionEnd: caret };
+        }
+        const changed = lines.map(line => {
+          if (!outdent) return line ? unit + line : line;
+          if (line[0] === "\t") return line.slice(1);
+          return line.slice(Math.min(/^ */.exec(line)[0].length, unit === "\t" ? 4 : unit.length));
+        });
+        const nextText = changed.join("\n");
+        if (nextText === block) return null;
+        // 選ぶ範囲も、行頭の増減の分だけ一緒に動かす。
+        const move = (offset, lineStart, delta) => Math.max(lineStart, offset + delta);
+        const lastLine = lines[lines.length - 1];
+        const lastDelta = changed[changed.length - 1].length - lastLine.length;
+        const earlier = nextText.length - block.length - lastDelta;
+        const nextStart = !collapsed && !outdent && selectionStart === from ? from
+          : move(selectionStart, from, changed[0].length - lines[0].length);
+        const nextEnd = collapsed ? nextStart : earlier + move(selectionEnd, to - lastLine.length, lastDelta);
+        return { start: from, end: to, text: nextText, selectionStart: nextStart, selectionEnd: nextEnd };
+      }
+
+      function handleSourceTabKey(event) {
+        // 変換を決めるキーは、ブラウザによって、変換が終わった後に 229 で届く。
+        const composing = event.isComposing || sourceIsComposing || event.keyCode === 229;
+        if (event.key === "Escape" && !composing) sourceTabLeavesEditor = true;
+        else if (!["Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key)) sourceTabLeavesEditor = false;
+        if (event.key !== "Tab" || composing || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+        const state = getDocumentState();
+        if (!state || state.readOnly || sourceTabLeavesEditor) return;
+        event.preventDefault();
+        const name = state.name || (state.handle && state.handle.name) || "";
+        const edit = getSourceTabEdit(source.value, source.selectionStart || 0, source.selectionEnd || 0, event.shiftKey, /\.tsv$/i.test(name));
+        if (edit) applySourceRangeChange(edit.start, edit.end, edit.text, edit.selectionStart, edit.selectionEnd);
+      }
+
       source.addEventListener("keydown", handleSourceHistoryKey);
+      source.addEventListener("keydown", handleSourceTabKey);
+      source.addEventListener("pointerdown", () => { sourceTabLeavesEditor = false; });
+      source.addEventListener("blur", () => { sourceTabLeavesEditor = false; });
       source.addEventListener("beforeinput", handleSourceBeforeInput);
       source.addEventListener("compositionstart", handleSourceCompositionStart);
       source.addEventListener("compositionend", handleSourceCompositionEnd);

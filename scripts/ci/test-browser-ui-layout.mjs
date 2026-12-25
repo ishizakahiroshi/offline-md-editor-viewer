@@ -200,7 +200,19 @@ if (process.argv[2] === "--chromium") {
           for (const [step, result] of Object.entries(steps)) for (const [place, height] of Object.entries(result)) {
             check(height === steps.saved[place], place + "px: " + step + " " + height + ", saved " + steps.saved[place]);
           }
-          // Tab from the text must not land on the button that rewrites the file: Space would press it.
+          // After a save, Tab stays in the text. Esc and then Tab leaves it, and must not land on the
+          // button that rewrites the file: Space would press it.
+          const pressInText = key => {
+            const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+            byId("source").dispatchEvent(event);
+            return event.defaultPrevented;
+          };
+          await save();
+          const saved = byId("source").value;
+          byId("source").setSelectionRange(saved.length, saved.length);
+          check(pressInText("Tab") && byId("source").value === saved + "  ", "Tab goes into the text");
+          pressInText("Escape");
+          check(!pressInText("Tab") && byId("source").value === saved + "  ", "Tab after Esc is left to the browser");
           const stops = [...document.querySelectorAll("textarea, button, select, input, a[href], [tabindex]")]
             .filter(item => item.tabIndex >= 0 && !item.disabled && item.checkVisibility({ visibilityProperty: true }));
           check(stops[stops.indexOf(byId("source")) + 1] === byId("encodingSelect"), "Tab from the text goes to the encoding first");

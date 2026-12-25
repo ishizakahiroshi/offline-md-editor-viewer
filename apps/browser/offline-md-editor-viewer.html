@@ -2788,7 +2788,7 @@
       --source-line-height: 1.65;
       position: relative;
       display: grid;
-      grid-template-rows: 1fr;
+      grid-template-rows: auto minmax(0, 1fr);
       min-height: 0;
       overflow: hidden;
       background: transparent;
@@ -2796,21 +2796,12 @@
 
     /* === Find / Replace === */
     .find-replace-bar {
-      position: absolute;
-      top: 10px;
-      bottom: auto;
-      left: calc(var(--source-gutter-width) + 10px);
-      right: 10px;
-      z-index: 20;
+      grid-row: 1;
       display: grid;
       gap: 6px;
-      max-width: min(760px, calc(100% - var(--source-gutter-width) - 20px));
-      padding: 8px;
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      background: color-mix(in srgb, var(--panel-bg) 92%, transparent);
-      box-shadow: var(--shadow);
-      backdrop-filter: blur(10px);
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg-elev);
     }
 
     .find-replace-bar.hidden,
@@ -2916,13 +2907,8 @@
     }
 
     [data-density="compact"] .find-replace-bar {
-      top: 7px;
-      bottom: auto;
-      left: calc(var(--source-gutter-width) + 7px);
-      right: 7px;
       gap: 5px;
-      padding: 6px;
-      border-radius: 10px;
+      padding: 6px 8px;
     }
 
     [data-density="compact"] .find-replace-input {
@@ -4318,6 +4304,7 @@
     }
     /* Keep .editor-body as original grid; size main row + shell inside it */
     .editor-main-row {
+      grid-row: 2;
       display: flex;
       min-height: 0;
       min-width: 0;
@@ -6072,7 +6059,7 @@ The npm package is a small launcher that bundles the browser edition only. The W
 
 Edits on the left source pane update the right preview pane in real time. \`Save (Overwrite)\` writes back to the original file without asking, and the left end of the status bar shows \`● Unsaved\` or the time you saved. The app still stops and asks when saving would lose characters, and it does not overwrite a file that another app has changed. When you return to the app after another app changes a document you have not edited, the new content is loaded in place with a button to restore or view the previous text; if you also have unsaved edits, a notice lets you view the differences, use the new content, save yours as a copy, or (after trying to save) overwrite with your text. \`Undo save\` next to that time puts the file back to how it was before the last save and keeps the text on screen. You can also open a single file without choosing a folder.
 
-In edit mode, use \`Ctrl/Cmd+F\` to open the floating find bar and \`Ctrl/Cmd+H\` or \`Ctrl/Cmd+R\` to expand replace controls. \`Enter\` moves to the next match, \`Shift+Enter\` moves to the previous match, and \`Esc\` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. \`(?<=foo)bar\`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
+In edit mode, use \`Ctrl/Cmd+F\` to open the find bar at the top of the editor and \`Ctrl/Cmd+H\` or \`Ctrl/Cmd+R\` to expand replace controls. \`Enter\` moves to the next match, \`Shift+Enter\` moves to the previous match, and \`Esc\` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. \`(?<=foo)bar\`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
 
 In edit mode, \`Tab\` indents and \`Shift+Tab\` takes the indent back. On a list item, or with text selected, whole lines move by one level. Elsewhere \`Tab\` inserts two spaces, or a tab character in \`.tsv\` files and in files already indented with tabs. To leave the text with the keyboard, press \`Esc\` and then \`Tab\`.
 
@@ -6325,7 +6312,7 @@ npm パッケージはブラウザ版だけを同梱した小さなランチャ�
 
 左側のソースを編集すると右側のプレビューに即時反映され、\`保存（上書き）\` を押すと、確認なしで元のファイルへ書き戻します。ステータスバーの左端に \`● 未保存\` か、保存した時刻が出ます。保存すると文字が失われるときは、止まって確認します。ほかのアプリが書き換えたファイルは、上書きしません。自分で直していない文書をほかのアプリが書き換えたときは、アプリに戻ると読んでいた場所のまま新しい内容になり、前の内容に戻す（読み取り中は見比べる）こともできます。自分も直しているときは、違いを見てから新しい内容にする・別名で保存する・保存時に上書きするかを選べます。時刻の横の \`保存前に戻す\` を押すと、ファイルだけが直前の保存の前に戻り、画面の文章は残ります。単体ファイルだけを開くこともできます。
 
-編集モードでは \`Ctrl/Cmd+F\` でフローティング検索バーを開き、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
+編集モードでは \`Ctrl/Cmd+F\` で上部に表示される検索バーを開き、\`Ctrl/Cmd+H\` または \`Ctrl/Cmd+R\` で置換操作まで展開できます。\`Enter\` で次の一致、\`Shift+Enter\` で前の一致へ移動し、\`Esc\` で閉じます。大小文字区別、単語単位、正規表現検索に対応しています。なお正規表現置換では、前後の文脈に依存する後読み/先読み（例: \`(?<=foo)bar\`）は、置換が一致した部分文字列ごとに適用される都合上、正しく置換されない場合があります。
 
 編集モードでは、\`Tab\` で字下げし、\`Shift+Tab\` で 1 段戻します。箇条書きの行と、文字を選んでいるときは、行ごと 1 段動きます。ほかの場所の \`Tab\` は、空白 2 つを入れます（\`.tsv\` と、行頭をタブで字下げしているファイルでは、タブの文字）。キーボードで本文の外へ出るときは、\`Esc\` の後に \`Tab\` を押します。
 
@@ -11518,6 +11505,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const preferredPosition = applySelectedTextToFindInput();
         findReplaceBar.classList.remove("hidden");
         replaceRow.classList.toggle("hidden", !showReplace);
+        if (typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
         refreshFindMatches(preferredPosition);
         updateFindHighlight();
         window.setTimeout(() => {
@@ -11531,6 +11519,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!fileState.hasContent || fileState.readOnly) return false;
         findReplaceBar.classList.remove("hidden");
         replaceRow.classList.remove("hidden");
+        if (typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
         refreshFindMatches(source.selectionStart);
         updateFindHighlight();
         updateFindButtons();
@@ -11553,6 +11542,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         findState.capped = false;
         findState.pending = false;
         updateFindHighlight();
+        if (typeof syncEditorGeometryOnResize === "function") syncEditorGeometryOnResize();
         source.focus({ preventScroll: true });
         updateFindLauncherButtons();
       }

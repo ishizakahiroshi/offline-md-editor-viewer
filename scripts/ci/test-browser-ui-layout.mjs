@@ -16,7 +16,10 @@ function extractFunction(name) {
 
 assert.match(html, /\.document-tabs\s*\{[^}]*overflow-y:\s*hidden;/s, "tab strip hides unnecessary vertical scrolling");
 assert.match(html, /\.icon-btn\.document-tab-add\s*\{[^}]*height:\s*var\(--control-height\);/s, "new-tab button has a square control height");
-assert.match(html, /\.find-replace-bar\s*\{[^}]*z-index:\s*20;/s, "find and replace controls stack above the editor text");
+assert.match(html, /\.editor-body\s*\{[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\);/s, "editor body reserves a docked top row for find/replace");
+assert.match(html, /\.find-replace-bar\s*\{[^}]*grid-row:\s*1;[^}]*background:\s*var\(--bg-elev\);/s, "find/replace bar is a docked opaque row above the editor");
+assert.doesNotMatch(html, /\.find-replace-bar\s*\{[^}]*position:\s*absolute;/s, "find/replace bar does not float over editor text");
+assert.match(html, /\.editor-main-row\s*\{[^}]*grid-row:\s*2;/s, "editor main row is pinned to row 2 so hiding find bar keeps full height");
 assert.match(html, /<button id="versionHistoryBtn"[^>]*>[\s\S]*?class="app-menu-action-icon"[\s\S]*?id="versionHistoryText"/,
   "save history action includes the standard icon and text layout");
 assert.ok(!html.includes('document.getElementById("versionHistoryBtn").textContent'), "history text targets its content span");
@@ -115,10 +118,20 @@ if (process.argv[2] === "--chromium") {
             check(document.querySelector(".layout").getBoundingClientRect().top === layoutTop, "the text moves back up");
             const findBar = document.getElementById("findReplaceBar");
             const editorBody = document.querySelector(".editor-body");
+            const sourceEl = document.getElementById("source");
+            const sourceHeightClosedBefore = sourceEl.getBoundingClientRect().height;
+            check(sourceHeightClosedBefore > 100, "editor has full height with find bar hidden");
             findBar.classList.remove("hidden");
-            check(Math.abs(findBar.getBoundingClientRect().top -
-              (editorBody.getBoundingClientRect().top + 10)) < 2,
-            "find bar is anchored near the top of the editor");
+            const findRect = findBar.getBoundingClientRect();
+            const sourceRectWithFind = sourceEl.getBoundingClientRect();
+            check(Math.abs(findRect.top - editorBody.getBoundingClientRect().top) < 2,
+              "find bar docks flush at the top of the editor");
+            check(sourceRectWithFind.top >= findRect.bottom - 1,
+              "editor text starts below the find bar (no overlap on line 1)");
+            check(sourceRectWithFind.height > 100, "editor keeps positive height with find bar open");
+            const bgColor = getComputedStyle(findBar).backgroundColor;
+            check(bgColor.startsWith("rgb(") && !bgColor.startsWith("rgba(0, 0, 0, 0)"),
+              "find bar has an opaque background: " + bgColor);
             for (const id of ["findNextBtn", "showReplaceBtn"]) {
               const button = document.getElementById(id);
               const rect = button.getBoundingClientRect();
@@ -129,6 +142,11 @@ if (process.argv[2] === "--chromium") {
               check(button.contains(hit), id + " is covered by " + hitLabel);
             }
             document.getElementById("replaceRow").classList.remove("hidden");
+            const findWithReplaceRect = findBar.getBoundingClientRect();
+            const sourceRectWithReplace = sourceEl.getBoundingClientRect();
+            check(sourceRectWithReplace.top >= findWithReplaceRect.bottom - 1,
+              "editor text stays below the expanded find/replace bar");
+            check(sourceRectWithReplace.height > 100, "editor keeps positive height with replace row open");
             for (const id of ["replaceOneBtn", "replaceAllBtn"]) {
               const button = document.getElementById(id);
               const rect = button.getBoundingClientRect();
@@ -137,6 +155,8 @@ if (process.argv[2] === "--chromium") {
             }
             findBar.classList.add("hidden");
             document.getElementById("replaceRow").classList.add("hidden");
+            check(Math.abs(sourceEl.getBoundingClientRect().height - sourceHeightClosedBefore) < 2,
+              "closing find bar restores full editor height without collapsing");
             document.getElementById("appMenuBtn").click();
             const menu = document.getElementById("appMenuPanel");
             check(!menu.classList.contains("hidden"), "app menu opens");

@@ -12467,6 +12467,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       function handleFindKeydown(e) {
         if (e.key === "Escape") {
           e.preventDefault();
+          e.stopPropagation();
           closeFindBar();
           return;
         }
@@ -14096,11 +14097,189 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
       }
 
+      const modalOverlayStack = [];
+      let lastWorkspaceFocusEl = null;
+      let appMenuOpenerFocusEl = null;
+
+      function isAnyNativeDialogOpen() {
+        return typeof document !== "undefined" && !!document.querySelector("dialog[open]");
+      }
+
+      function isAnyModalOverlayOpen() {
+        if (modalOverlayStack.length > 0) return true;
+        return typeof document !== "undefined" && !!document.querySelector(".modal-overlay:not([hidden])");
+      }
+
+      function isElementFocusableAndVisible(el) {
+        if (!el || !el.isConnected || el.disabled) return false;
+        if (typeof el.closest === "function" && el.closest("[hidden], [inert], .hidden, .panel-hidden")) return false;
+        if (typeof el.getBoundingClientRect === "function") {
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) return false;
+        }
+        return true;
+      }
+
+      function syncModalInertState() {
+        if (typeof document === "undefined") return;
+        const appRoot = document.querySelector(".app");
+        if (!appRoot) return;
+        const topEntry = modalOverlayStack.length ? modalOverlayStack[modalOverlayStack.length - 1] : null;
+        for (const child of Array.from(appRoot.children)) {
+          child.inert = !!(topEntry && child !== topEntry.overlay);
+        }
+      }
+
+      function resolveWorkspaceFallbackFocus() {
+        if (isElementFocusableAndVisible(lastWorkspaceFocusEl)) return lastWorkspaceFocusEl;
+        if (typeof isFindBarOpen === "function" && isFindBarOpen() && typeof findInput !== "undefined" && isElementFocusableAndVisible(findInput)) {
+          return findInput;
+        }
+        if (typeof source !== "undefined" && isElementFocusableAndVisible(source)) return source;
+        if (typeof preview !== "undefined" && isElementFocusableAndVisible(preview)) return preview;
+        return null;
+      }
+
+      function restoreWorkspaceFocus(preferredEl = null) {
+        const target = isElementFocusableAndVisible(preferredEl) ? preferredEl : resolveWorkspaceFallbackFocus();
+        if (target && typeof target.focus === "function") {
+          target.focus({ preventScroll: true });
+        }
+        return target;
+      }
+
+      function resolveModalReturnFocusTarget(entry) {
+        if (entry && entry.returnFileListRow && typeof fileList !== "undefined" && fileList) {
+          const rowClass = entry.returnFileListRow.kind === "dir" ? "file-list-dir" : "file-list-item";
+          const row = fileList.querySelector(`.${rowClass}[data-path="${CSS.escape(entry.returnFileListRow.path)}"]`);
+          if (isElementFocusableAndVisible(row)) return row;
+        }
+        if (entry && entry.returnFocus && isElementFocusableAndVisible(entry.returnFocus)) {
+          return entry.returnFocus;
+        }
+        return resolveWorkspaceFallbackFocus();
+      }
+
+      function getModalFocusableElements(container) {
+        if (!container || typeof container.querySelectorAll !== "function") return [];
+        const selector = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+        return Array.from(container.querySelectorAll(selector)).filter((el) => isElementFocusableAndVisible(el));
+      }
+
+      function captureFileListVisibleRows() {
+        if (typeof fileList === "undefined" || !fileList) return [];
+        return Array.from(fileList.querySelectorAll(".file-list-item[data-path], .file-list-dir[data-path]")).map((el) => ({
+          path: el.dataset.path,
+          kind: el.classList.contains("file-list-dir") ? "dir" : "file",
+        }));
+      }
+
+      function focusNeighborFileListRow(prevRows, targetIndex) {
+        if (typeof fileList === "undefined" || !fileList || targetIndex < 0) {
+          return restoreWorkspaceFocus();
+        }
+        const currentRows = Array.from(fileList.querySelectorAll(".file-list-item[data-path], .file-list-dir[data-path]"));
+        if (!currentRows.length) return restoreWorkspaceFocus();
+        const idx = Math.min(Math.max(0, targetIndex), currentRows.length - 1);
+        const target = currentRows[idx];
+        if (isElementFocusableAndVisible(target) && typeof target.focus === "function") {
+          target.focus({ preventScroll: true });
+          return target;
+        }
+        return restoreWorkspaceFocus();
+      }
+
+      function captureModalOpenerFocus() {
+        if (typeof document === "undefined") return { returnFocus: null, returnFileListRow: null };
+        const activeEl = document.activeElement;
+        const inAppMenu = activeEl && typeof appMenuPanel !== "undefined" && appMenuPanel && appMenuPanel.contains(activeEl);
+        const fromClosedAppMenu = (!activeEl || activeEl === document.body) && !!appMenuOpenerFocusEl;
+        const returnFocus = (inAppMenu || fromClosedAppMenu)
+          ? (appMenuOpenerFocusEl || resolveWorkspaceFallbackFocus())
+          : (activeEl && activeEl !== document.body ? activeEl : resolveWorkspaceFallbackFocus());
+        const returnFileListRow = typeof getFocusedFileListRow === "function" ? getFocusedFileListRow() : null;
+        return { returnFocus, returnFileListRow };
+      }
+
+      function openModalOverlay(overlay, options = {}) {
+        if (!overlay) return;
+        const existingIdx = modalOverlayStack.findIndex((item) => item.overlay === overlay);
+        if (existingIdx !== -1) {
+          const [existing] = modalOverlayStack.splice(existingIdx, 1);
+          modalOverlayStack.push(existing);
+          overlay.hidden = false;
+          syncModalInertState();
+          if (options.initialFocus && typeof options.initialFocus.focus === "function") {
+            const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+            if (!activeEl || !overlay.contains(activeEl)) {
+              options.initialFocus.focus({ preventScroll: true });
+              if (options.select && typeof options.initialFocus.select === "function") options.initialFocus.select();
+            }
+          }
+          return;
+        }
+        const captured = captureModalOpenerFocus();
+        const returnFocus = options.returnFocus !== undefined ? options.returnFocus : captured.returnFocus;
+        const returnFileListRow = options.returnFileListRow !== undefined ? options.returnFileListRow : captured.returnFileListRow;
+        modalOverlayStack.push({ overlay, returnFocus, returnFileListRow });
+        overlay.hidden = false;
+        syncModalInertState();
+        if (options.initialFocus && typeof options.initialFocus.focus === "function") {
+          options.initialFocus.focus({ preventScroll: true });
+          if (options.select && typeof options.initialFocus.select === "function") options.initialFocus.select();
+        }
+      }
+
+      function closeModalOverlay(overlay, options = {}) {
+        if (!overlay) return false;
+        const idx = modalOverlayStack.findIndex((item) => item.overlay === overlay);
+        if (idx === -1) {
+          if (!overlay.hidden) {
+            overlay.hidden = true;
+            syncModalInertState();
+          }
+          return false;
+        }
+        const [entry] = modalOverlayStack.splice(idx, 1);
+        overlay.hidden = true;
+        syncModalInertState();
+        if (options.restoreFocus !== false) {
+          const nextTop = modalOverlayStack.length ? modalOverlayStack[modalOverlayStack.length - 1] : null;
+          if (nextTop) {
+            const target = entry.returnFocus && nextTop.overlay.contains(entry.returnFocus) && isElementFocusableAndVisible(entry.returnFocus)
+              ? entry.returnFocus
+              : nextTop.overlay.querySelector("button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])");
+            if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
+          } else {
+            const target = resolveModalReturnFocusTarget(entry);
+            if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
+          }
+        }
+        return true;
+      }
+
+      if (typeof document !== "undefined") {
+        document.addEventListener("focusin", (e) => {
+          const el = e.target;
+          if (!el || el === document.body) return;
+          if (typeof el.closest === "function" && el.closest(".modal-overlay, .app-menu, .context-menu, dialog")) return;
+          if (
+            el === source
+            || el === preview
+            || el === findInput
+            || el === replaceInput
+            || (typeof el.matches === "function" && el.matches(".file-list-item, .file-list-dir"))
+          ) {
+            lastWorkspaceFocusEl = el;
+          }
+        });
+      }
+
       function closeTextPrompt(result) {
         if (!promptResolver) return;
         const resolve = promptResolver;
         promptResolver = null;
-        promptOverlay.hidden = true;
+        closeModalOverlay(promptOverlay);
         resolve(result);
       }
 
@@ -14112,11 +14291,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         promptInput.value = defaultValue || "";
         promptOkBtn.textContent = confirmLabel || t("ui", "ok");
         promptCancelBtn.textContent = t("ui", "cancel");
-        promptOverlay.hidden = false;
-        window.setTimeout(() => {
-          promptInput.focus();
-          promptInput.select();
-        }, 0);
+        openModalOverlay(promptOverlay, { initialFocus: promptInput, select: true });
         return new Promise((resolve) => {
           promptResolver = resolve;
         });
@@ -14126,7 +14301,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!confirmResolver) return;
         const resolve = confirmResolver;
         confirmResolver = null;
-        confirmOverlay.hidden = true;
+        closeModalOverlay(confirmOverlay);
         resolve(!!result);
       }
 
@@ -14138,8 +14313,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         confirmMessage.textContent = message || "";
         confirmOkBtn.textContent = confirmLabel || t("ui", "ok");
         confirmCancelBtn.textContent = t("ui", "cancel");
-        confirmOverlay.hidden = false;
-        window.setTimeout(() => confirmCancelBtn.focus(), 0);
+        openModalOverlay(confirmOverlay, { initialFocus: confirmCancelBtn });
         return new Promise((resolve) => {
           confirmResolver = resolve;
         });
@@ -14149,7 +14323,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (!documentCloseResolver) return;
         const resolve = documentCloseResolver;
         documentCloseResolver = null;
-        documentCloseOverlay.hidden = true;
+        closeModalOverlay(documentCloseOverlay);
         resolve(result || "cancel");
       }
 
@@ -14161,8 +14335,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         documentCloseCancelBtn.textContent = t("ui", "cancel");
         documentCloseDiscardBtn.textContent = t("ui", "discardAndClose");
         documentCloseSaveBtn.textContent = t("ui", supportsFsAccess ? "saveAndClose" : "downloadAndClose");
-        documentCloseOverlay.hidden = false;
-        window.setTimeout(() => documentCloseCancelBtn.focus(), 0);
+        openModalOverlay(documentCloseOverlay, { initialFocus: documentCloseCancelBtn });
         return new Promise((resolve) => {
           documentCloseResolver = resolve;
         });
@@ -14600,9 +14773,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function focusExternalLinksSetting() {
-        if (!aboutOverlay.hidden) aboutOverlay.hidden = true;
-        if (!readmeOverlay.hidden) readmeOverlay.hidden = true;
-        if (!licenseTextsOverlay.hidden) licenseTextsOverlay.hidden = true;
+        closeModalOverlay(licenseTextsOverlay, { restoreFocus: false });
+        closeModalOverlay(aboutOverlay, { restoreFocus: false });
+        closeModalOverlay(readmeOverlay, { restoreFocus: false });
         openAppMenu();
         const row = externalLinksToggle.closest(".app-menu-row");
         if (row) {
@@ -17235,7 +17408,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         // 閉じたばかりの確認の窓のボタンは、見えなくなっても、次に描くまで枠を持っている。
         const lost = !focused || focused === document.body || focused === saveBtn || focused.hidden ||
           !focused.getClientRects().length;
-        if (lost) source.focus({ preventScroll: true });
+        if (lost) {
+          if (typeof restoreWorkspaceFocus === "function") restoreWorkspaceFocus(source);
+          else source.focus({ preventScroll: true });
+        }
       }
 
       // 保存を始める所（ボタン・キー・閉じるとき・知らせの帯）は、どれもここを通す。
@@ -20299,6 +20475,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         renderFileList();
         setStatus(t("status", "fileCreateDone"), false);
         await loadDirectoryEntry(newEntry);
+        if (typeof restoreWorkspaceFocus === "function") restoreWorkspaceFocus(source);
       }
 
       async function renameDirectoryEntry(entry) {
@@ -20459,6 +20636,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         dirState.selectedPaths.clear();
         dirState.lastSelectedPath = "";
         renderFileList();
+        if (typeof focusFileListRow === "function") {
+          focusFileListRow({ path: entry.path, kind: entry.kind });
+        }
         setStatus(t("status", "renameDone"), false);
       }
 
@@ -20533,6 +20713,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           t("ui", "deleteFile")
         );
         if (!confirmed) return;
+        const prevRows = typeof captureFileListVisibleRows === "function" ? captureFileListVisibleRows() : [];
+        const deletedPathSet = new Set(entries.map((item) => item.path));
+        const firstDeletedIdx = prevRows.findIndex((row) => deletedPathSet.has(row.path));
         let deletedCount = 0;
         let failedCount = 0;
         let firstError = "";
@@ -20552,6 +20735,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         dirState.selectedPaths.clear();
         dirState.lastSelectedPath = "";
         renderFileList();
+        if (deletedCount > 0 && typeof focusNeighborFileListRow === "function") {
+          focusNeighborFileListRow(prevRows, firstDeletedIdx);
+        }
         if (failedCount === 0) {
           setStatus(t("status", "deleteSelectedDone").replace("{count}", String(deletedCount)), false);
         } else if (deletedCount > 0) {
@@ -20573,6 +20759,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             t("ui", "deleteFile")
           );
           if (!confirmed) return;
+          const prevRows = typeof captureFileListVisibleRows === "function" ? captureFileListVisibleRows() : [];
+          const prevIdx = prevRows.findIndex((row) => row.path === entry.path && row.kind === "dir");
           try {
             await deleteDirectoryEntryQuiet(entry);
           } catch (err) {
@@ -20582,6 +20770,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           dirState.selectedPaths.clear();
           dirState.lastSelectedPath = "";
           renderFileList();
+          if (typeof focusNeighborFileListRow === "function") focusNeighborFileListRow(prevRows, prevIdx);
           setStatus(t("status", "deleteFolderDone"), false);
           return;
         }
@@ -20592,6 +20781,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             t("ui", "deleteFile")
           );
           if (!confirmed) return;
+          const prevRows = typeof captureFileListVisibleRows === "function" ? captureFileListVisibleRows() : [];
+          const prevIdx = prevRows.findIndex((row) => row.path === entry.path && row.kind === "file");
           try {
             await deleteDirectoryEntryQuiet(entry);
           } catch (err) {
@@ -20601,6 +20792,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           dirState.selectedPaths.clear();
           dirState.lastSelectedPath = "";
           renderFileList();
+          if (typeof focusNeighborFileListRow === "function") focusNeighborFileListRow(prevRows, prevIdx);
           setStatus(t("status", "deleteDone"), false);
           return;
         }
@@ -20614,6 +20806,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           t("ui", "deleteFile")
         );
         if (!confirmed) return;
+        const prevRows = typeof captureFileListVisibleRows === "function" ? captureFileListVisibleRows() : [];
+        const prevIdx = prevRows.findIndex((row) => row.path === entry.path && row.kind === "file");
         try {
           await deleteDirectoryEntryQuiet(entry);
         } catch (err) {
@@ -20623,6 +20817,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         dirState.selectedPaths.clear();
         dirState.lastSelectedPath = "";
         renderFileList();
+        if (typeof focusNeighborFileListRow === "function") focusNeighborFileListRow(prevRows, prevIdx);
         setStatus(t("status", "deleteDone"), false);
       }
 
@@ -22277,14 +22472,37 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function openAppMenu() {
+        const activeEl = document.activeElement;
+        if (activeEl && activeEl !== document.body && !appMenuPanel.contains(activeEl)) {
+          if (activeEl !== appMenuBtn || !appMenuOpenerFocusEl) {
+            appMenuOpenerFocusEl = activeEl;
+          }
+        }
         appMenuPanel.classList.remove("hidden");
         positionAppMenu();
         appMenuBtn.setAttribute("aria-expanded", "true");
       }
 
-      function closeAppMenu() {
+      function closeAppMenu(restoreFocus = false) {
+        const wasOpen = !appMenuPanel.classList.contains("hidden");
         appMenuPanel.classList.add("hidden");
         appMenuBtn.setAttribute("aria-expanded", "false");
+        if (restoreFocus && wasOpen) {
+          const target = isElementFocusableAndVisible(appMenuOpenerFocusEl) ? appMenuOpenerFocusEl : appMenuBtn;
+          if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
+          appMenuOpenerFocusEl = null;
+          return;
+        }
+        if (wasOpen && !restoreFocus) {
+          const saved = appMenuOpenerFocusEl;
+          window.setTimeout(() => {
+            if (appMenuOpenerFocusEl === saved && appMenuPanel.classList.contains("hidden")) {
+              appMenuOpenerFocusEl = null;
+            }
+          }, 0);
+        } else {
+          appMenuOpenerFocusEl = null;
+        }
       }
 
       function toggleAppMenu() {
@@ -22294,6 +22512,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           closeAppMenu();
         }
       }
+
+      appMenuBtn.addEventListener("pointerdown", () => {
+        if (appMenuPanel.classList.contains("hidden")) {
+          const activeEl = document.activeElement;
+          if (activeEl && activeEl !== document.body && activeEl !== appMenuBtn && !appMenuPanel.contains(activeEl)) {
+            appMenuOpenerFocusEl = activeEl;
+          }
+        }
+      });
 
       appMenuBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -22327,13 +22554,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       function openAboutDialog() {
         closeAppMenu();
-        aboutOverlay.hidden = false;
-        aboutCloseBtn.focus();
+        openModalOverlay(aboutOverlay, { initialFocus: aboutCloseBtn });
       }
 
       function closeAboutDialog() {
-        aboutOverlay.hidden = true;
-        aboutBtn.focus();
+        closeModalOverlay(aboutOverlay);
       }
 
       function openReadmeDialog() {
@@ -22348,13 +22573,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         enhanceCodeBlocks(readmeBody);
         enhanceTables(readmeBody);
         updateExternalLinkAvailability();
-        readmeOverlay.hidden = false;
-        readmeCloseBtn.focus();
+        openModalOverlay(readmeOverlay, { initialFocus: readmeCloseBtn });
       }
 
       function closeReadmeDialog() {
-        readmeOverlay.hidden = true;
-        readmeBtn.focus();
+        closeModalOverlay(readmeOverlay);
       }
 
       readmeBtn.addEventListener("click", openReadmeDialog);
@@ -22387,13 +22610,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         applyLicensePlaceholderFallback("licenseMathJaxText", "licenseInlineUnavailable");
         applyLicensePlaceholderFallback("licenseFeatherText", "licenseInlineUnavailable");
         applyLicensePlaceholderFallback("licenseDesktopText", "licenseDesktopUnavailable");
-        licenseTextsOverlay.hidden = false;
-        licenseTextsCloseBtn.focus();
+        openModalOverlay(licenseTextsOverlay, { initialFocus: licenseTextsCloseBtn });
       }
 
       function closeLicenseTextsDialog() {
-        licenseTextsOverlay.hidden = true;
-        aboutShowLicensesBtn.focus();
+        closeModalOverlay(licenseTextsOverlay);
       }
 
       aboutShowLicensesBtn.addEventListener("click", openLicenseTextsDialog);
@@ -23937,6 +24158,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const normalize = (value) => String(value ?? "").replace(/\r\n?/g, "\n");
         const baseline = normalize(custom && Object.prototype.hasOwnProperty.call(custom, "leftText") ? custom.leftText : fileState.baselineText);
         const current = normalize(custom && Object.prototype.hasOwnProperty.call(custom, "rightText") ? custom.rightText : source.value);
+        const showDiffOverlay = () => {
+          if (typeof openModalOverlay === "function") openModalOverlay(diffOverlay, { initialFocus: diffCloseBtn });
+          else {
+            diffOverlay.hidden = false;
+            diffCloseBtn.focus();
+          }
+        };
         if (baseline === "" && current === "") {
           diffBody.hidden = true;
           diffEmpty.hidden = false;
@@ -23944,8 +24172,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           diffEditedPre.replaceChildren();
           diffEmpty.textContent = t("ui", "diffNoChanges");
           diffSummary.textContent = "";
-          diffOverlay.hidden = false;
-          diffCloseBtn.focus();
+          showDiffOverlay();
           return;
         }
         if (baseline === current) {
@@ -23955,8 +24182,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           diffEditedPre.replaceChildren();
           diffEmpty.textContent = t("ui", "diffNoChanges");
           diffSummary.textContent = t("ui", "diffSummary").replace("{add}", "0").replace("{chg}", "0").replace("{del}", "0");
-          diffOverlay.hidden = false;
-          diffCloseBtn.focus();
+          showDiffOverlay();
           return;
         }
         diffBody.hidden = false;
@@ -24008,13 +24234,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         diffSummary.textContent = summaryParts.join(" · ");
         renderDiffSide(diffDiskPre, left);
         renderDiffSide(diffEditedPre, right);
-        diffOverlay.hidden = false;
-        diffCloseBtn.focus();
+        showDiffOverlay();
       }
 
       function closeDiffView() {
         currentDiffViewOptions = null;
-        if (diffOverlay) diffOverlay.hidden = true;
+        if (typeof closeModalOverlay === "function") closeModalOverlay(diffOverlay);
+        else if (diffOverlay) diffOverlay.hidden = true;
       }
 
       function renderRecentFileRowError(rowEl, item, err) {
@@ -24036,8 +24262,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           removeBtn.type = "button";
           removeBtn.textContent = t("ui", "recentRemoveItem");
           removeBtn.addEventListener("click", async () => {
+            const gen = recentListGeneration;
             await removeRecentDocument(item.id).catch(() => {});
-            await openRecentFiles();
+            if (gen === recentListGeneration && !recentOverlay.hidden) {
+              await openRecentFiles();
+            }
           });
           errBox.appendChild(removeBtn);
         }
@@ -24057,7 +24286,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         closeDiffView();
         recentTitle.textContent = t("ui", "recentFiles");
         recentClearBtn.textContent = t("ui", "recentFilesClear");
-        recentOverlay.hidden = false;
+        if (typeof openModalOverlay === "function") openModalOverlay(recentOverlay, { initialFocus: recentCloseBtn });
+        else if (recentOverlay) recentOverlay.hidden = false;
         const gen = ++recentListGeneration;
         const items = await listRecentDocuments();
         if (gen !== recentListGeneration || recentOverlay.hidden) return;
@@ -24117,7 +24347,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       let recentEntryOpening = false;
       function closeRecentFiles() {
         recentListGeneration += 1;
-        if (recentOverlay) recentOverlay.hidden = true;
+        if (typeof closeModalOverlay === "function") closeModalOverlay(recentOverlay);
+        else if (recentOverlay) recentOverlay.hidden = true;
       }
 
       async function openRecentFileEntry(item, rowEl = null) {
@@ -24227,13 +24458,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         commandPaletteInput.placeholder = t("ui", "commandPalettePlaceholder");
         commandPaletteInput.value = "";
         commandPaletteActiveIndex = 0;
-        commandPaletteOverlay.hidden = false;
         renderCommandPaletteList();
-        window.setTimeout(() => commandPaletteInput.focus(), 0);
+        openModalOverlay(commandPaletteOverlay, { initialFocus: commandPaletteInput });
       }
 
       function closeCommandPalette() {
-        if (commandPaletteOverlay) commandPaletteOverlay.hidden = true;
+        closeModalOverlay(commandPaletteOverlay);
       }
 
       function applyUxDelightLanguage() {
@@ -24294,7 +24524,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       recentFilesBtn.addEventListener("click", () => openRecentFiles());
       recentCloseBtn.addEventListener("click", () => closeRecentFiles());
       recentClearBtn.addEventListener("click", () => {
-        clearRecentDocuments().then(() => openRecentFiles()).catch(() => {});
+        const gen = recentListGeneration;
+        clearRecentDocuments().then(() => {
+          if (gen === recentListGeneration && !recentOverlay.hidden) openRecentFiles();
+        }).catch(() => {});
       });
       commandPaletteOverlay.addEventListener("click", (e) => {
         if (e.target === commandPaletteOverlay) closeCommandPalette();
@@ -24323,6 +24556,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           runCommandPaletteItem(commandPaletteActiveIndex);
         } else if (e.key === "Escape") {
           e.preventDefault();
+          e.stopPropagation();
           closeCommandPalette();
         }
       });
@@ -24344,43 +24578,91 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       });
 
       window.addEventListener("keydown", (e) => {
-        // --- Escape: close dialogs / bars / menus ---
+        if (e.defaultPrevented) return;
+        // --- Tab trap inside topmost modal overlay ---
+        if (e.key === "Tab" && modalOverlayStack.length > 0 && !isAnyNativeDialogOpen()) {
+          const topOverlay = modalOverlayStack[modalOverlayStack.length - 1].overlay;
+          const focusables = getModalFocusableElements(topOverlay);
+          if (focusables.length > 0) {
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            const active = document.activeElement;
+            if (e.shiftKey) {
+              if (!topOverlay.contains(active) || active === first) {
+                e.preventDefault();
+                last.focus({ preventScroll: true });
+              }
+            } else if (!topOverlay.contains(active) || active === last) {
+              e.preventDefault();
+              first.focus({ preventScroll: true });
+            }
+          } else {
+            e.preventDefault();
+          }
+          return;
+        }
+        // --- Escape: close topmost dialog / menu / bar / zen mode (strictly one per keypress) ---
         if (e.key === "Escape") {
-          const hasEscapeTarget = !printSettingsPopover.classList.contains("hidden")
-            || !paneZoomMenu.hidden
-            || !documentCloseOverlay.hidden
+          if (isAnyNativeDialogOpen()) return;
+          const hasEscapeTarget = !documentCloseOverlay.hidden
             || !confirmOverlay.hidden
             || !promptOverlay.hidden
+            || !licenseTextsOverlay.hidden
+            || !aboutOverlay.hidden
+            || !readmeOverlay.hidden
             || !commandPaletteOverlay.hidden
             || !diffOverlay.hidden
             || !recentOverlay.hidden
-            || !licenseTextsOverlay.hidden
-            || isFindBarOpen()
-            || !aboutOverlay.hidden
-            || !readmeOverlay.hidden
-            || zenActive
+            || !printSettingsPopover.classList.contains("hidden")
+            || !paneZoomMenu.hidden
+            || (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden"))
             || !appMenuPanel.classList.contains("hidden")
             || !fileContextMenu.classList.contains("hidden")
             || !documentTabContextMenu.classList.contains("hidden")
-            || (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden"));
+            || isFindBarOpen()
+            || zenActive;
           if (hasEscapeTarget) sourceTabLeavesEditor = false;
-          if (!printSettingsPopover.classList.contains("hidden")) { closePrintSettings(true); return; }
-          if (!paneZoomMenu.hidden) { closePaneZoomMenu(true); return; }
-          if (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden")) { closeSourceHeaderMoreMenu(true); return; }
           if (!documentCloseOverlay.hidden) { closeDocumentCloseDialog("cancel"); return; }
           if (!confirmOverlay.hidden) { closeConfirmDialog(false); return; }
           if (!promptOverlay.hidden) { closeTextPrompt(null); return; }
+          if (!licenseTextsOverlay.hidden) { closeLicenseTextsDialog(); return; }
+          if (!aboutOverlay.hidden) { closeAboutDialog(); return; }
+          if (!readmeOverlay.hidden) { closeReadmeDialog(); return; }
           if (!commandPaletteOverlay.hidden) { closeCommandPalette(); return; }
           if (!diffOverlay.hidden) { closeDiffView(); return; }
           if (!recentOverlay.hidden) { closeRecentFiles(); return; }
-          if (!licenseTextsOverlay.hidden) { closeLicenseTextsDialog(); return; }
+          if (!printSettingsPopover.classList.contains("hidden")) { closePrintSettings(true); return; }
+          if (!paneZoomMenu.hidden) { closePaneZoomMenu(true); return; }
+          if (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden")) { closeSourceHeaderMoreMenu(true); return; }
+          if (!appMenuPanel.classList.contains("hidden")) { closeAppMenu(true); return; }
+          if (!fileContextMenu.classList.contains("hidden")) { hideFileContextMenu(); return; }
+          if (!documentTabContextMenu.classList.contains("hidden")) { hideDocumentTabContextMenu(); return; }
           if (isFindBarOpen()) { closeFindBar(); return; }
-          if (!aboutOverlay.hidden) { closeAboutDialog(); return; }
-          if (!readmeOverlay.hidden) { closeReadmeDialog(); return; }
           if (zenActive) { exitZenMode(); return; }
-          closeAppMenu();
-          hideFileContextMenu();
-          hideDocumentTabContextMenu();
+          return;
+        }
+        // --- Block background workspace shortcuts while any modal or native dialog is open ---
+        if (isAnyModalOverlayOpen() || isAnyNativeDialogOpen()) {
+          if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+            const k = e.key.toLowerCase();
+            if ((k === "k" || (k === "p" && e.shiftKey)) && !isAnyNativeDialogOpen() && !commandPaletteOverlay.hidden) {
+              const top = modalOverlayStack.length ? modalOverlayStack[modalOverlayStack.length - 1].overlay : null;
+              if (!top || top === commandPaletteOverlay) {
+                e.preventDefault();
+                closeCommandPalette();
+                return;
+              }
+            }
+            if (
+              k === "f" || k === "h" || (k === "r" && !e.shiftKey)
+              || k === "w" || k === "s" || k === "p" || k === "k"
+              || e.key === "PageUp" || e.key === "PageDown"
+            ) {
+              e.preventDefault();
+            }
+          } else if (e.key === "F2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+            e.preventDefault();
+          }
           return;
         }
         // --- Ctrl/Cmd+P: print the rendered Markdown, not the editor UI ---
@@ -24790,6 +25072,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       window.addEventListener("keydown", (event) => {
         if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.key !== "0" || event.defaultPrevented) return;
+        if (isAnyModalOverlayOpen() || isAnyNativeDialogOpen()) return;
         // Leave menu/dialog inputs and hidden panes to their native shortcuts.
         if (event.target !== document.body && event.target !== document.documentElement &&
             !paneZoomStates.some((state) => state.body.contains(event.target) || state.indicator.contains(event.target))) return;

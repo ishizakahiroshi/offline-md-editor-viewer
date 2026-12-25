@@ -1,0 +1,577 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const htmlPath = new URL("../../apps/browser/offline-md-editor-viewer.html", import.meta.url);
+const html = fs.readFileSync(htmlPath, "utf8");
+
+// --- 1. Static structural contracts ---
+assert.match(html, /function openModalOverlay\(/, "openModalOverlay helper exists");
+assert.match(html, /function closeModalOverlay\(/, "closeModalOverlay helper exists");
+assert.match(html, /function syncModalInertState\(/, "syncModalInertState helper exists");
+assert.match(html, /function resolveModalReturnFocusTarget\(/, "resolveModalReturnFocusTarget helper exists");
+assert.match(html, /for \(const child of Array\.from\(appRoot\.children\)\)/, "inert state iterates direct children of .app dynamically");
+assert.doesNotMatch(html, /aboutBtn\.focus\(\)/, "closeAboutDialog no longer focuses hidden aboutBtn");
+assert.doesNotMatch(html, /readmeBtn\.focus\(\)/, "closeReadmeDialog no longer focuses hidden readmeBtn");
+
+console.log("OK static modal overlay & focus contracts");
+
+// --- 2. Optional headless Chromium behavioral tests ---
+function parseChromiumArg() {
+  const idx = process.argv.indexOf("--chromium");
+  if (idx !== -1 && process.argv[idx + 1]) return process.argv[idx + 1];
+  return process.env.CHROMIUM_BIN || "";
+}
+
+const chromiumBin = parseChromiumArg();
+if (!chromiumBin) {
+  console.log("SKIP Chromium dialog tests (pass --chromium <path> to run)");
+  process.exit(0);
+}
+
+const browserDir = dirname(resolve(htmlPath.pathname));
+const tmpDir = mkdtempSync(join(tmpdir(), "md-dialogs-test-"));
+
+function runChromiumScenario(name, scriptFn, { windowSize = "1280,800", headScript = "" } = {}) {
+  const workDir = mkdtempSync(join(tmpDir, `${name}-`));
+  const libSrc = join(browserDir, "lib");
+  if (fs.existsSync(libSrc)) {
+    symlinkSync(libSrc, join(workDir, "lib"), "dir");
+  }
+  const injected = `<script>
+window.addEventListener("load", () => {
+  setTimeout(async () => {
+    const out = document.createElement("pre");
+    out.id = "__DIALOG_TEST_RESULT__";
+    try {
+      const result = await (${scriptFn.toString()})();
+      out.textContent = JSON.stringify({ ok: true, result });
+    } catch (err) {
+      out.textContent = JSON.stringify({ ok: false, error: err && err.stack ? err.stack : String(err) });
+    }
+    document.body.appendChild(out);
+  }, 80);
+});
+</script>`;
+  let patchedHtml = html;
+  if (headScript) {
+    patchedHtml = patchedHtml.replace("<head>", `<head><script>${headScript}</script>`);
+  }
+  patchedHtml = patchedHtml.replace("</body>", `${injected}\n</body>`);
+  const testHtmlPath = join(workDir, "index.html");
+  writeFileSync(testHtmlPath, patchedHtml, "utf8");
+
+  const stdout = execFileSync(
+    chromiumBin,
+    [
+      "--headless=new",
+      "--no-sandbox",
+      "--disable-gpu",
+      "--disable-dev-shm-usage",
+      "--allow-file-access-from-files",
+      `--window-size=${windowSize}`,
+      "--virtual-time-budget=12000",
+      "--dump-dom",
+      pathToFileURL(testHtmlPath).href,
+    ],
+    { encoding: "utf8", maxBuffer: 25 * 1024 * 1024 }
+  );
+
+  const match = stdout.match(/<pre id="__DIALOG_TEST_RESULT__">([\s\S]*?)<\/pre>/);
+  assert.ok(match, `[${name}] missing __DIALOG_TEST_RESULT__ in DOM dump`);
+  const decoded = match[1]
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+  const parsed = JSON.parse(decoded);
+  assert.equal(parsed.ok, true, `[${name}] browser scenario failed: ${parsed.error}`);
+  return parsed.result;
+}
+
+const mockDirPickerHeadScript = `
+(() => {
+  try { Object.defineProperty(window, "indexedDB", { value: undefined, configurable: true }); } catch {}
+  const filesMap = new Map([
+    ["alpha.md", "# Alpha\\n\\nAlpha beta gamma delta\\n"],
+    ["beta.md", "# Beta\\n"],
+    ["gamma.md", "# Gamma\\n"],
+  ]);
+  function makeFileHandle(name) {
+    return {
+      kind: "file",
+      name,
+      async isSameEntry(other) { return !!other && other.kind === "file" && other.name === name; },
+      async getFile() {
+        const text = filesMap.get(name) || "";
+        return new File([text], name, { type: "text/markdown", lastModified: Date.now() });
+      },
+      async createWritable() {
+        let buf = "";
+        return {
+          async write(chunk) {
+            if (chunk instanceof Uint8Array) buf += new TextDecoder().decode(chunk);
+            else if (typeof chunk === "string") buf += chunk;
+            else if (chunk && typeof chunk.text === "function") buf += await chunk.text();
+          },
+          async close() { filesMap.set(name, buf); },
+        };
+      },
+    };
+  }
+  const rootDirHandle = {
+    kind: "directory",
+    name: "demo",
+    async isSameEntry(other) { return other === rootDirHandle; },
+    async requestPermission() { return "granted"; },
+    async queryPermission() { return "granted"; },
+    async *values() {
+      for (const name of Array.from(filesMap.keys())) {
+        yield makeFileHandle(name);
+      }
+    },
+    async getFileHandle(name, opts = {}) {
+      if (filesMap.has(name)) return makeFileHandle(name);
+      if (opts && opts.create) {
+        filesMap.set(name, "");
+        return makeFileHandle(name);
+      }
+      const err = new Error("NotFoundError");
+      err.name = "NotFoundError";
+      throw err;
+    },
+    async getDirectoryHandle() {
+      const err = new Error("NotFoundError");
+      err.name = "NotFoundError";
+      throw err;
+    },
+    async removeEntry(name) {
+      filesMap.delete(name);
+    },
+  };
+  window.showDirectoryPicker = async () => rootDirHandle;
+})();
+`;
+
+try {
+  // Scenario A: All 9 modal overlays open, set inert on .app siblings only, trap Tab, block background shortcuts, and restore focus + selection
+  const modalResults = runChromiumScenario(
+    "all-9-modals",
+    async () => {
+      const wait = (ms = 35) => new Promise((r) => setTimeout(r, ms));
+      const appRoot = document.querySelector(".app");
+      const statusTextEl = document.getElementById("statusText");
+      const readingDialog = document.getElementById("readingSearch");
+      const findBar = document.getElementById("findReplaceBar");
+      const src = document.getElementById("source");
+
+      // Open mocked folder so promptOverlay can also be triggered via new-file button
+      document.getElementById("folderBtn").click();
+      await wait(40);
+      const ackBtn = document.getElementById("statusAckBtn");
+      if (ackBtn && !ackBtn.closest("[hidden]")) ackBtn.click();
+      let firstRow = null;
+      for (let i = 0; i < 40; i++) {
+        firstRow = document.querySelector('.file-list-item[data-path="alpha.md"]');
+        if (firstRow) break;
+        await wait(25);
+      }
+      if (firstRow) {
+        firstRow.click();
+        for (let i = 0; i < 40; i++) {
+          if (src.value.includes("Alpha")) break;
+          await wait(25);
+        }
+      }
+      // Mark edited so documentCloseOverlay triggers on Ctrl+W and diffOverlay has content
+      src.value = "# Alpha\n\nAlpha beta gamma delta edited\n";
+      src.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(40);
+
+      function checkInertState(openOverlayId) {
+        const children = Array.from(appRoot.children);
+        const wrongInert = [];
+        for (const child of children) {
+          const expected = openOverlayId ? (child.id !== openOverlayId) : false;
+          if (Boolean(child.inert) !== expected) {
+            wrongInert.push(`${child.id || child.className}:expected=${expected},actual=${child.inert}`);
+          }
+        }
+        if (statusTextEl && statusTextEl.inert) wrongInert.push("statusText:inert");
+        if (readingDialog && readingDialog.inert) wrongInert.push("readingSearch:inert");
+        return wrongInert;
+      }
+
+      function dispatchKey(target, key, opts = {}) {
+        const ev = new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          cancelable: true,
+          ctrlKey: !!opts.ctrlKey,
+          shiftKey: !!opts.shiftKey,
+          metaKey: !!opts.metaKey,
+          altKey: !!opts.altKey,
+        });
+        target.dispatchEvent(ev);
+        return ev;
+      }
+
+      function getFocusables(container) {
+        return Array.from(
+          container.querySelectorAll("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])")
+        ).filter((el) => {
+          if (el.closest("[hidden], [inert], .hidden, .panel-hidden")) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 || r.height > 0;
+        });
+      }
+
+      const cases = [
+        {
+          id: "readmeOverlay",
+          open: () => {
+            document.getElementById("appMenuBtn").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+            document.getElementById("appMenuBtn").click();
+            document.getElementById("readmeBtn").click();
+          },
+          close: () => dispatchKey(document.activeElement || window, "Escape"),
+        },
+        {
+          id: "aboutOverlay",
+          open: () => {
+            document.getElementById("appMenuBtn").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+            document.getElementById("appMenuBtn").click();
+            document.getElementById("aboutBtn").click();
+          },
+          close: () => dispatchKey(document.activeElement || window, "Escape"),
+        },
+        {
+          id: "licenseTextsOverlay",
+          open: () => {
+            document.getElementById("appMenuBtn").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+            document.getElementById("appMenuBtn").click();
+            document.getElementById("aboutBtn").click();
+            document.getElementById("aboutShowLicensesBtn").click();
+          },
+          close: () => {
+            dispatchKey(document.activeElement || window, "Escape");
+            dispatchKey(document.activeElement || window, "Escape");
+          },
+        },
+        {
+          id: "promptOverlay",
+          open: () => {
+            document.getElementById("newBtn").click();
+          },
+          close: () => dispatchKey(document.activeElement || window, "Escape"),
+        },
+        {
+          id: "confirmOverlay",
+          open: () => {
+            document.getElementById("appMenuBtn").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+            document.getElementById("appMenuBtn").click();
+            document.getElementById("resetSettingsBtn").click();
+          },
+          close: () => dispatchKey(document.activeElement || window, "Escape"),
+        },
+        {
+          id: "documentCloseOverlay",
+          open: () => {
+            dispatchKey(src, "w", { ctrlKey: true });
+          },
+          close: () => dispatchKey(document.activeElement || window, "Escape"),
+        },
+        {
+          id: "commandPaletteOverlay",
+          open: () => {
+            dispatchKey(src, "k", { ctrlKey: true });
+          },
+          close: () => dispatchKey(document.activeElement || window, "Escape"),
+        },
+        {
+          id: "diffOverlay",
+          open: () => {
+            document.getElementById("diffBtn").click();
+          },
+          close: () => dispatchKey(document.activeElement || window, "Escape"),
+        },
+        {
+          id: "recentOverlay",
+          open: () => {
+            document.getElementById("recentFilesBtn").click();
+          },
+          close: () => dispatchKey(document.activeElement || window, "Escape"),
+        },
+      ];
+
+      const summary = [];
+      for (const c of cases) {
+        src.focus();
+        src.setSelectionRange(4, 9);
+        c.open();
+        await wait(40);
+
+        const overlay = document.getElementById(c.id);
+        const hiddenWhileOpen = overlay.hidden;
+        const focusInside = overlay.contains(document.activeElement);
+        const inertWhileOpen = checkInertState(c.id);
+
+        // Verify Ctrl+R is prevented and Ctrl+F does not open find bar while modal is open
+        const ctrlR = dispatchKey(document.activeElement || window, "r", { ctrlKey: true });
+        dispatchKey(document.activeElement || window, "f", { ctrlKey: true });
+        const findOpenedWhileModal = !findBar.classList.contains("hidden");
+
+        // Verify Tab wrap stays inside the modal
+        const focusables = getFocusables(overlay);
+        if (focusables.length > 0) {
+          focusables[focusables.length - 1].focus();
+          dispatchKey(focusables[focusables.length - 1], "Tab");
+        }
+        const focusAfterTabWrap = overlay.contains(document.activeElement);
+
+        c.close();
+        await wait(40);
+
+        const hiddenAfterClose = overlay.hidden;
+        const inertAfterClose = checkInertState(null);
+        const restoredToSource = document.activeElement === src;
+        const selStart = src.selectionStart;
+        const selEnd = src.selectionEnd;
+
+        summary.push({
+          id: c.id,
+          hiddenWhileOpen,
+          focusInside,
+          inertWhileOpen,
+          ctrlRPrevented: ctrlR.defaultPrevented,
+          findOpenedWhileModal,
+          focusAfterTabWrap,
+          hiddenAfterClose,
+          inertAfterClose,
+          restoredToSource,
+          selStart,
+          selEnd,
+        });
+      }
+      return summary;
+    },
+    { headScript: mockDirPickerHeadScript }
+  );
+
+  for (const row of modalResults) {
+    assert.equal(row.hiddenWhileOpen, false, `${row.id} should be visible when opened`);
+    assert.equal(row.focusInside, true, `${row.id} should receive focus on open`);
+    assert.deepEqual(row.inertWhileOpen, [], `${row.id} inert mismatch while open`);
+    assert.equal(row.ctrlRPrevented, true, `${row.id} should block Ctrl+R reload`);
+    assert.equal(row.findOpenedWhileModal, false, `${row.id} should block Ctrl+F`);
+    assert.equal(row.focusAfterTabWrap, true, `${row.id} should trap Tab inside modal`);
+    assert.equal(row.hiddenAfterClose, true, `${row.id} should hide on close`);
+    assert.deepEqual(row.inertAfterClose, [], `${row.id} inert mismatch after close`);
+    assert.equal(row.restoredToSource, true, `${row.id} should restore focus to #source`);
+    assert.equal(row.selStart, 4, `${row.id} should preserve selectionStart`);
+    assert.equal(row.selEnd, 9, `${row.id} should preserve selectionEnd`);
+  }
+  console.log("OK all 9 modal overlays (inert, Tab wrap, shortcut block, focus & selection restore)");
+
+  // Scenario B: Settings menu opener, nested About->Licenses, recentClearBtn, language switch while modal open, and single-layer Escape
+  const stackResults = runChromiumScenario("modal-stack-and-escape", async () => {
+    const wait = (ms = 35) => new Promise((r) => setTimeout(r, ms));
+    const appRoot = document.querySelector(".app");
+    const findBar = document.getElementById("findReplaceBar");
+    const src = document.getElementById("source");
+    src.value = "# Title\n\nHello world\n";
+    src.dispatchEvent(new Event("input", { bubbles: true }));
+    await wait(40);
+
+    const anyInert = () => Array.from(appRoot.children).some((c) => c.inert);
+    const isFindOpen = () => !findBar.classList.contains("hidden");
+    const dispatchKey = (target, key, opts = {}) => {
+      const ev = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: !!opts.ctrlKey,
+      });
+      target.dispatchEvent(ev);
+      return ev;
+    };
+
+    // 1. Settings menu -> About -> Esc returns to #source (not hidden #aboutBtn)
+    src.focus();
+    src.setSelectionRange(2, 6);
+    document.getElementById("appMenuBtn").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    document.getElementById("appMenuBtn").click();
+    await wait(20);
+    document.getElementById("aboutBtn").click();
+    await wait(20);
+    dispatchKey(document.activeElement, "Escape");
+    await wait(20);
+    const settingsAboutReturnedToSource = document.activeElement === src && src.selectionStart === 2 && src.selectionEnd === 6;
+
+    // 2. Nested About -> License texts -> 1 Esc returns to #aboutShowLicensesBtn; 2nd Esc returns to #source
+    document.getElementById("appMenuBtn").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    document.getElementById("appMenuBtn").click();
+    document.getElementById("aboutBtn").click();
+    await wait(20);
+    const showLicensesBtn = document.getElementById("aboutShowLicensesBtn");
+    showLicensesBtn.focus();
+    showLicensesBtn.click();
+    await wait(20);
+    const licenseOpenAboutInert = document.getElementById("aboutOverlay").inert === true && document.getElementById("licenseTextsOverlay").inert === false;
+    dispatchKey(document.activeElement, "Escape");
+    await wait(20);
+    const afterFirstEscOnLicenses = document.getElementById("licenseTextsOverlay").hidden === true
+      && document.getElementById("aboutOverlay").hidden === false
+      && document.getElementById("aboutOverlay").inert === false
+      && document.activeElement === document.getElementById("aboutShowLicensesBtn");
+    dispatchKey(document.activeElement, "Escape");
+    await wait(20);
+    const afterSecondEscOnAbout = document.getElementById("aboutOverlay").hidden === true
+      && !anyInert()
+      && document.activeElement === src;
+
+    // 3. recentClearBtn click while recentOverlay is open, then close -> background stays clickable (no inert left)
+    document.getElementById("recentFilesBtn").click();
+    await wait(40);
+    document.getElementById("recentClearBtn").click();
+    await wait(60);
+    document.getElementById("recentCloseBtn").click();
+    await wait(30);
+    const afterRecentClearNoInert = document.getElementById("recentOverlay").hidden === true && !anyInert();
+
+    // 4. Language switch while diffOverlay and recentOverlay are open -> close leaves no inert
+    const langSelect = document.getElementById("langSelect");
+    document.getElementById("diffBtn").click();
+    await wait(30);
+    langSelect.value = "ja";
+    langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(30);
+    langSelect.value = "en";
+    langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(30);
+    document.getElementById("diffCloseBtn").click();
+    await wait(30);
+    const afterDiffLangSwitchNoInert = document.getElementById("diffOverlay").hidden === true && !anyInert();
+
+    document.getElementById("recentFilesBtn").click();
+    await wait(40);
+    langSelect.value = "ja";
+    langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(40);
+    langSelect.value = "en";
+    langSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(40);
+    document.getElementById("recentCloseBtn").click();
+    await wait(30);
+    const afterRecentLangSwitchNoInert = document.getElementById("recentOverlay").hidden === true && !anyInert();
+
+    // 5. Find bar open + Ctrl+K + 1 Esc -> command palette closes, find bar stays open
+    dispatchKey(src, "f", { ctrlKey: true });
+    await wait(25);
+    dispatchKey(document.getElementById("findInput"), "k", { ctrlKey: true });
+    await wait(25);
+    const paletteOpenedOverFind = !document.getElementById("commandPaletteOverlay").hidden;
+    dispatchKey(document.getElementById("commandPaletteInput"), "Escape");
+    await wait(25);
+    const findStayedOpenAfterPaletteEsc = document.getElementById("commandPaletteOverlay").hidden === true && isFindOpen();
+
+    // 6. Find bar open + About dialog + 1 Esc -> About closes, find bar stays open
+    document.getElementById("appMenuBtn").click();
+    document.getElementById("aboutBtn").click();
+    await wait(25);
+    dispatchKey(document.activeElement, "Escape");
+    await wait(25);
+    const findStayedOpenAfterAboutEsc = document.getElementById("aboutOverlay").hidden === true && isFindOpen();
+    dispatchKey(document.getElementById("findInput"), "Escape");
+    await wait(25);
+
+    // 7. Focus/Zen mode + Ctrl+K + 1 Esc -> command palette closes, Focus mode stays active
+    document.getElementById("zenModeBtn").click();
+    await wait(25);
+    dispatchKey(window, "k", { ctrlKey: true });
+    await wait(25);
+    dispatchKey(document.getElementById("commandPaletteInput"), "Escape");
+    await wait(25);
+    const zenStayedActiveAfterPaletteEsc = document.getElementById("commandPaletteOverlay").hidden === true
+      && document.body.classList.contains("zen-mode");
+    document.getElementById("zenExitBtn").click();
+    await wait(25);
+
+    return {
+      settingsAboutReturnedToSource,
+      licenseOpenAboutInert,
+      afterFirstEscOnLicenses,
+      afterSecondEscOnAbout,
+      afterRecentClearNoInert,
+      afterDiffLangSwitchNoInert,
+      afterRecentLangSwitchNoInert,
+      paletteOpenedOverFind,
+      findStayedOpenAfterPaletteEsc,
+      findStayedOpenAfterAboutEsc,
+      zenStayedActiveAfterPaletteEsc,
+    };
+  });
+
+  for (const [k, v] of Object.entries(stackResults)) {
+    assert.equal(v, true, `stack/escape check failed: ${k}`);
+  }
+  console.log("OK settings-menu return, nested dialogs, reopen cleanup, and single-layer Escape");
+
+  // Scenario C: File list F2 rename -> immediate F2 reopens rename prompt on the renamed row
+  const fileListResult = runChromiumScenario(
+    "filelist-f2-rename",
+    async () => {
+      const wait = (ms = 35) => new Promise((r) => setTimeout(r, ms));
+      document.getElementById("folderBtn").click();
+      await wait(40);
+      const ackBtn = document.getElementById("statusAckBtn");
+      if (ackBtn && !ackBtn.closest("[hidden]")) ackBtn.click();
+      let alphaRow = null;
+      for (let i = 0; i < 40; i++) {
+        alphaRow = document.querySelector('.file-list-item[data-path="alpha.md"]');
+        if (alphaRow) break;
+        await wait(25);
+      }
+      if (!alphaRow) throw new Error("alpha.md row did not render; fileList HTML: " + document.getElementById("fileList").innerHTML + " | status: " + document.getElementById("statusMessage").textContent);
+      alphaRow.focus();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true, cancelable: true }));
+      await wait(40);
+      const firstPromptOpen = !document.getElementById("promptOverlay").hidden
+        && document.getElementById("promptInput").value === "alpha.md";
+
+      // Submit rename to alpha-renamed.md
+      document.getElementById("promptInput").value = "alpha-renamed.md";
+      document.getElementById("promptForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      for (let i = 0; i < 40; i++) {
+        if (document.querySelector('.file-list-item[data-path="alpha-renamed.md"]')) break;
+        await wait(25);
+      }
+      await wait(40);
+
+      const activeAfterRename = document.activeElement?.dataset?.path || "";
+
+      // Immediately press F2 again
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true, cancelable: true }));
+      await wait(40);
+      const secondPromptOpen = !document.getElementById("promptOverlay").hidden
+        && document.getElementById("promptInput").value === "alpha-renamed.md";
+      document.getElementById("promptCancelBtn").click();
+      await wait(25);
+
+      return { firstPromptOpen, activeAfterRename, secondPromptOpen };
+    },
+    { headScript: mockDirPickerHeadScript }
+  );
+
+  assert.equal(fileListResult.firstPromptOpen, true, "first F2 opens rename prompt for alpha.md");
+  assert.equal(fileListResult.activeAfterRename, "alpha-renamed.md", "focus moves to renamed file-list row");
+  assert.equal(fileListResult.secondPromptOpen, true, "second F2 immediately reopens rename prompt on renamed row");
+  console.log("OK file-list F2 rename focus continuation");
+} finally {
+  rmSync(tmpDir, { recursive: true, force: true });
+}

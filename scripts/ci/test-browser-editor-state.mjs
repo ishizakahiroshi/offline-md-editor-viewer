@@ -602,8 +602,8 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
 {
   function buildEncodingHarness(startUnsaved, requested = "shift_jis") {
     const docs = new Map([
-      ["document-a", { id: "document-a", hasContent: true, unsaved: startUnsaved, buffer: new ArrayBuffer(4), bom: false, encoding: "utf-8", text: "before-a" }],
-      ["document-b", { id: "document-b", hasContent: true, unsaved: false, buffer: new ArrayBuffer(4), bom: false, encoding: "utf-8", text: "before-b" }],
+      ["document-a", { id: "document-a", hasContent: true, unsaved: startUnsaved, buffer: new ArrayBuffer(4), bom: false, encoding: "utf-8", text: "before-a", fileWork: null }],
+      ["document-b", { id: "document-b", hasContent: true, unsaved: false, buffer: new ArrayBuffer(4), bom: false, encoding: "utf-8", text: "before-b", fileWork: null }],
     ]);
     const body = {};
     const harness = {
@@ -620,6 +620,7 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
       source: { value: "before-a" },
       t: (_group, key) => key,
       setStatus: () => {},
+      setDirtyStateCalls: [],
       updateByteCountStatus: () => {},
       updateEditorMetrics: () => {},
       decodeMarkdownBuffer: () => ({ text: "auto-decoded", encoding: "utf-8", hasBom: false }),
@@ -639,6 +640,11 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
         return true;
       },
     });
+    harness.setDirtyState = (isDirty) => {
+      harness.setDirtyStateCalls.push(isDirty);
+      const state = docs.get(harness.activeDocumentId);
+      if (state) state.unsaved = isDirty;
+    };
     harness.setLoadedMarkdownCalls = [];
     harness.setLoadedMarkdown = (text, encoding, { encodingChosen }) => {
       harness.setLoadedMarkdownCalls.push({ documentId: harness.activeDocumentId, text, encoding });
@@ -649,19 +655,29 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
       state.unsaved = false;
     };
     // The window with the sample. Resolved with the chosen encoding, or with "" for Cancel and Esc.
-    const samples = new Map([...docs.keys()].map((id) => [id, makeDeferred()]));
+    const samples = new Map([...docs.keys()].map((id) => [id, [makeDeferred()]]));
+    const activeSamples = new Map();
     harness.openedSamples = [];
     harness.openEncodingSample = (state, encoding) => {
       harness.openedSamples.push([state.id, encoding]);
-      return samples.get(state.id).promise;
+      const queue = samples.get(state.id);
+      const next = queue.shift() || makeDeferred();
+      activeSamples.set(state.id, next);
+      return next.promise;
     };
-    harness.resolveSample = (encoding, id = "document-a") => samples.get(id).resolve(encoding);
+    harness.queueSample = (id = "document-a") => {
+      const d = makeDeferred();
+      samples.get(id).push(d);
+      return d;
+    };
+    harness.resolveSample = (encoding, id = "document-a") => (activeSamples.get(id) || samples.get(id)[0]).resolve(encoding);
     const paintDeferred = makeDeferred();
     const paintReached = makeDeferred();
     harness.paintReached = paintReached.promise;
     harness.waitForPaint = () => { paintReached.resolve(); return paintDeferred.promise; };
     harness.resolvePaint = paintDeferred.resolve;
     vm.runInNewContext(`
+      ${extractFunction("queueFileWork")}
       ${extractFunction("updateEncodingControls")}
       ${extractFunction("setEncodingSelectValue")}
       ${extractFunction("decodeWithChosenEncoding")}
@@ -737,6 +753,29 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
     await pendingSameText;
     assert.equal(sameText.setLoadedMarkdownCalls.length, 0, "the same text is not loaded again");
     assert.equal(sameText.docs.get("document-a").encodingChosen, chosen, "the choice is kept for the same text: " + requested);
+    assert.deepEqual(sameText.setDirtyStateCalls, [false], "identical-text encoding change updates dirty/save state");
+  }
+
+  // An encoding reread chosen while a save is still writing waits for the save and re-opens the sample if buffer changed.
+  {
+    const racing = buildEncodingHarness(true, "shift_jis");
+    const docA = racing.docs.get("document-a");
+    let finishSave;
+    docA.fileWork = new Promise(resolve => { finishSave = resolve; });
+    const sample2 = racing.queueSample("document-a");
+    const pendingRace = racing.runEncodingChange();
+    racing.resolveSample("shift_jis");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(racing.setLoadedMarkdownCalls.length, 0, "reread waits for in-flight fileWork before applying");
+    docA.buffer = new ArrayBuffer(8);
+    docA.fileWork = null;
+    finishSave(true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(racing.openedSamples.length, 2, "sample re-opens when save changed the buffer");
+    sample2.resolve("shift_jis");
+    racing.resolvePaint();
+    await pendingRace;
+    assert.equal(racing.setLoadedMarkdownCalls.length, 1, "applies after the new buffer is confirmed");
   }
 
   for (const unsaved of [true, false]) {
@@ -846,6 +885,17 @@ assert.match(extractFunction("setLoadedMarkdown"), /fileState\.encodingChosen = 
   assert.equal(changing.warning.hidden, false, "with the warning about unsaved edits");
   await changing.reread.fire("click");
   assert.equal(await changing.answer, "utf-8");
+
+  // If the buffer disappears (e.g. Undo save back to an unsaved buffer) while the sample is open, close cleanly.
+  const vanished = openSample({ buffer: new TextEncoder().encode("abc").buffer, unsaved: false, bom: false }, "utf-8");
+  vanished.stateRef = null;
+  const vanishedState = { buffer: new TextEncoder().encode("abc").buffer, unsaved: false, bom: false };
+  const vanished2 = openSample(vanishedState, "utf-8");
+  vanishedState.buffer = null;
+  await vanished2.reread.fire("click");
+  assert.equal(vanished2.dialog.open, false, "sample closes cleanly when buffer vanishes");
+  assert.equal(await vanished2.answer, "", "vanished buffer answers nothing without throwing");
+  vanished.dialog.close();
 
   assert.equal(getEncodingSample(""), "");
   assert.equal(getEncodingSample("a\r\nb\rc"), "a\nb\nc", "a text without Japanese is shown from the top");
@@ -995,6 +1045,13 @@ assert.match(html, /function getSaveSnapshot\(state\) \{\s*const front = state\.
   assert.equal(diffCtx.diffDiskPre.children[0].textContent, "disk version", "custom content is not replaced by live source");
   closeDiffView();
   assert.equal(diffCtx.api.getOptions(), null, "closing diff clears stored custom content");
+  // Passing an Event object directly must not bypass !fileState.hasContent or be stored as custom options.
+  diffCtx.Event = class FakeEvent {};
+  diffCtx.fileState.hasContent = false;
+  diffCtx.diffOverlay.hidden = true;
+  openDiffView(new diffCtx.Event());
+  assert.equal(diffCtx.diffOverlay.hidden, true, "Event passed to openDiffView does not open when no content");
+  assert.equal(diffCtx.api.getOptions(), null);
   assert.match(html, /\.diff-body\[hidden\],\s*\.diff-empty\[hidden\]\s*\{\s*display:\s*none;\s*\}/, "CSS hides [hidden] diff panels");
   assert.match(html, /if \(!diffOverlay\.hidden\) openDiffView\(currentDiffViewOptions\);/, "language change keeps current diff view content");
 }

@@ -4551,6 +4551,10 @@
     .editing-dialog button { white-space: normal; }
     .editing-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
     .editing-dialog ol { padding-inline-start: 1.8rem; }
+    @media (max-height: 420px) {
+      .editing-dialog { overflow: auto; }
+      .editing-body { min-height: 4rem; }
+    }
     .encoding-dialog { box-sizing: border-box; width: min(92vw, 46rem); }
     .encoding-dialog select { padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
     .encoding-sample { box-sizing: border-box; height: clamp(6rem, 85vh - 19rem, 24rem); margin: .75rem 0; padding: .6rem .75rem; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--code-bg); font-family: var(--mono-font); font-size: .875rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -11339,8 +11343,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         message.after(warning);
         let shown = null;
         const showSample = () => {
-          shown = { buffer: state.buffer, unsaved: state.unsaved };
+          if (!state.buffer) { chosen = ""; dialog.close(); return; }
+          const nextShown = { buffer: state.buffer, unsaved: state.unsaved };
           const decoded = decodeWithChosenEncoding(state, select.value);
+          shown = nextShown;
           const name = Array.from(select.options).find(option => option.value === decoded.encoding).textContent;
           sample.textContent = getEncodingSample(decoded.text);
           sample.setAttribute("aria-label", t("ui", "encodingLabel") + ": " + name);
@@ -11353,8 +11359,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         let chosen = "";
         editingButton(actions, t("ui", "cancel"), () => dialog.close(), message).focus();
         editingButton(actions, t("ui", "encodingReread"), () => {
+          if (!state.buffer) { chosen = ""; dialog.close(); return; }
           // 見ている間に保存などでファイルの中身が替わっていたら、新しい見本を見てから決めてもらう。
-          if (state.buffer !== shown.buffer || state.unsaved !== shown.unsaved) { showSample(); return; }
+          if (!shown || state.buffer !== shown.buffer || state.unsaved !== shown.unsaved) { showSample(); return; }
           chosen = select.value;
           dialog.close();
         }, message);
@@ -11465,12 +11472,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (!hasChanges()) { dialog.close(); source.focus(); return; }
           showDiscardConfirm();
         };
+        let composing = false;
+        dialog.addEventListener("compositionstart", () => { composing = true; });
+        dialog.addEventListener("compositionend", () => { composing = false; });
+        dialog.addEventListener("compositioncancel", () => { composing = false; });
         dialog.addEventListener("keydown", (event) => {
-          if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+          if (event.key !== "Escape" || event.isComposing || composing || event.keyCode === 229) return;
           event.preventDefault();
           requestClose();
         });
         dialog.addEventListener("cancel", (event) => {
+          if (composing) { event.preventDefault(); return; }
           if (!hasChanges()) return;
           event.preventDefault();
           showDiscardConfirm();
@@ -11485,9 +11497,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               input.type = "text";
               input.value = value;
               input.setAttribute("aria-label", String(r + 1) + ", " + String(c + 1));
-              input.addEventListener("input", () => {
+              input.addEventListener("input", (event) => {
                 row[c] = input.value;
-                hideDiscardConfirm(false);
+                if (!composing && !event.isComposing) hideDiscardConfirm(false);
               });
               cell.append(input);
             });
@@ -13917,6 +13929,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const documentId = options.documentId || activeDocumentId;
         const forcePick = !!options.forcePick;
         const state = getDocumentState(documentId);
+        const pickToken = forcePick ? Symbol("savePick") : null;
+        const clearPickPending = () => {
+          if (state && pickToken && state.pickPending === pickToken) state.pickPending = false;
+        };
         const save = async () => {
           try {
             const result = await saveFile({ documentId, forcePick });
@@ -13929,16 +13945,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             reportSaveFailure(err, documentId);
             return false;
           } finally {
-            if (state && forcePick) state.pickPending = false;
+            clearPickPending();
           }
         };
         if (!state) return save();
         // 保存先を選び終わる前に、もう一度「別名で保存」を押しただけ。窓を 2 回は出さない。
         if (forcePick && state.pickPending) return false;
-        if (forcePick) state.pickPending = true;
+        if (forcePick) state.pickPending = pickToken;
         if (!state.fileWork) return queueFileWork(state, save);
         return queueFileWork(state, (earlier) => {
-          if (state.closed) return false;
+          if (state.closed) { clearPickPending(); return false; }
           if (!forcePick && !state.unsaved) return true;
           // 先の保存を使う人がやめたか、失敗して帯が出ている。同じことを続けて聞かない。
           if (!earlier && !forcePick && !options.showDocumentOnFailure) return false;
@@ -14232,7 +14248,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             if (!state.closed && saved && isSaveSnapshotCurrent(state, saved)) setUnsaved(false);
             throw err;
           }
-          if (state.closed) return;
+          if (state.closed || state.lastSave !== lastSave) return;
           // buffer も戻す。ファイルと違うままだと、次の保存が「ほかで変わった」と断られる。
           Object.assign(state, lastSave.link, { buffer: lastSave.buffer, baselineText: lastSave.baselineText,
             lastSave: null, savedAt: null, unsaved: true });
@@ -15189,26 +15205,98 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (docChanged) renderDocumentTabs();
       }
 
+      async function collectMovedBrowserDirMatches(entry) {
+        if (isTauri || !entry || entry.kind !== "dir" || !entry.directoryHandle) return null;
+        const oldDisplayPath = entry.path;
+        const dirHandle = entry.directoryHandle;
+        const resolveRelative = async (target) => {
+          const sameRoot = !!(target.directoryRootHandle && dirState.handle
+            && await isSameBrowserHandle(target.directoryRootHandle, dirState.handle));
+          if (sameRoot && target.directoryEntryPath && isPathInsideDirectory(target.directoryEntryPath, oldDisplayPath)) {
+            const rel = target.directoryEntryPath === oldDisplayPath
+              ? ""
+              : target.directoryEntryPath.slice(oldDisplayPath.length + 1);
+            if (rel) return { relative: rel, sameRoot: true };
+          }
+          if (target.handle && !target.handle.tauriPath && typeof dirHandle.resolve === "function") {
+            try {
+              const parts = await dirHandle.resolve(target.handle);
+              if (Array.isArray(parts) && parts.length > 0) {
+                return { relative: parts.join("/"), sameRoot };
+              }
+            } catch (_err) {
+              // Unrelated or stale handle.
+            }
+          }
+          return null;
+        };
+        const docs = [];
+        const lastSaveLinks = [];
+        for (const state of documentStates.values()) {
+          if (state.closed) continue;
+          const docRel = await resolveRelative(state);
+          if (docRel) docs.push({ state, handle: state.handle, ...docRel });
+          const link = state.lastSave?.link;
+          if (link) {
+            const linkRel = await resolveRelative(link);
+            if (linkRel) lastSaveLinks.push({ state, link, handle: link.handle, ...linkRel });
+          }
+        }
+        return { docs, lastSaveLinks };
+      }
+
+      async function applyMovedBrowserDirMatches(matches, newDirHandle, newDisplayPath) {
+        if (!matches || !newDirHandle || isTauri) return;
+        let docChanged = false;
+        for (const { state, handle, relative, sameRoot } of matches.docs || []) {
+          if (state.closed) continue;
+          const nestedHandle = await getNestedFileHandle(newDirHandle, relative).catch(() => null);
+          if (!nestedHandle || state.closed) continue;
+          if (state.handle !== handle && !(await isSameBrowserHandle(state.handle, nestedHandle))) continue;
+          state.handle = nestedHandle;
+          if (sameRoot && state.directoryEntryPath && newDisplayPath) {
+            state.directoryRootHandle = dirState.handle;
+            state.directoryEntryPath = `${newDisplayPath}/${relative}`;
+          }
+          docChanged = true;
+          if (state.id === activeDocumentId) {
+            if (sameRoot && state.directoryEntryPath && newDisplayPath) dirState.entryPath = state.directoryEntryPath;
+            setAppDocumentTitle(state.name || nestedHandle.name || null);
+          }
+        }
+        for (const { state, link, handle, relative, sameRoot } of matches.lastSaveLinks || []) {
+          if (state.closed || state.lastSave?.link !== link) continue;
+          const nestedHandle = await getNestedFileHandle(newDirHandle, relative).catch(() => null);
+          if (!nestedHandle || state.closed || state.lastSave?.link !== link) continue;
+          if (link.handle !== handle && !(await isSameBrowserHandle(link.handle, nestedHandle))) continue;
+          link.handle = nestedHandle;
+          if (sameRoot && link.directoryEntryPath && newDisplayPath) {
+            link.directoryRootHandle = dirState.handle;
+            link.directoryEntryPath = `${newDisplayPath}/${relative}`;
+          }
+        }
+        if (docChanged) renderDocumentTabs();
+      }
+
       function updateActiveMovedEntry(oldDisplayPath, newDisplayPath, oldTauriPath = "", newTauriPath = "", oldHandle = null, newHandle = null, movedKind = "file") {
+        const isTauriPathInside = (path, dirPath) => {
+          const normPath = normalizePathForCompare(path);
+          const normDir = normalizePathForCompare(dirPath);
+          return !!normDir && (normPath === normDir || normPath.startsWith(`${normDir}/`));
+        };
+        const replaceTauriPath = (path, oldPath, nextPath) => {
+          const value = String(path || "").replace(/\\/g, "/");
+          const oldValue = String(oldPath || "").replace(/\\/g, "/").replace(/\/+$/, "");
+          const nextValue = String(nextPath || "").replace(/\\/g, "/").replace(/\/+$/, "");
+          if (!oldValue || !nextValue || !isTauriPathInside(value, oldValue)) return path;
+          return `${nextValue}${value.slice(oldValue.length)}`;
+        };
         if (dirState.entryPath === oldDisplayPath || dirState.entryPath.startsWith(`${oldDisplayPath}/`)) {
           dirState.entryPath = `${newDisplayPath}${dirState.entryPath.slice(oldDisplayPath.length)}`;
         }
-        if (
-          oldTauriPath &&
-          newTauriPath &&
-          fileState.handle &&
-          fileState.handle.tauriPath &&
-          isPathInsideDirectory(fileState.handle.tauriPath, oldTauriPath)
-        ) {
-          const suffix = String(fileState.handle.tauriPath).replace(/\\/g, "/").slice(String(oldTauriPath).replace(/\\/g, "/").length);
-          fileState.handle = getTauriFileHandle(`${String(newTauriPath).replace(/\\/g, "/")}${suffix}`);
-        }
         if (oldTauriPath && newTauriPath && dirState.entryTauriPath
-          && isPathInsideDirectory(dirState.entryTauriPath, oldTauriPath)) {
-          const oldPath = String(oldTauriPath).replace(/\\/g, "/");
-          const currentPath = String(dirState.entryTauriPath).replace(/\\/g, "/");
-          const suffix = currentPath.slice(oldPath.length);
-          dirState.entryTauriPath = `${String(newTauriPath).replace(/\\/g, "/")}${suffix}`;
+          && isTauriPathInside(dirState.entryTauriPath, oldTauriPath)) {
+          dirState.entryTauriPath = replaceTauriPath(dirState.entryTauriPath, oldTauriPath, newTauriPath);
         }
         const replacePath = (path, oldPath, nextPath) => {
           const value = String(path || "").replace(/\\/g, "/");
@@ -15220,17 +15308,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const updateTarget = (target) => {
           let changed = false;
           if (oldTauriPath && newTauriPath) {
-            if (target.handle && target.handle.tauriPath && isPathInsideDirectory(target.handle.tauriPath, oldTauriPath)) {
-              target.handle = getTauriFileHandle(replacePath(target.handle.tauriPath, oldTauriPath, newTauriPath));
+            if (target.handle && target.handle.tauriPath && isTauriPathInside(target.handle.tauriPath, oldTauriPath)) {
+              target.handle = getTauriFileHandle(replaceTauriPath(target.handle.tauriPath, oldTauriPath, newTauriPath));
               if (movedKind === "file") target.name = target.handle.name;
               changed = true;
             }
-            if (target.directoryEntryTauriPath && isPathInsideDirectory(target.directoryEntryTauriPath, oldTauriPath)) {
-              target.directoryEntryTauriPath = replacePath(target.directoryEntryTauriPath, oldTauriPath, newTauriPath);
+            if (target.directoryEntryTauriPath && isTauriPathInside(target.directoryEntryTauriPath, oldTauriPath)) {
+              target.directoryEntryTauriPath = replaceTauriPath(target.directoryEntryTauriPath, oldTauriPath, newTauriPath);
               changed = true;
             }
-            if (target.directoryRootPath && isPathInsideDirectory(target.directoryRootPath, oldTauriPath)) {
-              target.directoryRootPath = replacePath(target.directoryRootPath, oldTauriPath, newTauriPath);
+            if (target.directoryRootPath && isTauriPathInside(target.directoryRootPath, oldTauriPath)) {
+              target.directoryRootPath = replaceTauriPath(target.directoryRootPath, oldTauriPath, newTauriPath);
               target.directoryRootHandle = target.directoryRootPath;
               changed = true;
             }
@@ -15241,7 +15329,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             changed = true;
           }
           const sameBrowserRoot = !isTauri && target.directoryRootHandle && target.directoryRootHandle === dirState.handle;
-          if (oldDisplayPath && newDisplayPath && target.directoryEntryPath && (isTauri || sameBrowserRoot)
+          const sameTauriRoot = isTauri && !!dirState.handle
+            && !!(target.directoryRootPath || target.directoryRootHandle)
+            && normalizePathForCompare(target.directoryRootPath || target.directoryRootHandle) === normalizePathForCompare(dirState.handle);
+          if (oldDisplayPath && newDisplayPath && target.directoryEntryPath && (sameTauriRoot || sameBrowserRoot)
             && isPathInsideDirectory(target.directoryEntryPath, oldDisplayPath)) {
             target.directoryEntryPath = replacePath(target.directoryEntryPath, oldDisplayPath, newDisplayPath);
             if (movedKind === "file") target.name = getPathFileName(newDisplayPath);
@@ -15255,7 +15346,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (state.lastSave?.link) updateTarget(state.lastSave.link);
           if (changed) {
             if (state.id === activeDocumentId) setAppDocumentTitle(state.name || (state.handle && state.handle.name) || null);
-            else renderDocumentTabs();
+            renderDocumentTabs();
           }
         }
       }
@@ -15499,14 +15590,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
         const oldDisplayPath = entry.path;
         const oldHandle = entry.kind === "file" ? entry.fileHandle : null;
-        const movedMatches = oldHandle ? await collectMovedBrowserFileMatches(oldHandle) : null;
+        const movedMatches = entry.kind === "dir"
+          ? await collectMovedBrowserDirMatches(entry)
+          : (oldHandle ? await collectMovedBrowserFileMatches(oldHandle) : null);
         const result = await fsMoveEntry(entry, targetEntry);
         removeFileNode(dirState.files, entry);
         updateWebMovedNode(entry, targetEntry, result.handle);
         appendMovedTreeNode(targetEntry, entry);
         updateActiveMovedEntry(oldDisplayPath, entry.path, "", "", oldHandle, result.handle, entry.kind);
         await refreshMovedBrowserDocumentHandles(entry.path, result.handle);
-        applyMovedBrowserFileMatches(movedMatches, result.handle, entry.path, entry.name);
+        if (entry.kind === "dir") await applyMovedBrowserDirMatches(movedMatches, result.handle, entry.path);
+        else applyMovedBrowserFileMatches(movedMatches, result.handle, entry.path, entry.name);
         renderFileList();
         setStatus(t("status", "moveDone"), false);
       }
@@ -15908,9 +16002,6 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             sortDirectoryFiles();
             // Propagate to active file/dir state if it lived inside the renamed directory.
             updateActiveMovedEntry(oldDisplayPath, entry.path, oldTauriPath, result.tauriPath, null, null, entry.kind);
-            if (dirState.entryPath === entry.path) {
-              setAppDocumentTitle(entry.name);
-            }
           } else {
             entry.name = trimmedName;
             entry.path = getTauriDisplayPath(result.tauriPath, dirState.handle);
@@ -17973,29 +18064,57 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         setEncodingSelectValue(fileState.encoding);
         updateEncodingControls();
         try {
-          const encoding = await openEncodingSample(target, requested);
-          if (!isStillTarget() || !encoding) return;
-          const text = source.value;
-          setStatus(t("status", "encodingChanging"), "loading");
-          await waitForPaint();
-          if (!isStillTarget()) return;
-          if (source.value !== text) { setStatus("", false); return; }
-          const decoded = decodeWithChosenEncoding(target, encoding);
-          const statusMessage = t("status", "encodingChanged").replace("{encoding}", decoded.encoding);
-          if (decoded.hasBom !== undefined) fileState.bom = decoded.hasBom;
-          fileState.lineEnding = detectLineEnding(decoded.text);
-          if (decoded.text === source.value) {
-            fileState.encoding = decoded.encoding;
-            fileState.encodingChosen = encoding !== "auto";
-            setEncodingSelectValue(decoded.encoding);
-            bomCheckbox.checked = fileState.bom;
-            lineEndingSelect.value = fileState.lineEnding;
-            updateByteCountStatus();
-            setStatus(statusMessage, false);
+          let encoding = await openEncodingSample(target, requested);
+          while (encoding && isStillTarget()) {
+            const bufferAtChoice = target.buffer;
+            const textAtChoice = source.value;
+            if (!bufferAtChoice) return;
+            if (target.fileWork) {
+              setStatus(t("status", "encodingChanging"), "loading");
+              await target.fileWork.catch(() => {});
+              if (!isStillTarget() || !target.buffer) { setStatus("", false); return; }
+              if (source.value !== textAtChoice) { setStatus("", false); return; }
+              if (target.buffer !== bufferAtChoice) {
+                setStatus("", false);
+                encoding = await openEncodingSample(target, encoding);
+                continue;
+              }
+            }
+            const applied = await queueFileWork(target, async () => {
+              if (!isStillTarget() || !target.buffer) return false;
+              if (target.buffer !== bufferAtChoice) return "retry";
+              if (source.value !== textAtChoice) { setStatus("", false); return false; }
+              setStatus(t("status", "encodingChanging"), "loading");
+              await waitForPaint();
+              if (!isStillTarget() || !target.buffer) return false;
+              if (target.buffer !== bufferAtChoice) return "retry";
+              if (source.value !== textAtChoice) { setStatus("", false); return false; }
+              const decoded = decodeWithChosenEncoding(target, encoding);
+              const statusMessage = t("status", "encodingChanged").replace("{encoding}", decoded.encoding);
+              if (decoded.hasBom !== undefined) fileState.bom = decoded.hasBom;
+              fileState.lineEnding = detectLineEnding(decoded.text);
+              if (decoded.text === source.value) {
+                fileState.encoding = decoded.encoding;
+                fileState.encodingChosen = encoding !== "auto";
+                setEncodingSelectValue(decoded.encoding);
+                bomCheckbox.checked = fileState.bom;
+                lineEndingSelect.value = fileState.lineEnding;
+                updateByteCountStatus();
+                setDirtyState(false);
+                setStatus(statusMessage, false);
+                return true;
+              }
+              setLoadedMarkdown(decoded.text, decoded.encoding,
+                { statusMessage, viewMode: fileState.viewMode, encodingChosen: encoding !== "auto" });
+              return true;
+            });
+            if (applied === "retry") {
+              setStatus("", false);
+              encoding = await openEncodingSample(target, encoding);
+              continue;
+            }
             return;
           }
-          setLoadedMarkdown(decoded.text, decoded.encoding,
-            { statusMessage, viewMode: fileState.viewMode, encodingChosen: encoding !== "auto" });
         } catch (err) {
           if (!isStillTarget()) return;
           setEncodingSelectValue(fileState.encoding);
@@ -18800,8 +18919,12 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       function openDiffView(options = null) {
-        const custom = options && typeof options === "object" ? options : null;
-        if (!custom && !fileState.hasContent) return;
+        const custom = options && typeof options === "object" && !(typeof Event === "function" && options instanceof Event)
+          ? options
+          : null;
+        const hasCustomTexts = !!(custom && (Object.prototype.hasOwnProperty.call(custom, "leftText")
+          || Object.prototype.hasOwnProperty.call(custom, "rightText")));
+        if (!hasCustomTexts && !fileState.hasContent) return;
         currentDiffViewOptions = custom;
         closeCommandPalette();
         closeRecentFiles();
@@ -19147,6 +19270,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       window.addEventListener("keydown", (e) => {
         // --- Escape: close dialogs / bars / menus ---
         if (e.key === "Escape") {
+          const hasEscapeTarget = !printSettingsPopover.classList.contains("hidden")
+            || !paneZoomMenu.hidden
+            || !documentCloseOverlay.hidden
+            || !confirmOverlay.hidden
+            || !promptOverlay.hidden
+            || !commandPaletteOverlay.hidden
+            || !diffOverlay.hidden
+            || !recentOverlay.hidden
+            || !licenseTextsOverlay.hidden
+            || isFindBarOpen()
+            || !aboutOverlay.hidden
+            || !readmeOverlay.hidden
+            || zenActive
+            || !appMenuPanel.classList.contains("hidden")
+            || !fileContextMenu.classList.contains("hidden")
+            || !documentTabContextMenu.classList.contains("hidden");
+          if (hasEscapeTarget) sourceTabLeavesEditor = false;
           if (!printSettingsPopover.classList.contains("hidden")) { closePrintSettings(true); return; }
           if (!paneZoomMenu.hidden) { closePaneZoomMenu(true); return; }
           if (!documentCloseOverlay.hidden) { closeDocumentCloseDialog("cancel"); return; }

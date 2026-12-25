@@ -2153,12 +2153,23 @@ assert.match(
     const makeDir = (name) => {
       const id = nextId++;
       const entries = new Map();
+      const resolveInDir = (dirObj, targetId, prefix = []) => {
+        for (const [childName, item] of dirObj.entries.entries()) {
+          if (item._id === targetId) return [...prefix, childName];
+          if (item.kind === "dir") {
+            const nested = resolveInDir(item, targetId, [...prefix, childName]);
+            if (nested) return nested;
+          }
+        }
+        return null;
+      };
       const wrapDir = () => ({
         kind: "directory",
         name,
         _id: id,
         requestPermission: async () => "granted",
         isSameEntry: async other => !!other && other._id === id,
+        resolve: async other => other ? resolveInDir(dirSelf, other._id) : null,
         getFileHandle: async (childName, { create = false } = {}) => {
           const item = entries.get(childName);
           if (item) {
@@ -2236,12 +2247,13 @@ assert.match(
         });
         return record;
       };
-      return {
+      const dirSelf = {
         kind: "dir", name, _id: id, entries,
         wrap: wrapDir,
         addFile: (fileName, text) => { const f = makeFile(fileName, text); entries.set(fileName, f); return f; },
         addDir: (dirName) => { const d = makeDir(dirName); entries.set(dirName, d); return d; },
       };
+      return dirSelf;
     };
     return makeDir("root");
   };
@@ -2351,6 +2363,35 @@ assert.match(
       await w.close();
       return dest;
     },
+    copyDirectoryHandleToDirectory: async (srcDirHandle, targetParent, name) => {
+      const findDir = (node, id) => {
+        if (node._id === id) return node;
+        for (const item of node.entries.values()) {
+          if (item.kind === "dir") {
+            const found = findDir(item, id);
+            if (found) return found;
+          }
+        }
+        return null;
+      };
+      const copyTree = async (srcObj, destHandle) => {
+        for (const [childName, item] of srcObj.entries.entries()) {
+          if (item.kind === "dir") {
+            const sub = await destHandle.getDirectoryHandle(childName, { create: true });
+            await copyTree(item, sub);
+          } else {
+            const fh = await destHandle.getFileHandle(childName, { create: true });
+            const w = await fh.createWritable();
+            await w.write(item.data.slice());
+            await w.close();
+          }
+        }
+      };
+      const srcObj = findDir(root, srcDirHandle._id);
+      const created = await targetParent.getDirectoryHandle(name, { create: true });
+      if (srcObj) await copyTree(srcObj, created);
+      return created;
+    },
     window: { showSaveFilePicker: async () => otherFile.wrap() },
     getSuggestedSaveName: () => "other.md",
     refillPickedFile: async () => {},
@@ -2362,7 +2403,8 @@ assert.match(
     "getSaveSnapshot", "isSaveSnapshotCurrent", "ensureWritableHandle", "createLastSave",
     "canUndoLastSave", "queueFileWork", "undoLastSave", "putBackLastSave", "saveFile",
     "findDocumentForIdentity", "isSameBrowserHandle", "collectMovedBrowserFileMatches",
-    "applyMovedBrowserFileMatches", "isPathInsideDirectory", "getNodeParentPath", "getNestedFileHandle",
+    "applyMovedBrowserFileMatches", "collectMovedBrowserDirMatches", "applyMovedBrowserDirMatches",
+    "isPathInsideDirectory", "getNodeParentPath", "getNestedFileHandle",
     "isMoveIntoInvalidTarget", "updateWebMovedNode", "updateActiveMovedEntry",
     "refreshMovedBrowserDocumentHandles", "fsRenameEntry", "fsMoveEntry",
     "renameDirectoryEntry", "moveDirectoryEntry",
@@ -2413,6 +2455,48 @@ assert.match(
   assert.equal(await ctx.saveFile({ documentId: "linked" }), true, "Save after Undo writes to the renamed earlier file");
   assert.equal(dec(root.entries.get("prev-renamed.md").data), "linked edited");
   assert.equal(dec(root.entries.get("other.md").data), "other body");
+
+  // 4b. Browser: moving a directory after reopening the same root folder (new dirState.handle wrapper)
+  // AND with an Open File document inside the moved directory keeps both documents savable.
+  const folderSrc = root.addDir("notes");
+  const reopenedDocFile = folderSrc.addFile("inside.md", "inside body");
+  const openFileInside = folderSrc.addFile("picked.md", "picked body");
+  const archiveDir = root.addDir("archive");
+  const oldRootWrapper = root.wrap();
+  const reopenedRootWrapper = root.wrap();
+  ctx.dirState.handle = reopenedRootWrapper;
+  const notesEntry = {
+    kind: "dir", name: "notes", path: "notes",
+    directoryHandle: folderSrc.wrap(), parentDirectoryHandle: reopenedRootWrapper, children: [],
+  };
+  const archiveEntry = {
+    kind: "dir", name: "archive", path: "archive",
+    directoryHandle: archiveDir.wrap(), parentDirectoryHandle: reopenedRootWrapper, children: [],
+  };
+  ctx.dirState.files.push(notesEntry, archiveEntry);
+  docs.set("reopened", {
+    id: "reopened", closed: false, readOnly: false, handle: reopenedDocFile.wrap(), name: "inside.md",
+    text: "inside edited", baselineText: "inside body", buffer: reopenedDocFile.data.slice().buffer,
+    encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: true, lastSave: null, fileWork: null,
+    directoryRootHandle: oldRootWrapper, directoryRootPath: "", directoryRootName: "root",
+    directoryEntryPath: "notes/inside.md", directoryEntryTauriPath: "",
+  });
+  docs.set("pickedInside", {
+    id: "pickedInside", closed: false, readOnly: false, handle: openFileInside.wrap(), name: "picked.md",
+    text: "picked edited", baselineText: "picked body", buffer: openFileInside.data.slice().buffer,
+    encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: true, lastSave: null, fileWork: null,
+    directoryRootHandle: null, directoryRootPath: "", directoryRootName: "",
+    directoryEntryPath: "", directoryEntryTauriPath: "",
+  });
+  ctx.activeDocumentId = "reopened";
+  await ctx.moveDirectoryEntry(notesEntry, archiveEntry);
+  assert.equal(docs.get("reopened").directoryEntryPath, "archive/notes/inside.md", "reopened folder doc path updates on dir move");
+  assert.equal(await ctx.saveFile({ documentId: "reopened" }), true, "reopened folder doc saves after parent dir move");
+  assert.equal(dec(archiveDir.entries.get("notes").entries.get("inside.md").data), "inside edited");
+  ctx.activeDocumentId = "pickedInside";
+  assert.equal(docs.get("pickedInside").directoryEntryPath, "", "Open File doc keeps empty directoryEntryPath");
+  assert.equal(await ctx.saveFile({ documentId: "pickedInside" }), true, "Open File doc inside moved dir saves");
+  assert.equal(dec(archiveDir.entries.get("notes").entries.get("picked.md").data), "picked edited");
 
   // 5. Desktop: Save As -> rename earlier file -> Undo save -> Save (plus parent folder rename).
   const norm = p => String(p || "").replace(/\\/g, "/");
@@ -2500,6 +2584,88 @@ assert.match(
   assert.equal(await desktopCtx.saveFile(), true, "Desktop Save after Undo writes to the renamed/moved earlier file");
   assert.equal(dec(tauriFiles.get("C:/root/sub2/first-renamed.md")), "desktop edited");
   assert.equal(dec(tauriFiles.get("C:/root/other.md")), "other body");
+
+  // 6. Desktop: renaming a file in folderB does not touch folderA/README.md, mixed-case Windows paths match,
+  // and Open File active document renames update name, title, and tabs.
+  let desktopTabRenders = 0;
+  const desktopTitles = [];
+  desktopCtx.renderDocumentTabs = () => { desktopTabRenders += 1; };
+  desktopCtx.setAppDocumentTitle = name => { desktopTitles.push(name); };
+  tauriDocs.set("folderA", {
+    id: "folderA", closed: false, readOnly: false,
+    handle: { name: "README.md", tauriPath: "C:\\work\\folderA\\README.md" },
+    name: "README.md", text: "a", baselineText: "a", buffer: enc("a").buffer,
+    encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: false, lastSave: {
+      bytes: enc("prev").buffer, buffer: enc("prev").buffer, baselineText: "prev",
+      link: {
+        handle: { name: "README.md", tauriPath: "C:\\work\\folderA\\README.md" },
+        name: "README.md", directoryRootHandle: "C:\\work\\folderA", directoryRootPath: "C:\\work\\folderA",
+        directoryRootName: "folderA", directoryEntryPath: "README.md", directoryEntryTauriPath: "C:\\work\\folderA\\README.md",
+      },
+    },
+    fileWork: null,
+    directoryRootHandle: "C:\\work\\folderA", directoryRootPath: "C:\\work\\folderA", directoryRootName: "folderA",
+    directoryEntryPath: "README.md", directoryEntryTauriPath: "C:\\work\\folderA\\README.md",
+  });
+  tauriDocs.set("mixedCase", {
+    id: "mixedCase", closed: false, readOnly: false,
+    handle: { name: "a.md", tauriPath: "c:\\Work\\Docs\\a.md" },
+    name: "a.md", text: "m", baselineText: "m", buffer: enc("m").buffer,
+    encoding: "utf-8", bom: false, lineEnding: "lf", unsaved: false, lastSave: null, fileWork: null,
+    directoryRootHandle: null, directoryRootPath: "", directoryRootName: "",
+    directoryEntryPath: "", directoryEntryTauriPath: "",
+  });
+  desktopCtx.dirState.handle = "C:\\work\\folderB";
+  desktopCtx.updateActiveMovedEntry("README.md", "CHANGELOG.md", "C:\\work\\folderB\\README.md", "C:\\work\\folderB\\CHANGELOG.md", null, null, "file");
+  assert.equal(tauriDocs.get("folderA").name, "README.md", "different folder's README.md is untouched");
+  assert.equal(tauriDocs.get("folderA").directoryEntryPath, "README.md");
+  assert.equal(tauriDocs.get("folderA").lastSave.link.name, "README.md");
+
+  desktopCtx.activeDocumentId = "mixedCase";
+  const rendersBefore = desktopTabRenders;
+  desktopCtx.updateActiveMovedEntry("a.md", "b.md", "C:\\work\\docs\\a.md", "C:\\work\\docs\\b.md", null, null, "file");
+  assert.equal(tauriDocs.get("mixedCase").handle.tauriPath, "C:/work/docs/b.md", "Windows mixed-case path matches");
+  assert.equal(tauriDocs.get("mixedCase").name, "b.md", "Open File active doc updates name on Tauri rename");
+  assert.equal(desktopTitles.at(-1), "b.md", "active doc title updates on Tauri rename");
+  assert.ok(desktopTabRenders > rendersBefore, "active doc rename redraws tabs");
+  assert.doesNotMatch(extractFunction("renameDirectoryEntry"), /if \(dirState\.entryPath === entry\.path\)\s*\{\s*setAppDocumentTitle\(entry\.name\);/, "folder rename must not overwrite open document title");
+
+  // 7. Save As pickPending token: a queued second Save As keeps blocking a third while its picker is open.
+  let pickStarts = 0;
+  let releaseWrite1, releasePick2;
+  const pickDoc = { id: "p", closed: false, unsaved: true, fileWork: null, pickPending: false };
+  const pickCtx = vm.createContext({
+    activeDocumentId: "p",
+    getDocumentState: () => pickDoc,
+    removeNotice: () => {},
+    selectDocumentTab: () => {},
+    reportSaveFailure: () => {},
+    saveFile: async ({ forcePick }) => {
+      pickStarts += 1;
+      if (pickStarts === 1) {
+        if (forcePick) pickDoc.pickPending = false;
+        await new Promise(resolve => { releaseWrite1 = resolve; });
+        return true;
+      }
+      await new Promise(resolve => { releasePick2 = resolve; });
+      if (forcePick) pickDoc.pickPending = false;
+      return true;
+    },
+    Symbol, Promise,
+  });
+  vm.runInContext(extractFunction("queueFileWork") + "\n" + extractFunction("runSave"), pickCtx);
+  const saveAs1 = pickCtx.runSave({ forcePick: true });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const saveAs2 = pickCtx.runSave({ forcePick: true });
+  releaseWrite1();
+  await saveAs1;
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.ok(pickDoc.pickPending, "second Save As keeps its own pickPending token after first finishes");
+  assert.equal(await pickCtx.runSave({ forcePick: true }), false, "third Save As is ignored while second picker is open");
+  assert.equal(pickStarts, 2);
+  releasePick2();
+  await saveAs2;
+  assert.equal(pickDoc.pickPending, false);
 }
 
 console.log("OK browser file operation contracts");

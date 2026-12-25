@@ -211,8 +211,16 @@ if (process.argv[2] === "--chromium") {
           const saved = byId("source").value;
           byId("source").setSelectionRange(saved.length, saved.length);
           check(pressInText("Tab") && byId("source").value === saved + "  ", "Tab goes into the text");
+          // Esc closing the find bar must not arm Esc->Tab escape out of the editor.
+          byId("openFindBtn").click();
+          byId("source").focus();
+          byId("source").setSelectionRange(byId("source").value.length, byId("source").value.length);
           pressInText("Escape");
-          check(!pressInText("Tab") && byId("source").value === saved + "  ", "Tab after Esc is left to the browser");
+          check(byId("findReplaceBar").classList.contains("hidden"), "Esc closes the find bar");
+          const beforeFindTab = byId("source").value;
+          check(pressInText("Tab") && byId("source").value === beforeFindTab + "  ", "Tab after closing find bar still indents");
+          pressInText("Escape");
+          check(!pressInText("Tab") && byId("source").value === beforeFindTab + "  ", "Tab after plain Esc is left to the browser");
           const stops = [...document.querySelectorAll("textarea, button, select, input, a[href], [tabindex]")]
             .filter(item => item.tabIndex >= 0 && !item.disabled && item.checkVisibility({ visibilityProperty: true }));
           check(stops[stops.indexOf(byId("source")) + 1] === byId("encodingSelect"), "Tab from the text goes to the encoding first");
@@ -326,9 +334,13 @@ if (process.argv[2] === "--chromium") {
           const firstCell = edited.querySelector("table input");
           firstCell.value = "ChangedCell";
           firstCell.dispatchEvent(new Event("input", { bubbles: true }));
-          // IME Escape must not trigger discard prompt or close.
+          // IME Escape (compositionstart -> input -> keydown(isComposing) -> cancel -> compositionend) must neither show confirm nor close.
+          edited.dispatchEvent(new Event("compositionstart", { bubbles: true }));
           edited.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true }));
-          check(edited.open && edited.querySelector(".editing-confirm")?.hidden !== false, "IME Esc leaves dialog alone");
+          const imeCancel = new Event("cancel", { cancelable: true });
+          edited.dispatchEvent(imeCancel);
+          edited.dispatchEvent(new Event("compositionend", { bubbles: true }));
+          check(edited.open && imeCancel.defaultPrevented && edited.querySelector(".editing-confirm")?.hidden !== false, "IME Esc leaves dialog alone");
           const pressEsc = () => {
             const ev = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
             edited.dispatchEvent(ev);

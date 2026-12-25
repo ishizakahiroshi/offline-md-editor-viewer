@@ -4532,14 +4532,22 @@
       .outline-panel { width: 150px; }
     }
 
-    .editing-dialog { background: var(--panel, Canvas); color: var(--text, CanvasText); border: 1px solid var(--border, GrayText); border-radius: 10px; max-width: min(92vw, 52rem); max-height: 85vh; overflow: auto; padding: 1.2rem; }
+    .editing-dialog { box-sizing: border-box; background: var(--panel, Canvas); color: var(--text, CanvasText); border: 1px solid var(--border, GrayText); border-radius: 10px; max-width: min(92vw, 52rem); max-height: 85vh; overflow: hidden; padding: 1.2rem; }
+    .editing-dialog[open] { display: flex; flex-direction: column; }
     .editing-dialog::backdrop { background: rgb(0 0 0 / 45%); }
-    .editing-dialog h2 { margin: 0 0 1rem; font-size: 1.2rem; }
+    .editing-dialog h2 { margin: 0 0 1rem; font-size: 1.2rem; flex: 0 0 auto; }
+    .editing-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+    .editing-dialog > p { flex: 0 0 auto; margin: .5rem 0 0; }
+    .editing-dialog > p:empty { display: none; }
+    .editing-dialog > p[hidden] { display: none; }
+    .editing-confirm { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .75rem; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-elev); }
+    .editing-confirm[hidden] { display: none; }
+    .editing-confirm-text { margin: 0; font-weight: 600; flex: 1 1 12rem; }
     .editing-dialog table { border-collapse: collapse; }
     .editing-dialog td { padding: 2px; }
     .editing-dialog input:not([type=checkbox]) { padding: .45rem; width: min(13em, 40vw); font: inherit; }
     .editing-dialog button { white-space: normal; }
-    .editing-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+    .editing-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
     .editing-dialog ol { padding-inline-start: 1.8rem; }
     .encoding-dialog { box-sizing: border-box; width: min(92vw, 46rem); }
     .encoding-dialog select { padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
@@ -6817,6 +6825,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "ui.saveAndClose": ["Save and close", "保存して閉じる", "儲存並關閉", "保存并关闭", "Guardar y cerrar", "Speichern und schließen", "저장하고 닫기", "Salvar e fechar", "Сохранить и закрыть", "Lưu và đóng", "Enregistrer et fermer", "Salva e chiudi", "Simpan dan tutup"],
         "ui.downloadAndClose": ["Download and close", "ダウンロードして閉じる", "下載並關閉", "下载并关闭", "Descargar y cerrar", "Herunterladen und schließen", "다운로드하고 닫기", "Baixar e fechar", "Скачать и закрыть", "Tải xuống và đóng", "Télécharger et fermer", "Scarica e chiudi", "Unduh dan tutup"],
         "ui.discardAndClose": ["Discard and close", "破棄して閉じる", "捨棄並關閉", "放弃并关闭", "Descartar y cerrar", "Verwerfen und schließen", "저장하지 않고 닫기", "Descartar e fechar", "Закрыть без сохранения", "Bỏ thay đổi và đóng", "Fermer sans enregistrer", "Scarta e chiudi", "Buang dan tutup"],
+        "ui.tableDiscardConfirm": ["Discard changes to this table?", "直した分を捨てますか？", "要捨棄這個表格的修改嗎？", "要放弃此表格的修改吗？", "¿Descartar los cambios de esta tabla?", "Änderungen an dieser Tabelle verwerfen?", "수정한 표 내용을 버릴까요?", "Descartar as alterações desta tabela?", "Отменить изменения в таблице?", "Bỏ các thay đổi trong bảng này?", "Abandonner les modifications de ce tableau ?", "Scartare le modifiche a questa tabella?", "Buang perubahan pada tabel ini?"],
+        "ui.discardChanges": ["Discard", "捨てる", "捨棄", "放弃", "Descartar", "Verwerfen", "버리기", "Descartar", "Сбросить", "Bỏ thay đổi", "Abandonner", "Scarta", "Buang"],
+        "ui.continueEditing": ["Continue editing", "続ける", "繼續編輯", "继续编辑", "Seguir editando", "Weiterbearbeiten", "계속 편집", "Continuar editando", "Продолжить", "Tiếp tục sửa", "Continuer", "Continua", "Lanjutkan"],
         "ui.githubLink": ["Check for updates", "更新を確認", "檢查更新", "检查更新", "Buscar actualizaciones", "Nach Updates suchen", "업데이트 확인", "Verificar atualizacoes", "Проверить обновления", "Kiểm tra cập nhật", "Vérifier les mises à jour", "Verifica aggiornamenti", "Periksa pembaruan"],
         "ui.githubVersion": ["{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}", "{version}"],
         "ui.githubTitle": ["Open GitHub for updates", "最新版をGitHubで確認", "開啟 GitHub 查看更新", "在 GitHub 上查看最新版本", "Abrir GitHub para actualizaciones", "GitHub fuer Updates oeffnen", "GitHub에서 업데이트 열기", "Abrir GitHub para atualizacoes", "Открыть GitHub для обновлений", "Mở GitHub để cập nhật", "Ouvrir GitHub pour les mises à jour", "Apri GitHub per gli aggiornamenti", "Buka GitHub untuk pembaruan"],
@@ -11258,6 +11269,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const heading = document.createElement("h2");
         heading.textContent = title;
         const body = document.createElement("div");
+        body.className = "editing-body";
         const message = document.createElement("p");
         message.setAttribute("role", "status");
         const actions = document.createElement("div");
@@ -11412,6 +11424,54 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const original = JSON.stringify(table.rows);
         const grid = document.createElement("table");
         body.append(grid);
+        const hasChanges = () => JSON.stringify(table.rows) !== original;
+        const confirmBox = document.createElement("div");
+        confirmBox.className = "editing-confirm";
+        confirmBox.setAttribute("role", "alert");
+        confirmBox.hidden = true;
+        const confirmText = document.createElement("p");
+        confirmText.className = "editing-confirm-text";
+        confirmText.textContent = t("ui", "tableDiscardConfirm");
+        confirmBox.append(confirmText);
+        let returnFocusTo = null;
+        const hideDiscardConfirm = (restoreFocus = false) => {
+          if (confirmBox.hidden) return;
+          confirmBox.hidden = true;
+          if (restoreFocus) {
+            const target = (returnFocusTo && dialog.contains(returnFocusTo)) ? returnFocusTo : grid.rows[0]?.cells[0]?.firstChild;
+            if (target && typeof target.focus === "function") target.focus();
+          }
+          returnFocusTo = null;
+        };
+        editingButton(confirmBox, t("ui", "discardChanges"), () => {
+          dialog.close(); source.focus();
+        }, message);
+        const keepBtn = editingButton(confirmBox, t("ui", "continueEditing"), () => {
+          hideDiscardConfirm(true);
+        }, message);
+        actions.before(confirmBox);
+        const showDiscardConfirm = () => {
+          if (confirmBox.hidden) {
+            const active = document.activeElement;
+            returnFocusTo = active && dialog.contains(active) && !confirmBox.contains(active) ? active : null;
+            confirmBox.hidden = false;
+          }
+          keepBtn.focus();
+        };
+        const requestClose = () => {
+          if (!hasChanges()) { dialog.close(); source.focus(); return; }
+          showDiscardConfirm();
+        };
+        dialog.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          requestClose();
+        });
+        dialog.addEventListener("cancel", (event) => {
+          if (!hasChanges()) return;
+          event.preventDefault();
+          showDiscardConfirm();
+        });
         function draw(rowToFocus = 0, colToFocus = 0) {
           grid.replaceChildren();
           table.rows.forEach((row, r) => {
@@ -11422,7 +11482,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               input.type = "text";
               input.value = value;
               input.setAttribute("aria-label", String(r + 1) + ", " + String(c + 1));
-              input.addEventListener("input", () => { row[c] = input.value; });
+              input.addEventListener("input", () => {
+                row[c] = input.value;
+                hideDiscardConfirm(false);
+              });
               cell.append(input);
             });
           });
@@ -11430,14 +11493,16 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         }
         draw();
         editingButton(actions, editingText("row"), () => {
+          hideDiscardConfirm(false);
           table.rows.push(table.align.map(() => "")); draw(table.rows.length - 1);
         }, message);
         editingButton(actions, editingText("column"), () => {
+          hideDiscardConfirm(false);
           table.align.push("---"); table.rows.forEach(row => row.push("")); draw(0, table.align.length - 1);
         }, message);
         editingButton(actions, t("ui", "ok"), () => {
           requireEditingSnapshot(snapshot);
-          if (JSON.stringify(table.rows) !== original) {
+          if (hasChanges()) {
             const lines = [table.rows[0], table.align, ...table.rows.slice(1)];
             const replacement = lines.map(cells => "| " + cells.map(formatTableCell).join(" | ") + " |").join("\n");
             const next = snapshot.text.slice(0, table.start) + replacement + snapshot.text.slice(table.end);
@@ -11445,7 +11510,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           dialog.close(); source.focus();
         }, message);
-        editingButton(actions, t("ui", "cancel"), () => dialog.close(), message);
+        editingButton(actions, t("ui", "cancel"), requestClose, message);
       }
 
       function tableToTsv(table) {

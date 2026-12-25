@@ -269,11 +269,112 @@ if (process.argv[2] === "--chromium") {
         })()${report} }, 100));
       </script>
     `;
+    // Table editor: 30x8 table keeps OK visible on desktop and mobile widths, and Esc asks before discarding edits.
+    const tableChecks = `
+      <script>
+        window.addEventListener("load", () => setTimeout(() => { (async () => {
+          const check = (condition, message) => { if (!condition) throw new Error(message); };
+          const byId = id => document.getElementById(id);
+          const cols = Array.from({ length: 8 }, (_, i) => "Col" + (i + 1));
+          const header = "| " + cols.join(" | ") + " |";
+          const sep = "| " + cols.map(() => "---").join(" | ") + " |";
+          const rows = Array.from({ length: 29 }, (_, r) => "| " + cols.map((_, c) => "R" + (r + 1) + "C" + (c + 1)).join(" | ") + " |");
+          const md = [header, sep, ...rows].join("\\n");
+          const source = byId("source");
+          source.focus();
+          document.execCommand("insertText", false, md);
+          source.setSelectionRange(2, 2);
+          const openTable = async () => {
+            byId("commandPaletteBtn").click();
+            const input = byId("commandPaletteInput");
+            input.value = "table";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            const item = document.querySelector("#commandPaletteList .command-palette-item");
+            check(!!item, "table command found in palette");
+            item.click();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const dialog = document.querySelector("dialog.editing-dialog[open]");
+            check(!!dialog, "table dialog opened");
+            return dialog;
+          };
+          const okButtonOf = dialog => [...dialog.querySelectorAll(".editing-actions button")].at(-2);
+          const checkOkVisible = (dialog, label) => {
+            const ok = okButtonOf(dialog);
+            const rect = ok.getBoundingClientRect();
+            check(rect.width > 0 && rect.height > 0, label + ": OK has size");
+            check(rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth,
+              label + ": OK is inside the viewport (" + Math.round(rect.bottom) + " <= " + innerHeight + ")");
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            check(ok.contains(hit), label + ": OK is reachable at its center");
+          };
+          const dialog = await openTable();
+          checkOkVisible(dialog, "initial");
+          const body = dialog.querySelector(".editing-body");
+          check(!!body && body.scrollHeight > body.clientHeight, "table body scrolls vertically");
+          body.scrollTop = body.scrollHeight;
+          checkOkVisible(dialog, "after scroll");
+          // Unedited table closes immediately on Esc.
+          const uneditedEsc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+          dialog.dispatchEvent(uneditedEsc);
+          if (dialog.open) {
+            const cancel = new Event("cancel", { cancelable: true });
+            if (dialog.dispatchEvent(cancel)) dialog.close();
+          }
+          check(!dialog.open, "unedited table closes on first Esc");
+          // Reopen, edit one cell, and press Esc twice: dialog must stay open with edits intact.
+          const edited = await openTable();
+          const firstCell = edited.querySelector("table input");
+          firstCell.value = "ChangedCell";
+          firstCell.dispatchEvent(new Event("input", { bubbles: true }));
+          // IME Escape must not trigger discard prompt or close.
+          edited.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true }));
+          check(edited.open && edited.querySelector(".editing-confirm")?.hidden !== false, "IME Esc leaves dialog alone");
+          const pressEsc = () => {
+            const ev = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+            edited.dispatchEvent(ev);
+            if (!ev.defaultPrevented && edited.open) {
+              const cancel = new Event("cancel", { cancelable: true });
+              if (edited.dispatchEvent(cancel)) edited.close();
+            }
+          };
+          pressEsc();
+          const confirmBox = edited.querySelector(".editing-confirm");
+          check(edited.open && confirmBox && !confirmBox.hidden, "first Esc shows inline discard confirm");
+          const confirmBtns = [...confirmBox.querySelectorAll("button")];
+          check(confirmBtns.length === 2 && document.activeElement === confirmBtns[1], "focus moves to Continue editing");
+          pressEsc();
+          check(edited.open && edited.querySelector("table input").value === "ChangedCell", "second Esc keeps the edited table open");
+          // Continuing returns to editing; OK saves the change.
+          confirmBtns[1].click();
+          check(confirmBox.hidden && edited.querySelector("table input").value === "ChangedCell", "Continue hides confirm and keeps edit");
+          okButtonOf(edited).click();
+          check(!edited.open && source.value.includes("ChangedCell"), "OK applies the edited cell");
+          // Reopen, edit, press Cancel -> Discard -> closes without saving.
+          const discardDlg = await openTable();
+          const cell2 = discardDlg.querySelector("table input");
+          cell2.value = "ThrownAway";
+          cell2.dispatchEvent(new Event("input", { bubbles: true }));
+          [...discardDlg.querySelectorAll(".editing-actions button")].at(-1).click();
+          const confirm2 = discardDlg.querySelector(".editing-confirm");
+          check(discardDlg.open && confirm2 && !confirm2.hidden, "Cancel on edited table asks before discarding");
+          confirm2.querySelectorAll("button")[0].click();
+          check(!discardDlg.open && !source.value.includes("ThrownAway"), "Discard closes without changing source");
+          // A closed dialog must stay hidden (display only on [open]).
+          const closedDlg = document.createElement("dialog");
+          closedDlg.className = "editing-dialog";
+          document.body.append(closedDlg);
+          check(getComputedStyle(closedDlg).display === "none", "closed editing-dialog stays hidden");
+          closedDlg.remove();
+        })()${report} }, 100));
+      </script>
+    `;
     cpSync(new URL("../../apps/browser/lib/", import.meta.url), join(temp, "lib"), { recursive: true });
     for (const [index, [name, size, page]] of [
       ["tab and app-menu layout", "1280,900", html.replace("</body>", checks + "</body>")],
       ["status bar while editing and saving", "1280,900", html.replace("<head>", "<head>" + fakeFile).replace("</body>", saveChecks + "</body>")],
       ["save notice where the status bar is out of sight", "600,400", html.replace("<head>", "<head>" + fakeFile).replace("</body>", stackedChecks + "</body>")],
+      ["table editor on desktop width", "1440,900", html.replace("</body>", tableChecks + "</body>")],
+      ["table editor on narrow width", "390,844", html.replace("</body>", tableChecks + "</body>")],
     ].entries()) {
       const fixture = join(temp, "ui-layout.html");
       writeFileSync(fixture, page);

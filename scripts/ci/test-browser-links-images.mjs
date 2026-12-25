@@ -422,8 +422,10 @@ await runLinkVmSuite({ isTauri: true });
     Uint8Array, String, RegExp,
     pngSignature: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
   });
+  const dataImageReLine = html.match(/^ {6}const DATA_IMAGE_BASE64_RE = .*$/m)?.[0];
+  assert.ok(dataImageReLine, "DATA_IMAGE_BASE64_RE exists in browser HTML");
   const code = [
-    "const DATA_IMAGE_BASE64_RE = /data:image\\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi;",
+    dataImageReLine,
     "const PREVIEW_DATA_IMAGE_TOTAL_LIMIT_CHARS = 8000000;",
     extractFunction("hasPngSignature"),
     extractFunction("getSupportedLocalImageMime"),
@@ -449,6 +451,24 @@ await runLinkVmSuite({ isTauri: true });
   const m14k = ctx.api.measureAndStripDataImages(doc14k);
   assert.ok(m14k.dataImageTotalChars > 14500, "counts base64 payload chars");
   assert.ok(m14k.measuredText.split("\n").every((l) => l.length < 12000), "excludes base64 image from line length limit");
+
+  const upperAndParam = `# Upper\n\n![u](DATA:IMAGE/PNG;charset=utf-8;base64,${"B".repeat(13000)})\n`;
+  const mUpper = ctx.api.measureAndStripDataImages(upperAndParam);
+  assert.ok(mUpper.dataImageTotalChars > 13000, "handles uppercase DATA:IMAGE and MIME parameters");
+  assert.ok(mUpper.measuredText.split("\n").every((l) => l.length < 12000), "uppercase data image excluded from line length limit");
+
+  const withCodeExamples = [
+    "# Docs",
+    "Inline: `data:image/png;base64,INLINE_KEEP`",
+    "```html",
+    "<img src=\"data:image/png;base64,FENCE_KEEP\">",
+    "```",
+    `![real](data:image/png;base64,${"C".repeat(400)})`,
+  ].join("\n");
+  const mCode = ctx.api.measureAndStripDataImages(withCodeExamples);
+  assert.ok(mCode.strippedMarkdown.includes("INLINE_KEEP"), "inline code data URL preserved verbatim");
+  assert.ok(mCode.strippedMarkdown.includes("FENCE_KEEP"), "fenced code block data URL preserved verbatim");
+  assert.ok(!mCode.strippedMarkdown.includes("C".repeat(100)), "real markdown image data URL is stripped");
 
   const plainLongLine = `# Long\n\n${"x".repeat(12500)}\n`;
   const mLong = ctx.api.measureAndStripDataImages(plainLongLine);
@@ -1039,6 +1059,34 @@ window.addEventListener("load", () => {
       await wait(260);
       const plainLongLinePaused = preview.classList.contains("hint");
 
+      // 8. > 8M base64 image still allows Print preview and displays dataTooLarge reason
+      src.value = "# BigData\n\n![Huge](data:image/png;base64," + "A".repeat(8000100) + ")\n\nReadable paragraph\n";
+      src.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(450);
+      const bigDataPlaceholder = preview.querySelector('.preview-image-placeholder[data-image-reason="dataTooLarge"]');
+      const bigDataHasDedicatedReason = !!bigDataPlaceholder;
+      document.getElementById("printPreviewBtn").click();
+      await wait(80);
+      const bigDataPrintOpened = sharingDlg.open && printPaper.textContent.includes("Readable paragraph");
+      if (sharingDlg.open) sharingDlg.close();
+      await wait(25);
+
+      // 9. Untitled doc with local PNG does not show a dead-end Open folder button, and trimmed remote src shows remote reason
+      document.getElementById("newBtn").click();
+      await wait(40);
+      if (!modeToggle.checked) {
+        modeToggle.checked = true;
+        modeToggle.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(25);
+      }
+      src.value = '# Untitled\n\n![Local](img/a.png)\n\n<img alt="Trimmed" src=" https://example.com/pic.png">\n';
+      src.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(300);
+      const untitledLocalBox = preview.querySelector('.preview-image-placeholder[data-image-path="img/a.png"]');
+      const untitledHasNoOpenFolderBtn = !!untitledLocalBox && !untitledLocalBox.querySelector(".preview-image-open-folder-btn");
+      const trimmedRemoteBox = preview.querySelector('.preview-image-placeholder[data-image-reason="remote"]');
+      const trimmedRemoteDetected = !!trimmedRemoteBox;
+
       return {
         siblingJpgLoaded,
         absentJpgHasPlaceholder,
@@ -1055,6 +1103,10 @@ window.addEventListener("load", () => {
         printHasPlaceholder,
         cleanDocPlaceholders,
         plainLongLinePaused,
+        bigDataHasDedicatedReason,
+        bigDataPrintOpened,
+        untitledHasNoOpenFolderBtn,
+        trimmedRemoteDetected,
       };
     },
     {
@@ -1079,6 +1131,10 @@ window.addEventListener("load", () => {
   assert.equal(imgRes.printHasPlaceholder, false, "print preview excludes image placeholders");
   assert.equal(imgRes.cleanDocPlaceholders, 0, "previous document image failures never leak into next document");
   assert.equal(imgRes.plainLongLinePaused, true, "plain non-image >12,000 char line still pauses preview");
+  assert.equal(imgRes.bigDataHasDedicatedReason, true, ">8M omitted base64 image shows dedicated dataTooLarge placeholder");
+  assert.equal(imgRes.bigDataPrintOpened, true, ">8M omitted base64 document still allows Print preview");
+  assert.equal(imgRes.untitledHasNoOpenFolderBtn, true, "untitled doc local PNG placeholder does not show a dead-end Open folder button");
+  assert.equal(imgRes.trimmedRemoteDetected, true, "remote img src with leading whitespace is classified as remote");
   console.log("OK Chromium image placeholders, PNG/JPEG/GIF/WebP loading, sibling .jpg, base64 limits, copy/print/find exclusion, and stale-doc isolation");
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });

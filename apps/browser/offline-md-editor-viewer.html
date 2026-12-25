@@ -3679,7 +3679,7 @@
       border: 1px dashed var(--line);
       border-radius: 8px;
       background: var(--bg-elev);
-      color: var(--muted);
+      color: var(--text);
       font-family: var(--ui-font);
       font-size: calc(13px * var(--app-font-scale));
       line-height: 1.5;
@@ -3710,7 +3710,8 @@
 
     .preview-image-open-folder-btn:hover {
       border-color: var(--accent);
-      color: var(--accent);
+      background: var(--bg-elev);
+      color: var(--text);
     }
 
     .preview-panel.wrap-off #preview {
@@ -3966,7 +3967,7 @@
     }
 
     .error {
-      color: var(--danger);
+      color: var(--error-text);
       font-weight: 700;
     }
 
@@ -8380,6 +8381,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         "preview.imageNotFound": ["{path} was not found.", "{path} が見つかりません。", "找不到 {path}。", "找不到 {path}。", "No se encontró {path}.", "{path} wurde nicht gefunden.", "{path}을(를) 찾을 수 없습니다.", "{path} não foi encontrado.", "Файл {path} не найден.", "Không tìm thấy {path}.", "{path} est introuvable.", "{path} non trovato.", "{path} tidak ditemukan."],
         "preview.imageLoadFailed": ["Could not load this image. Supported formats in opened folders are PNG, JPEG, GIF, and WebP.", "この画像は読み込めませんでした。フォルダ内の画像は PNG・JPEG・GIF・WebP に対応しています。", "無法載入這張圖片。已開啟資料夾中的圖片支援 PNG、JPEG、GIF 與 WebP。", "无法加载此图片。已打开文件夹中的图片支持 PNG、JPEG、GIF 和 WebP。", "No se pudo cargar esta imagen. Los formatos compatibles en carpetas abiertas son PNG, JPEG, GIF y WebP.", "Dieses Bild konnte nicht geladen werden. Unterstützte Formate in geöffneten Ordnern sind PNG, JPEG, GIF und WebP.", "이 이미지를 불러올 수 없습니다. 열린 폴더에서는 PNG, JPEG, GIF, WebP 형식을 지원합니다.", "Não foi possível carregar esta imagem. Os formatos compatíveis em pastas abertas são PNG, JPEG, GIF e WebP.", "Не удалось загрузить это изображение. В открытой папке поддерживаются форматы PNG, JPEG, GIF и WebP.", "Không thể tải hình ảnh này. Các định dạng được hỗ trợ trong thư mục đang mở là PNG, JPEG, GIF và WebP.", "Impossible de charger cette image. Les formats pris en charge dans un dossier ouvert sont PNG, JPEG, GIF et WebP.", "Impossibile caricare questa immagine. I formati supportati nelle cartelle aperte sono PNG, JPEG, GIF e WebP.", "Tidak dapat memuat gambar ini. Format yang didukung di folder terbuka adalah PNG, JPEG, GIF, dan WebP."],
         "preview.imageRemoteBlocked": ["Remote images are not loaded.", "インターネットの画像は読み込みません。", "不會載入網際網路圖片。", "不会加载互联网图片。", "No se cargan imágenes de internet.", "Bilder aus dem Internet werden nicht geladen.", "인터넷 이미지는 불러오지 않습니다.", "Imagens da internet não são carregadas.", "Изображения из интернета не загружаются.", "Không tải hình ảnh từ internet.", "Les images provenant d'Internet ne sont pas chargées.", "Le immagini da internet non vengono caricate.", "Gambar dari internet tidak dimuat."],
+        "preview.imageDataTooLarge": ["Embedded image omitted because total inline image data exceeds the preview limit.", "埋め込み画像の合計サイズが大きいため、この画像の表示を省略しました。", "因內嵌圖片資料總量超過預覽上限，已省略此圖片。", "由于内嵌图片数据总量超过预览上限，已省略此图片。", "Imagen incrustada omitida porque los datos de imágenes integradas superan el límite de la vista previa.", "Eingebettetes Bild ausgelassen, da die gesamten Bilddaten das Vorschaulimit überschreiten.", "포함된 이미지 데이터가 미리보기 한도를 초과하여 이 이미지를 생략했습니다.", "Imagem incorporada omitida porque o total de dados de imagens excede o limite da prévia.", "Встроенное изображение пропущено, так как объём встроенных изображений превышает предел предпросмотра.", "Đã bỏ qua hình ảnh nhúng vì tổng dữ liệu ảnh nội tuyến vượt quá giới hạn xem trước.", "Image intégrée omise car le volume total des images intégrées dépasse la limite d'aperçu.", "Immagine incorporata omessa perché i dati delle immagini integrate superano il limite dell'anteprima.", "Gambar yang disematkan dilewati karena total data gambar melebihi batas pratinjau."],
         // TODO: native review
         "preview.largeFilePaused": [
           // en
@@ -10229,7 +10231,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return names;
       }
 
-      function sharingRecordPreview(tokens, text) {
+      function sharingRecordPreview(tokens, text, options = {}) {
         const names = sharingHeadingNames(tokens);
         const allHeadings = Array.from(preview.querySelectorAll("h1,h2,h3,h4,h5,h6"));
         const targets = new Map();
@@ -10242,7 +10244,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const blocks = tokens.filter(token => !["space", "def"].includes(token.type));
         const rawBlocks = new WeakMap();
         const tags = { paragraph:"P", code:"PRE", table:"TABLE", blockquote:"BLOCKQUOTE", hr:"HR", mathBlock:"DIV" };
-        if (elements.length === blocks.length && blocks.every((token, index) => {
+        if (!options.skipRawBlocks && elements.length === blocks.length && blocks.every((token, index) => {
           const tag = token.type === "heading" ? "H" + token.depth :
             token.type === "list" ? (token.ordered ? "OL" : "UL") : tags[token.type];
           return elements[index].tagName === tag || (tag === "TABLE" && elements[index].classList.contains("markdown-table-wrap"));
@@ -13677,7 +13679,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const mime = getSupportedLocalImageMime(path);
         if (!mime) return { blob: null, reason: "unreadable" };
         if (/[\\:\0]/.test(path) || path.startsWith("/")) return { blob: null, reason: "unreadable" };
-        if (!state?.handle) return { blob: null, reason: "noFolder" };
+        if (!state?.handle) return { blob: null, reason: "notFound" };
         let blob;
         if (state.handle.tauriPath) {
           const base = getPathDirectoryName(state.handle.tauriPath);
@@ -13754,6 +13756,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           return t("preview", "imageNotFound").replace("{path}", () => displayPath);
         }
         if (reason === "remote") return t("preview", "imageRemoteBlocked");
+        if (reason === "dataTooLarge") return t("preview", "imageDataTooLarge");
         return t("preview", "imageLoadFailed");
       }
 
@@ -13791,7 +13794,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         reasonSpan.className = "preview-image-placeholder-reason";
         reasonSpan.textContent = formatImagePlaceholderReason(reason, rawPath);
         box.appendChild(reasonSpan);
-        if (reason === "noFolder" && supportsDirectoryAccess) {
+        if (reason === "noFolder" && supportsDirectoryAccess && docState?.handle) {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "preview-image-open-folder-btn";
@@ -13840,7 +13843,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const refs = new Map();
         const nativeImages = [];
         for (const image of fragment.content.querySelectorAll("img[src]")) {
-          const raw = image.getAttribute("src");
+          const raw = (image.getAttribute("src") || "").trim();
           const isExternalOrScheme = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(raw);
           const localMime = isExternalOrScheme ? "" : getSupportedLocalImageMime(raw.split(/[?#]/)[0]);
           const interceptLocal = !isExternalOrScheme && (localMime === "image/png" || (Boolean(localMime) && hasFolderRoot));
@@ -13870,6 +13873,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             let reason = "unreadable";
             if (/^(?:https?:|\/\/)/i.test(raw)) {
               reason = "remote";
+            } else if (/^data:image\/x-omitted;/i.test(raw)) {
+              reason = "dataTooLarge";
             } else if (/^data:/i.test(raw)) {
               reason = "unreadable";
             } else if (!isExternalOrScheme && localMime) {
@@ -14011,11 +14016,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         (pastedFile ? description : picker).focus();
       }
 
-      const DATA_IMAGE_BASE64_RE = /data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi;
+      const DATA_IMAGE_BASE64_RE = /data:image\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,\s)"'<>]+)*;base64,[A-Za-z0-9+/=]+/gi;
       const PREVIEW_DATA_IMAGE_TOTAL_LIMIT_CHARS = 8000000;
 
       function measureAndStripDataImages(markdownText) {
-        if (!markdownText || !markdownText.includes("data:image/")) {
+        if (!markdownText || !/data:image\//i.test(markdownText)) {
           return {
             measuredText: markdownText || "",
             dataImageTotalChars: 0,
@@ -14023,10 +14028,62 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           };
         }
         let dataImageTotalChars = 0;
-        const strippedMarkdown = markdownText.replace(DATA_IMAGE_BASE64_RE, (match) => {
+        const stripSegment = (segment) => segment.replace(DATA_IMAGE_BASE64_RE, (match) => {
           dataImageTotalChars += match.length;
           return "data:image/x-omitted;base64,";
         });
+        const stripLineOutsideInlineCode = (line) => {
+          if (!/data:image\//i.test(line)) return line;
+          if (!line.includes("`")) return stripSegment(line);
+          let out = "";
+          let cursor = 0;
+          let i = 0;
+          while (i < line.length) {
+            if (line[i] === "`") {
+              let ticks = 1;
+              while (i + ticks < line.length && line[i + ticks] === "`") ticks += 1;
+              const delim = "`".repeat(ticks);
+              let close = line.indexOf(delim, i + ticks);
+              while (close !== -1 && (line[close - 1] === "`" || line[close + ticks] === "`")) {
+                close = line.indexOf(delim, close + 1);
+              }
+              if (close !== -1) {
+                if (i > cursor) out += stripSegment(line.slice(cursor, i));
+                out += line.slice(i, close + ticks);
+                i = close + ticks;
+                cursor = i;
+                continue;
+              }
+              i += ticks;
+              continue;
+            }
+            i += 1;
+          }
+          if (cursor < line.length) out += stripSegment(line.slice(cursor));
+          return out;
+        };
+        const lines = markdownText.split("\n");
+        let fenceChar = "";
+        let fenceLen = 0;
+        for (let idx = 0; idx < lines.length; idx += 1) {
+          const line = lines[idx];
+          if (fenceChar) {
+            const closeMatch = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+            if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+              fenceChar = "";
+              fenceLen = 0;
+            }
+            continue;
+          }
+          const openMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+          if (openMatch && (openMatch[1][0] === "~" || !openMatch[2].includes("`"))) {
+            fenceChar = openMatch[1][0];
+            fenceLen = openMatch[1].length;
+            continue;
+          }
+          lines[idx] = stripLineOutsideInlineCode(line);
+        }
+        const strippedMarkdown = lines.join("\n");
         return {
           measuredText: strippedMarkdown,
           dataImageTotalChars,
@@ -14081,9 +14138,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           enhanceCodeBlocks(preview);
           enhanceTables(preview);
           schedulePreviewMathTypesetting();
-          if (!dataImagesOmitted) {
-            sharingRecordPreview(tokens, normalized);
-          }
+          sharingRecordPreview(tokens, normalized, { skipRawBlocks: dataImagesOmitted });
           updateExternalLinkAvailability();
           if (preservePreviewAnchor && sourceHidden) {
             const anchorToUse = (typeof pendingExternalPreviewAnchor !== "undefined" && pendingExternalPreviewAnchor)
@@ -15715,27 +15770,33 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           return false;
         }
         const rawHref = (anchor.getAttribute("href") || "").trim();
-        if (!rawHref || rawHref.startsWith("#") || getExternalHref(anchor)) return false;
+        if (!rawHref || rawHref.startsWith("#") || getExternalHref(anchor) || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(rawHref)) {
+          return false;
+        }
         e.preventDefault();
         const activeIdAtClick = owner.id;
         const dirHandleAtClick = dirState.handle;
         const baseDisplayPath = owner.directoryEntryPath;
+        const formatMissingLinkName = (resolvedPath) => {
+          const candidate = resolvedPath || safeDecodeUriComponent(rawHref.split(/[?#]/)[0]);
+          return candidate ? getPathFileName(candidate) : rawHref;
+        };
         const openResolvedEntry = async (entry, targetPath) => {
           let opened = null;
           try {
             opened = await loadDirectoryEntry(entry);
           } catch (_err) {
             if (activeDocumentId === activeIdAtClick) {
-              const name = (entry && entry.name) || getPathFileName(targetPath || rawHref);
+              const name = (entry && entry.name) || formatMissingLinkName(targetPath);
               setStatus(t("status", "linkOpenFailed").replace("{name}", () => name), true);
             }
             return;
           }
           if (!opened) return;
           if (activeDocumentId === opened.id && dirState.handle === dirHandleAtClick) {
-            await expandDirectoryTreeToPath(targetPath || entry.path, dirHandleAtClick);
+            const canonicalPath = await expandDirectoryTreeToPath(targetPath || entry.path, dirHandleAtClick);
             if (activeDocumentId === opened.id && dirState.handle === dirHandleAtClick) {
-              const displayPath = targetPath || entry.path;
+              const displayPath = canonicalPath || targetPath || entry.path;
               dirState.entryPath = displayPath;
               dirState.entryTauriPath = entry.tauriPath || "";
               dirState.selectedPaths.clear();
@@ -15752,7 +15813,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             return;
           }
           if (res.kind === "missing") {
-            const name = getPathFileName(res.path || safeDecodeUriComponent(rawHref.split(/[?#]/)[0]));
+            const name = formatMissingLinkName(res.path);
             setStatus(t("status", "linkFileNotFound").replace("{name}", () => name), true);
             return;
           }
@@ -15777,18 +15838,18 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               await openResolvedEntry(unencoded.entry, unencoded.path);
               return;
             }
-            const name = getPathFileName(unencoded.path || safeDecodeUriComponent(rawHref.split(/[?#]/)[0]));
+            const name = formatMissingLinkName(unencoded.path);
             setStatus(
               t("status", unencoded.kind === "missing" ? "linkFileNotFound" : "linkOpenFailed").replace("{name}", () => name),
               true
             );
             return;
           }
-          const name = getPathFileName(res.path);
+          const name = formatMissingLinkName(res.path);
           setStatus(t("status", "linkOpenFailed").replace("{name}", () => name), true);
         })().catch(() => {
           if (activeDocumentId === activeIdAtClick) {
-            const name = getPathFileName(safeDecodeUriComponent(rawHref.split(/[?#]/)[0]));
+            const name = formatMissingLinkName("");
             setStatus(t("status", "linkOpenFailed").replace("{name}", () => name), true);
           }
         });
@@ -18566,11 +18627,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (!handleState.existing || !equalFileBytes(original, bytes)) {
             target.lastSave = createLastSave(target, original, { linked: handleState.existing, changedElsewhere: changedElsewhere || !!expectedDiskBytes });
           }
+          let savedToNewDestination = false;
           if (!handleState.existing) {
+            savedToNewDestination = true;
             const dir = destination.tauriPath ? getPathDirectoryName(destination.tauriPath) : "";
             Object.assign(target, { handle: destination, name: destination.name,
               directoryRootHandle: dir || null, directoryRootPath: dir, directoryRootName: dir,
+              imageDirectoryRootHandle: null, imageDirectoryRootPath: "",
               directoryEntryPath: "", directoryEntryTauriPath: destination.tauriPath || "" });
+            if (target.failedImageReasons instanceof Map) target.failedImageReasons.clear();
           }
           target.buffer = bytes.buffer;
           target.baseDigest = "";
@@ -18594,6 +18659,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           target.baselineText = snapshot.text;
           target.unsaved = !isSaveSnapshotCurrent(target, snapshot);
           if (!target.unsaved) Object.assign(target, { encoding: snapshot.encoding, bom: snapshot.bom, lineEnding: snapshot.lineEnding });
+          if (savedToNewDestination) {
+            let relinked = false;
+            if (typeof relinkOpenDocumentsToCurrentDirectory === "function" && typeof dirState !== "undefined" && dirState.handle) {
+              relinked = Boolean(await relinkOpenDocumentsToCurrentDirectory().catch(() => false));
+            }
+            if (!relinked && activeDocumentId === saveDocumentId && target.viewMode === "markdown" && typeof renderMarkdown === "function") {
+              renderMarkdown(source.value);
+            }
+          }
           if (typeof rememberDocumentAsRecent === "function") Promise.resolve(rememberDocumentAsRecent(target)).catch(() => {});
           if (typeof scheduleSessionSave === "function") scheduleSessionSave();
           if (activeDocumentId === saveDocumentId) {
@@ -19869,14 +19943,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
       async function expandDirectoryTreeToPath(targetDisplayPath, expectedHandle = dirState.handle) {
         const segments = String(targetDisplayPath || "").split(/[\\/]+/).filter(Boolean);
-        if (segments.length <= 1) {
-          renderFileList();
-          return;
-        }
+        let currentNodes = dirState.files || [];
         for (let i = 0; i < segments.length - 1; i++) {
-          if (dirState.handle !== expectedHandle) return;
-          const ancestorPath = segments.slice(0, i + 1).join("/");
-          const dirNode = findDirectoryNode(dirState.files, ancestorPath);
+          if (dirState.handle !== expectedHandle) return "";
+          const seg = segments[i];
+          const segLower = seg.toLowerCase();
+          const dirNode =
+            currentNodes.find((n) => n.kind === "dir" && n.name === seg)
+            || currentNodes.find((n) => n.kind === "dir" && String(n.name || "").toLowerCase() === segLower)
+            || findDirectoryNode(dirState.files, segments.slice(0, i + 1).join("/"));
           if (!dirNode) break;
           if (dirNode.children === null) {
             try {
@@ -19884,12 +19959,19 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             } catch (_err) {
               break;
             }
-            if (dirState.handle !== expectedHandle) return;
+            if (dirState.handle !== expectedHandle) return "";
           }
           dirState.expandedDirs.add(dirNode.path);
+          currentNodes = dirNode.children || [];
         }
-        if (dirState.handle !== expectedHandle) return;
+        if (dirState.handle !== expectedHandle) return "";
+        const lastSeg = segments[segments.length - 1] || "";
+        const lastSegLower = lastSeg.toLowerCase();
+        const fileNode =
+          currentNodes.find((n) => n.kind === "file" && n.name === lastSeg)
+          || currentNodes.find((n) => n.kind === "file" && String(n.name || "").toLowerCase() === lastSegLower);
         renderFileList();
+        return fileNode ? fileNode.path : String(targetDisplayPath || "");
       }
 
       let relinkDirectoryGeneration = 0;

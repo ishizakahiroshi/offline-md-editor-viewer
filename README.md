@@ -119,7 +119,7 @@ Press `F1` (or choose `Keyboard shortcuts` in the command palette) to view this 
 | `F6` | Move focus to next pane |
 | `Shift+F6` | Move focus to previous pane |
 | `Ctrl/Cmd+S` | Save |
-| `Ctrl/Cmd+Shift+S` | Save As |
+| `Ctrl/Cmd+Shift+S` | Save as |
 | `Ctrl/Cmd+P` | Print / PDF |
 | `Ctrl/Cmd+F` | Find |
 | `Ctrl/Cmd+H / Ctrl/Cmd+R` | Replace |

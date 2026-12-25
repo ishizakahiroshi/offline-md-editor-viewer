@@ -695,13 +695,15 @@ try {
 
       // Trigger re-render of preview to verify ../img/a.png loads with preserved wider image root
       const src = document.getElementById("source");
-      src.value += " ";
+      const prevImg = document.querySelector("#preview img");
+      src.value += "\n\nAFTER_NARROW_MARKER";
       src.dispatchEvent(new Event("input", { bubbles: true }));
       let imgLoadedAfterNarrow = false;
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 60; i++) {
         await wait(25);
-        const imgEl = document.querySelector("#preview img");
-        if (imgEl && (imgEl.getAttribute("src") || "").startsWith("blob:")) {
+        const previewEl = document.getElementById("preview");
+        const imgEl = previewEl ? previewEl.querySelector("img") : null;
+        if (previewEl && previewEl.textContent.includes("AFTER_NARROW_MARKER") && imgEl && imgEl !== prevImg && (imgEl.getAttribute("src") || "").startsWith("blob:")) {
           imgLoadedAfterNarrow = true;
           break;
         }

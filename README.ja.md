@@ -119,7 +119,7 @@ MathJax で Markdown プレビューに TeX 数式を表示できます。イン
 | `Shift+F6` | 前の欄へフォーカスを移動 |
 | `Ctrl/Cmd+S` | 保存 |
 | `Ctrl/Cmd+Shift+S` | 別名で保存 |
-| `Ctrl/Cmd+P` | 印刷 / PDF |
+| `Ctrl/Cmd+P` | 印刷・PDF |
 | `Ctrl/Cmd+F` | 検索 |
 | `Ctrl/Cmd+H / Ctrl/Cmd+R` | 置換 |
 | `Enter` | 次の一致へ（検索バー内） |

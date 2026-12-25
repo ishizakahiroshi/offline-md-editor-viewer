@@ -2044,7 +2044,7 @@
       border-radius: 5px;
       background: var(--bg-elev);
       color: var(--text);
-      font-family: var(--mono);
+      font-family: var(--mono-font);
       font-size: calc(0.82rem * var(--app-font-scale));
       line-height: 1.4;
     }
@@ -4272,6 +4272,7 @@
     .app-menu-action:focus-visible,
     .about-link:focus-visible,
     .about-show-licenses-btn:focus-visible,
+    .readme-footer-btn:focus-visible,
     .icon-btn:focus-visible,
     .file-list-item:focus-visible,
     .file-list-dir:focus-visible,
@@ -6580,7 +6581,7 @@ Press \`F1\` (or choose \`Keyboard shortcuts\` in the command palette) to view t
 | \`F6\` | Move focus to next pane |
 | \`Shift+F6\` | Move focus to previous pane |
 | \`Ctrl/Cmd+S\` | Save |
-| \`Ctrl/Cmd+Shift+S\` | Save As |
+| \`Ctrl/Cmd+Shift+S\` | Save as |
 | \`Ctrl/Cmd+P\` | Print / PDF |
 | \`Ctrl/Cmd+F\` | Find |
 | \`Ctrl/Cmd+H / Ctrl/Cmd+R\` | Replace |
@@ -6865,7 +6866,7 @@ MathJax で Markdown プレビューに TeX 数式を表示できます。イン
 | \`Shift+F6\` | 前の欄へフォーカスを移動 |
 | \`Ctrl/Cmd+S\` | 保存 |
 | \`Ctrl/Cmd+Shift+S\` | 別名で保存 |
-| \`Ctrl/Cmd+P\` | 印刷 / PDF |
+| \`Ctrl/Cmd+P\` | 印刷・PDF |
 | \`Ctrl/Cmd+F\` | 検索 |
 | \`Ctrl/Cmd+H / Ctrl/Cmd+R\` | 置換 |
 | \`Enter\` | 次の一致へ（検索バー内） |
@@ -13383,7 +13384,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         dialog.append(heading, body, message, actions);
         document.body.append(dialog);
         dialog.addEventListener("close", () => dialog.remove(), { once: true });
-        dialog.addEventListener("keydown", event => event.stopPropagation());
+        dialog.addEventListener("keydown", event => {
+          if (event.key === "F1" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) event.preventDefault();
+          event.stopPropagation();
+        });
         dialog.showModal();
         return { dialog, body, actions, message };
       }
@@ -26263,7 +26267,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       setReadingPreset(safeLocalStorageGet(STORAGE_KEY_PREFIX + "reading_preset"), false);
       document.querySelectorAll("[data-reading-close]").forEach(button => button.addEventListener("click", () => button.closest("dialog").close()));
       for (const dialog of [readingMarkDialog, readingSearchDialog]) {
-        dialog.addEventListener("keydown", event => event.stopPropagation());
+        dialog.addEventListener("keydown", event => {
+          if (event.key === "F1" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) event.preventDefault();
+          event.stopPropagation();
+        });
       }
       readingQuery.addEventListener("input", () => {
         cancelReadingSearch();
@@ -26428,10 +26435,14 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
           } else if (e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
             e.preventDefault();
-            if (!isAnyNativeDialogOpen() && !shortcutsOverlay.hidden) {
+            if (!isAnyNativeDialogOpen() && !(e.isComposing || sourceIsComposing || e.keyCode === 229)) {
               const top = modalOverlayStack.length ? modalOverlayStack[modalOverlayStack.length - 1].overlay : null;
-              if (!top || top === shortcutsOverlay) {
+              if (!shortcutsOverlay.hidden && (!top || top === shortcutsOverlay)) {
                 closeShortcutsDialog();
+                return;
+              }
+              if (shortcutsOverlay.hidden && !readmeOverlay.hidden && (!top || top === readmeOverlay)) {
+                openShortcutsDialog();
                 return;
               }
             }
@@ -26445,13 +26456,23 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         // --- F1: keyboard shortcuts reference dialog ---
         if (e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
           e.preventDefault();
+          if (e.isComposing || sourceIsComposing || e.keyCode === 229) return;
           openShortcutsDialog();
           return;
         }
         // --- F6 / Shift+F6: cycle keyboard focus across visible panes ---
         if (e.key === "F6" && !e.ctrlKey && !e.metaKey && !e.altKey) {
           if (e.isComposing || sourceIsComposing || e.keyCode === 229) return;
+          const sharingCopyMenuEl = document.getElementById("sharingCopyMenu");
+          const hasOpenNonModalMenu = !printSettingsPopover.classList.contains("hidden")
+            || !paneZoomMenu.hidden
+            || (sourceHeaderMoreMenu && !sourceHeaderMoreMenu.classList.contains("hidden"))
+            || !appMenuPanel.classList.contains("hidden")
+            || !fileContextMenu.classList.contains("hidden")
+            || !documentTabContextMenu.classList.contains("hidden")
+            || (sharingCopyMenuEl && !sharingCopyMenuEl.hidden);
           e.preventDefault();
+          if (hasOpenNonModalMenu) return;
           cyclePaneFocus(e.shiftKey);
           return;
         }

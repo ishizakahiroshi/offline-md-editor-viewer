@@ -326,7 +326,7 @@ if (process.argv[2] === "--chromium") {
       const sep = "| " + Array.from({ length: 8 }, () => "---").join(" | ") + " |";
       const rows = Array.from({ length: 30 }, (_, r) => {
         const tag = `R${String(r + 1).padStart(2, "0")}`;
-        return "| " + Array.from({ length: 8 }, (_, c) => `${tag}C${c + 1}<br>Detail line A<br>Detail line B`).join(" | ") + " |";
+        return "| " + Array.from({ length: 8 }, (_, c) => `${tag}C${c + 1}<br>Detail line A<br>${tag}END`).join(" | ") + " |";
       });
       source.value = "# Table Print Test\n\n" + [header, sep, ...rows].join("\n") + "\n";
       renderMarkdown(source.value);
@@ -359,45 +359,73 @@ if (process.argv[2] === "--chromium") {
       }
       pdfObjs.set(id, { body, stream });
     }
-    const cmap = new Map();
-    for (const { stream } of pdfObjs.values()) {
-      if (!stream || !stream.includes("begincmap")) continue;
+    const parseCMap = (stream) => {
+      const map = new Map();
+      if (!stream || !stream.includes("begincmap")) return map;
       for (const b of stream.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
         for (const m of b[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
-          cmap.set(m[1].toUpperCase(), String.fromCharCode(parseInt(m[2], 16)));
+          map.set(m[1].toUpperCase(), String.fromCharCode(parseInt(m[2], 16)));
         }
       }
       for (const b of stream.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
         for (const m of b[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
           const s = parseInt(m[1], 16), e = parseInt(m[2], 16), u = parseInt(m[3], 16);
           for (let k = s; k <= e; k++) {
-            cmap.set(k.toString(16).toUpperCase().padStart(m[1].length, "0"), String.fromCharCode(u + (k - s)));
+            map.set(k.toString(16).toUpperCase().padStart(m[1].length, "0"), String.fromCharCode(u + (k - s)));
           }
         }
       }
+      return map;
+    };
+    const fontCmaps = new Map();
+    for (const [id, { body }] of pdfObjs) {
+      const tu = /\/ToUnicode\s+(\d+)\s+0\s+R/.exec(body);
+      if (tu && pdfObjs.has(Number(tu[1]))) {
+        fontCmaps.set(id, parseCMap(pdfObjs.get(Number(tu[1])).stream));
+      }
     }
+    const fallbackCmap = new Map();
+    for (const m of fontCmaps.values()) for (const [k, v] of m) fallbackCmap.set(k, v);
     const pageIds = [];
     for (const [id, { body }] of pdfObjs) {
       if (/\/Type\s*\/Page\b/.test(body) && !/\/Type\s*\/Pages\b/.test(body)) pageIds.push(id);
     }
     const pageTexts = pageIds.map((pid) => {
       const body = pdfObjs.get(pid).body;
+      const pageFonts = new Map();
+      const resRef = /\/Resources\s+(\d+)\s+0\s+R/.exec(body);
+      const resBody = resRef && pdfObjs.has(Number(resRef[1])) ? pdfObjs.get(Number(resRef[1])).body : body;
+      const fontDictRef = /\/Font\s+(\d+)\s+0\s+R/.exec(resBody);
+      const fontDictBody = fontDictRef && pdfObjs.has(Number(fontDictRef[1])) ? pdfObjs.get(Number(fontDictRef[1])).body : resBody;
+      for (const fm of fontDictBody.matchAll(/\/(F\d+)\s+(\d+)\s+0\s+R/g)) {
+        const cm = fontCmaps.get(Number(fm[2]));
+        if (cm) pageFonts.set(fm[1], cm);
+      }
       const cm = /\/Contents\s+(\d+)\s+0\s+R/.exec(body);
       const s = cm ? pdfObjs.get(Number(cm[1])).stream : "";
+      let activeCmap = fallbackCmap;
       let txt = "";
-      for (const m of s.matchAll(/<([0-9a-fA-F]+)>/g)) {
-        const hex = m[1].toUpperCase();
-        for (let i = 0; i < hex.length; i += 4) txt += cmap.get(hex.slice(i, i + 4)) || "";
+      for (const tok of s.matchAll(/\/(F\d+)\s+[\d.]+\s+Tf|<([0-9a-fA-F]+)>/g)) {
+        if (tok[1]) {
+          activeCmap = pageFonts.get(tok[1]) || fallbackCmap;
+        } else if (tok[2]) {
+          const hex = tok[2].toUpperCase();
+          for (let i = 0; i < hex.length; i += 4) txt += activeCmap.get(hex.slice(i, i + 4)) || "";
+        }
       }
       return txt;
     });
     assert.ok(pageTexts.length >= 2, `8x30 table PDF spans multiple pages (got ${pageTexts.length})`);
     for (let r = 1; r <= 30; r++) {
-      const tag = `R${String(r).padStart(2, "0")}C`;
-      const pagesWithRow = pageTexts.map((t, idx) => (t.includes(tag) ? idx : -1)).filter((x) => x >= 0);
-      assert.equal(pagesWithRow.length, 1, `table row ${tag} must stay on a single PDF page (found on pages ${JSON.stringify(pagesWithRow)})`);
+      const topTag = `R${String(r).padStart(2, "0")}C`;
+      const endTag = `R${String(r).padStart(2, "0")}END`;
+      const pagesWithTop = pageTexts.map((t, idx) => (t.includes(topTag) ? idx : -1)).filter((x) => x >= 0);
+      const pagesWithEnd = pageTexts.map((t, idx) => (t.includes(endTag) ? idx : -1)).filter((x) => x >= 0);
+      assert.equal(pagesWithTop.length, 1, `table row ${topTag} top must stay on a single PDF page (found on pages ${JSON.stringify(pagesWithTop)})`);
+      assert.equal(pagesWithEnd.length, 1, `table row ${endTag} bottom must stay on a single PDF page (found on pages ${JSON.stringify(pagesWithEnd)})`);
+      assert.equal(pagesWithTop[0], pagesWithEnd[0], `table row R${String(r).padStart(2, "0")} must not split across pages (top on ${pagesWithTop[0]}, bottom on ${pagesWithEnd[0]})`);
     }
-    console.log(`OK Chromium PDF print keeps all 30 rows of 8-column table unbroken across ${pageTexts.length} pages`);
+    console.log(`OK Chromium PDF print keeps all 30 rows (top+bottom) of 8-column table unbroken across ${pageTexts.length} pages`);
   } finally {
     if (dirname(temp) === base) rmSync(temp, {recursive:true, force:true, maxRetries:3, retryDelay:300});
   }

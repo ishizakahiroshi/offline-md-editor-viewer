@@ -1416,12 +1416,21 @@ try {
         await wait(10);
       }
 
-      // Open shortcuts modal from quick guide and press Esc -> closes shortcuts first, keeps quick guide open
+      // Open shortcuts modal from quick guide via F1 key and close via F1, then via button and Esc
       langSelect.value = "en";
       langSelect.dispatchEvent(new Event("change", { bubbles: true }));
       await wait(15);
       readmeBtn.click();
       await wait(15);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1", bubbles: true, cancelable: true }));
+      await wait(15);
+      const f1StackedOverGuide = !shortcutsOverlay.hidden && !readmeOverlay.hidden;
+      const kbdEl = shortcutsOverlay.querySelector(".shortcuts-kbd");
+      const kbdFont = kbdEl ? getComputedStyle(kbdEl).fontFamily.toLowerCase() : "";
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1", bubbles: true, cancelable: true }));
+      await wait(15);
+      const f1ClosedShortcutsOnly = shortcutsOverlay.hidden && !readmeOverlay.hidden;
+
       readmeShortcutsBtn.click();
       await wait(15);
       const shortcutsStackedOverGuide = !shortcutsOverlay.hidden && !readmeOverlay.hidden;
@@ -1432,7 +1441,34 @@ try {
       await wait(15);
       const escClosedGuide = readmeOverlay.hidden;
 
-      return { langs, perLang, shortcutsStackedOverGuide, escClosedShortcutsOnly, escClosedGuide };
+      // Verify F6 does not steal focus from open non-modal #appMenuPanel
+      const appMenuBtnEl = document.getElementById("appMenuBtn");
+      appMenuBtnEl.focus();
+      appMenuBtnEl.click();
+      await wait(15);
+      const appMenuOpen = !document.getElementById("appMenuPanel").classList.contains("hidden");
+      const activeBeforeF6 = document.activeElement;
+      const f6BehindMenuEv = new KeyboardEvent("keydown", { key: "F6", bubbles: true, cancelable: true });
+      window.dispatchEvent(f6BehindMenuEv);
+      await wait(15);
+      const f6BlockedBehindAppMenu = f6BehindMenuEv.defaultPrevented
+        && document.activeElement === activeBeforeF6
+        && document.activeElement !== document.getElementById("source")
+        && document.activeElement !== document.getElementById("preview");
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+
+      return {
+        langs,
+        perLang,
+        f1StackedOverGuide,
+        kbdFont,
+        f1ClosedShortcutsOnly,
+        shortcutsStackedOverGuide,
+        escClosedShortcutsOnly,
+        escClosedGuide,
+        appMenuOpen,
+        f6BlockedBehindAppMenu,
+      };
     },
     { windowSize: "1280,800", headScript: mockDirPickerHeadScript }
   );
@@ -1454,9 +1490,14 @@ try {
       assert.notDeepEqual(info.h2s, enHeadings, `${lang}: 5 headings are localized`);
     }
   }
+  assert.equal(guideResults.f1StackedOverGuide, true, "F1 inside quick guide stacks shortcuts modal on top");
+  assert.ok(guideResults.kbdFont.includes("mono") || guideResults.kbdFont.includes("consolas") || guideResults.kbdFont.includes("cascadia"), `.shortcuts-kbd uses monospace font (got ${guideResults.kbdFont})`);
+  assert.equal(guideResults.f1ClosedShortcutsOnly, true, "second F1 closes shortcuts modal and leaves quick guide open");
   assert.equal(guideResults.shortcutsStackedOverGuide, true, "Keyboard shortcuts button inside quick guide opens shortcuts modal on top");
   assert.equal(guideResults.escClosedShortcutsOnly, true, "Esc closes shortcuts modal first and leaves quick guide open");
   assert.equal(guideResults.escClosedGuide, true, "second Esc closes quick guide");
+  assert.equal(guideResults.appMenuOpen, true, "app menu opened");
+  assert.equal(guideResults.f6BlockedBehindAppMenu, true, "F6 is blocked when non-modal app menu is open");
 
   // Scenario H2: Download-only browser environment (no showSaveFilePicker / showOpenFilePicker) shows Download save guidance
   const downloadGuideRes = runChromiumScenario(

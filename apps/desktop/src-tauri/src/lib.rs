@@ -104,6 +104,11 @@ const WORKSPACE_ROOTS_FILE_NAME: &str = "workspace-roots.v1.txt";
 
 struct WorkspaceAllowlist {
     roots: Mutex<Vec<PathBuf>>,
+    // Remembered lines that could not be resolved at startup (an unplugged drive, a share
+    // that is offline). They never authorize anything, but they are written back so that the
+    // folder works again once the drive returns. Treated as older than every resolved root.
+    // Lock order: `roots` first, then `unresolved`.
+    unresolved: Mutex<Vec<String>>,
     persist_path: Option<PathBuf>,
 }
 
@@ -111,6 +116,7 @@ impl Default for WorkspaceAllowlist {
     fn default() -> Self {
         Self {
             roots: Mutex::new(Vec::new()),
+            unresolved: Mutex::new(Vec::new()),
             persist_path: None,
         }
     }
@@ -118,9 +124,15 @@ impl Default for WorkspaceAllowlist {
 
 impl WorkspaceAllowlist {
     fn load() -> Self {
-        let persist_path = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")
-            .map(|folder| PathBuf::from(folder).join(WORKSPACE_ROOTS_FILE_NAME));
+        Self::load_from(
+            std::env::var_os("WEBVIEW2_USER_DATA_FOLDER")
+                .map(|folder| PathBuf::from(folder).join(WORKSPACE_ROOTS_FILE_NAME)),
+        )
+    }
+
+    fn load_from(persist_path: Option<PathBuf>) -> Self {
         let mut roots = Vec::new();
+        let mut unresolved: Vec<String> = Vec::new();
         if let Some(ref path) = persist_path {
             if let Ok(contents) = fs::read_to_string(path) {
                 for line in contents.lines() {
@@ -133,8 +145,10 @@ impl WorkspaceAllowlist {
                         if !roots.iter().any(|existing| existing == &canonical) {
                             roots.push(canonical);
                         }
+                    } else if !unresolved.iter().any(|existing| existing == trimmed) {
+                        unresolved.push(trimmed.to_string());
                     }
-                    if roots.len() >= MAX_WORKSPACE_ROOTS {
+                    if roots.len() + unresolved.len() >= MAX_WORKSPACE_ROOTS {
                         break;
                     }
                 }
@@ -142,20 +156,22 @@ impl WorkspaceAllowlist {
         }
         Self {
             roots: Mutex::new(roots),
+            unresolved: Mutex::new(unresolved),
             persist_path,
         }
     }
 
-    fn persist_locked(&self, roots: &[PathBuf]) {
+    fn persist_locked(&self, roots: &[PathBuf], unresolved: &[String]) {
         let Some(ref path) = self.persist_path else {
             return;
         };
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let body = roots
+        let body = unresolved
             .iter()
-            .map(|root| path_to_string(root))
+            .cloned()
+            .chain(roots.iter().map(|root| path_to_string(root)))
             .collect::<Vec<_>>()
             .join("\n");
         let tmp = path.with_extension("txt.tmp");
@@ -169,6 +185,13 @@ impl WorkspaceAllowlist {
             .roots
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut unresolved = self
+            .unresolved
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // A remembered folder that resolves again is now tracked as a normal root.
+        let canonical_text = path_to_string(&canonical_root);
+        unresolved.retain(|line| line != &canonical_text);
         if let Some(index) = roots
             .iter()
             .position(|existing| existing == &canonical_root)
@@ -177,17 +200,25 @@ impl WorkspaceAllowlist {
             let existing = roots.remove(index);
             roots.push(existing);
         } else {
-            if roots.len() >= MAX_WORKSPACE_ROOTS {
-                roots.remove(0);
+            if roots.len() + unresolved.len() >= MAX_WORKSPACE_ROOTS {
+                if unresolved.is_empty() {
+                    roots.remove(0);
+                } else {
+                    unresolved.remove(0);
+                }
             }
             roots.push(canonical_root);
         }
-        self.persist_locked(&roots);
+        self.persist_locked(&roots, &unresolved);
     }
 
     fn authorize_workspace_path(&self, path: &Path) -> Result<(), String> {
         reject_nul_in_path(&path_to_string(path))?;
-        let metadata = fs::symlink_metadata(path).map_err(|err| err.to_string())?;
+        // Follow links here: this decides which folder the user chose, not what to operate
+        // on. A junction folder picked in the folder dialog authorizes its target (the root is
+        // stored canonicalized). Launch argv and drag-and-drop reject links before calling
+        // this, and file operations keep rejecting link targets via reject_symlink_or_reparse.
+        let metadata = fs::metadata(path).map_err(|err| err.to_string())?;
         let root = if metadata.is_dir() {
             path.to_path_buf()
         } else if metadata.is_file() {
@@ -474,10 +505,16 @@ fn desktop_save_file_dialog(
 #[tauri::command]
 fn desktop_open_directory_dialog(
     allowlist: tauri::State<'_, WorkspaceAllowlist>,
-) -> Option<String> {
-    let path = rfd::FileDialog::new().pick_folder()?;
-    let _ = allowlist.authorize_workspace_path(&path);
-    Some(path_to_string(&path))
+) -> Result<Option<String>, String> {
+    let Some(path) = rfd::FileDialog::new().pick_folder() else {
+        return Ok(None);
+    };
+    // Report a failed authorization instead of returning a folder that every later
+    // listing would reject with NOT_AUTHORIZED.
+    allowlist
+        .authorize_workspace_path(&path)
+        .map_err(|err| format!("Could not open this folder: {}", err))?;
+    Ok(Some(path_to_string(&path)))
 }
 
 // BUG-RS-106: 巨大ファイルの一括メモリ展開で OOM / 長時間応答停止を起こすのを防ぐ。
@@ -619,18 +656,17 @@ fn desktop_workspace_file_exists(
     }
 }
 
-fn publish_new_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn publish_new_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut output = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
-        .open(path)
-        .map_err(|err| err.to_string())?;
+        .open(path)?;
     let result = output.write_all(bytes).and_then(|_| output.sync_all());
     drop(output);
     if result.is_err() {
         let _ = fs::remove_file(path);
     }
-    result.map_err(|err| err.to_string())
+    result
 }
 
 #[tauri::command]
@@ -664,63 +700,82 @@ fn desktop_create_png(
     if bytes.len() as u64 > MAX_FILE_BYTES || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err("Expected a PNG within the file size limit.".into());
     }
-    publish_new_bytes(&canonical, bytes.as_ref())
+    publish_new_bytes(&canonical, bytes.as_ref()).map_err(|err| err.to_string())
 }
 
 fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     atomic_write_checked(path, data, None)
 }
 
+const ATOMIC_WRITE_TEMP_PREFIX: &str = ".offline-md-editor-viewer-save-";
+
+const FILE_CHANGED_ERROR: &str =
+    "FILE_CHANGED: File changed on disk. Use Save As to keep both versions.";
+
+// Save errors carry a machine-readable prefix, like `ALREADY_EXISTS:`. The frontend shows its own
+// text for each code in the chosen language, so the text here stays in English.
+fn describe_write_error(err: &io::Error) -> String {
+    match err.raw_os_error() {
+        // BUG-RS-010: Windows answers 5 (ERROR_ACCESS_DENIED) when another process holds the file
+        // and also when the file is read-only, so the text names both.
+        Some(5) | Some(32) | Some(33) => format!(
+            "FILE_LOCKED: The file is in use by another app or write-protected. \
+             The file on disk was not changed: {err}"
+        ),
+        // `ErrorKind::StorageFull` is newer than the supported Rust version.
+        Some(39) | Some(112) => format!("DISK_FULL: There is not enough free space: {err}"),
+        _ if err.kind() == io::ErrorKind::NotFound => {
+            format!("FILE_NOT_FOUND: The file or its folder was not found: {err}")
+        }
+        _ => err.to_string(),
+    }
+}
+
 fn atomic_write_checked(path: &Path, data: &[u8], expected: Option<&str>) -> Result<(), String> {
     if expected == Some("new") {
-        return publish_new_bytes(path, data);
+        return publish_new_bytes(path, data).map_err(|err| {
+            if is_already_exists_error(&err) {
+                FILE_CHANGED_ERROR.to_string()
+            } else {
+                describe_write_error(&err)
+            }
+        });
     }
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .ok_or_else(|| "Target path has no parent directory.".to_string())?;
-    let file_name = path
-        .file_name()
+    path.file_name()
         .ok_or_else(|| "Target path has no file name.".to_string())?;
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let pid = std::process::id();
-    let mut tmp_name = std::ffi::OsString::from(file_name);
-    tmp_name.push(format!(".tmp.{}.{}", pid, nanos));
-    let tmp_path = parent.join(tmp_name);
+    // Fixed-length name that does not depend on the target's name, so a target whose name
+    // is already close to the 255-character limit can still be saved. Same folder, so the
+    // final rename stays on one volume.
+    let tmp_path = parent.join(format!("{}{}-{}.tmp", ATOMIC_WRITE_TEMP_PREFIX, pid, nanos));
 
     let result = (|| -> Result<(), String> {
-        let mut file = fs::File::create(&tmp_path).map_err(|err| err.to_string())?;
-        file.write_all(data).map_err(|err| err.to_string())?;
-        file.flush().map_err(|err| err.to_string())?;
-        file.sync_all().map_err(|err| err.to_string())?;
+        let mut file = fs::File::create(&tmp_path).map_err(|err| describe_write_error(&err))?;
+        file.write_all(data)
+            .map_err(|err| describe_write_error(&err))?;
+        file.flush().map_err(|err| describe_write_error(&err))?;
+        file.sync_all().map_err(|err| describe_write_error(&err))?;
         drop(file);
         if let Some(version) = expected {
             use sha2::{Digest, Sha256};
-            let original = fs::File::open(path).map_err(|err| err.to_string())?;
+            let original = fs::File::open(path).map_err(|err| describe_write_error(&err))?;
             let mut digest = Sha256::new();
             let mut limited = std::io::Read::take(original, MAX_FILE_BYTES + 1);
-            let len = std::io::copy(&mut limited, &mut digest).map_err(|err| err.to_string())?;
+            let len = std::io::copy(&mut limited, &mut digest)
+                .map_err(|err| describe_write_error(&err))?;
             if len > MAX_FILE_BYTES || format!("{:x}", digest.finalize()) != version {
-                return Err("File changed on disk. Use Save As to keep both versions.".to_string());
+                return Err(FILE_CHANGED_ERROR.to_string());
             }
         }
-        fs::rename(&tmp_path, path).map_err(|err| {
-            // Windows で対象ファイルが他プロセスにロックされていると ACCESS_DENIED で失敗する。
-            // 原本は保持されるため、ユーザーが状況を把握しやすい文脈付きメッセージへ整形する。
-            // BUG-RS-010。
-            let raw = err.raw_os_error();
-            if raw == Some(5) || raw == Some(32) || raw == Some(33) {
-                format!(
-                    "保存に失敗しました。対象ファイルが他のアプリで開かれていないか確認してください（原本は保持されています）: {}",
-                    err
-                )
-            } else {
-                err.to_string()
-            }
-        })?;
+        fs::rename(&tmp_path, path).map_err(|err| describe_write_error(&err))?;
         Ok(())
     })();
 
@@ -779,6 +834,59 @@ fn desktop_write_file_bytes(
         .map(|value| value.to_str().map_err(|err| err.to_string()))
         .transpose()?;
     atomic_write_checked(&canonical, bytes.as_ref(), expected)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopFileStamp {
+    exists: bool,
+    modified: u64,
+    size: u64,
+}
+
+fn read_file_stamp_in_allowlist(
+    allowlist: &WorkspaceAllowlist,
+    path: &str,
+) -> Result<DesktopFileStamp, String> {
+    reject_nul_in_path(path)?;
+    let canonical = allowlist.ensure_within_allowed_roots(Path::new(path))?;
+    reject_symlink_or_reparse(path)?;
+    match fs::metadata(&canonical) {
+        Ok(metadata) => {
+            if !metadata.is_file() {
+                return Ok(DesktopFileStamp {
+                    exists: false,
+                    modified: 0,
+                    size: 0,
+                });
+            }
+            let modified = metadata
+                .modified()
+                .ok()
+                .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
+                .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+                .unwrap_or(0);
+            Ok(DesktopFileStamp {
+                exists: true,
+                modified,
+                size: metadata.len(),
+            })
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(DesktopFileStamp {
+            exists: false,
+            modified: 0,
+            size: 0,
+        }),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+#[tauri::command]
+fn desktop_file_stamp(
+    allowlist: tauri::State<'_, WorkspaceAllowlist>,
+    path: String,
+) -> Result<DesktopFileStamp, String> {
+    read_file_stamp_in_allowlist(&allowlist, &path)
 }
 
 #[tauri::command]
@@ -1380,8 +1488,98 @@ fn resolve_unique_name(dir: &Path, name: &str) -> String {
 
 const MAX_COPY_DEPTH: usize = 64;
 
+// Windows keeps the "downloaded from the internet" mark (Mark-of-the-Web) in the
+// Zone.Identifier alternate data stream. copy_file_no_replace writes only the main stream,
+// so the mark is carried over explicitly: a copy or a cross-drive move must not make a
+// downloaded file look local. A destination volume that has no alternate data streams at
+// all (for example FAT/exFAT, or a share without stream support) cannot store the mark;
+// copies there are still made without it, as before the mark was carried over. Any other
+// failure to write the mark removes the copy.
+#[cfg_attr(not(windows), allow(dead_code))]
+const ZONE_IDENTIFIER_STREAM: &str = ":Zone.Identifier";
+#[cfg_attr(not(windows), allow(dead_code))]
+const MAX_ZONE_IDENTIFIER_BYTES: u64 = 64 * 1024;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn stream_path(path: &Path, stream: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(stream);
+    PathBuf::from(name)
+}
+
+// Errors Windows returns for a stream name on a volume without alternate data streams.
+#[cfg(windows)]
+fn volume_lacks_streams(err: &io::Error) -> bool {
+    const ERROR_NOT_SUPPORTED: i32 = 50;
+    const ERROR_INVALID_PARAMETER: i32 = 87;
+    const ERROR_INVALID_NAME: i32 = 123;
+    matches!(
+        err.raw_os_error(),
+        Some(ERROR_NOT_SUPPORTED | ERROR_INVALID_PARAMETER | ERROR_INVALID_NAME)
+    )
+}
+
+#[cfg(windows)]
+fn read_zone_identifier(source: &Path) -> Result<Option<Vec<u8>>, String> {
+    let stream = match fs::File::open(stream_path(source, ZONE_IDENTIFIER_STREAM)) {
+        Ok(stream) => stream,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        // Volumes without alternate data streams cannot hold a mark in the first place.
+        Err(err) if volume_lacks_streams(&err) => return Ok(None),
+        Err(err) => {
+            return Err(format!(
+                "Could not read the download mark (Zone.Identifier) of the source: {}",
+                err
+            ))
+        }
+    };
+    read_bounded(stream, None, MAX_ZONE_IDENTIFIER_BYTES)
+        .map(Some)
+        .map_err(|_| "The download mark (Zone.Identifier) of the source is too large.".to_string())
+}
+
+#[cfg(not(windows))]
+fn read_zone_identifier(_source: &Path) -> Result<Option<Vec<u8>>, String> {
+    Ok(None)
+}
+
+#[cfg(windows)]
+fn write_zone_identifier(destination: &Path, mark: &[u8]) -> Result<(), String> {
+    store_zone_identifier(
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(stream_path(destination, ZONE_IDENTIFIER_STREAM)),
+        mark,
+    )
+}
+
+#[cfg(windows)]
+fn store_zone_identifier(stream: io::Result<fs::File>, mark: &[u8]) -> Result<(), String> {
+    let failed = |err: io::Error| {
+        format!(
+            "Could not keep the download mark (Zone.Identifier) on the copy, so the copy was not made: {}",
+            err
+        )
+    };
+    let mut stream = match stream {
+        Ok(stream) => stream,
+        // The destination volume has no alternate data streams: copy without the mark.
+        Err(err) if volume_lacks_streams(&err) => return Ok(()),
+        Err(err) => return Err(failed(err)),
+    };
+    stream.write_all(mark).map_err(failed)?;
+    stream.sync_all().map_err(failed)
+}
+
+#[cfg(not(windows))]
+fn write_zone_identifier(_destination: &Path, _mark: &[u8]) -> Result<(), String> {
+    Ok(())
+}
+
 fn copy_file_no_replace(source: &Path, destination: &Path) -> Result<(), String> {
     let mut source_file = fs::File::open(source).map_err(|err| err.to_string())?;
+    let zone_identifier = read_zone_identifier(source)?;
     let mut destination_file = match fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1393,6 +1591,9 @@ fn copy_file_no_replace(source: &Path, destination: &Path) -> Result<(), String>
     let result = (|| -> Result<(), String> {
         io::copy(&mut source_file, &mut destination_file).map_err(|err| err.to_string())?;
         destination_file.sync_all().map_err(|err| err.to_string())?;
+        if let Some(mark) = zone_identifier.as_deref() {
+            write_zone_identifier(destination, mark)?;
+        }
         Ok(())
     })();
     drop(destination_file);
@@ -1542,6 +1743,36 @@ fn desktop_open_external_url(url: String) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|err| err.to_string())
+}
+
+// The app WebView only ever shows the bundled HTML. Any top-level navigation away from the
+// app origin (a link or image map that slipped past the preview's link handling) would put
+// a remote page inside the app window, where it cannot call desktop_force_close_window and
+// the close button stops working. External pages go through desktop_open_external_url.
+// `dev_server` is the page origin `tauri dev` serves from; it is only passed in dev builds.
+fn is_app_navigation_allowed(url: &tauri::Url, dev_server: Option<&tauri::Url>) -> bool {
+    if dev_server.is_some_and(|dev_server| dev_server.origin() == url.origin()) {
+        return true;
+    }
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        "http" | "https" => url.host_str() == Some("tauri.localhost"),
+        _ => false,
+    }
+}
+
+// In dev builds the WebView loads the page from the `tauri dev` server (build.devUrl, or the
+// CLI's built-in server when devUrl is not set). Release builds never allow it.
+fn app_dev_server_url<R: tauri::Runtime>(webview: &tauri::Webview<R>) -> Option<tauri::Url> {
+    #[cfg(dev)]
+    {
+        webview.config().build.dev_url.clone()
+    }
+    #[cfg(not(dev))]
+    {
+        let _ = webview;
+        None
+    }
 }
 
 #[tauri::command]
@@ -1787,6 +2018,13 @@ pub fn run() {
         .manage(CloseGuardState::default())
         .manage(PendingLaunchPathsState::default())
         .manage(WorkspaceAllowlist::load())
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("app-navigation-guard")
+                .on_navigation(|webview, url| {
+                    is_app_navigation_allowed(url, app_dev_server_url(webview).as_ref())
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             // 2 本目の起動から届いたパスを既存ウィンドウへ渡す。フロントエンド準備前は
             // ペンディングキューへ積み、準備済みならイベントで即時通知する。
@@ -1839,6 +2077,7 @@ pub fn run() {
             desktop_read_file_bytes,
             desktop_write_file_text,
             desktop_write_file_bytes,
+            desktop_file_stamp,
             desktop_save_target_exists,
             desktop_create_png,
             desktop_rename_file,
@@ -1999,13 +2238,21 @@ mod tests {
         let path = root.join("document.md");
         fs::write(&path, b"current").unwrap();
         let stale = format!("{:x}", Sha256::digest(b"old"));
-        assert!(atomic_write_checked(&path, b"new", Some(&stale)).is_err());
-        assert!(atomic_write_checked(&path, b"new", Some("new")).is_err());
+        for expected in [stale.as_str(), "new"] {
+            let error = atomic_write_checked(&path, b"new", Some(expected)).unwrap_err();
+            assert!(error.starts_with("FILE_CHANGED: "), "{expected}: {error}");
+        }
         assert!(publish_new_bytes(&path, b"new png").is_err());
         assert_eq!(fs::read(&path).unwrap(), b"current");
         let current = format!("{:x}", Sha256::digest(b"current"));
         atomic_write_checked(&path, b"new", Some(&current)).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
+
+        // Deleted after it was opened: reported as missing, and not created again silently.
+        fs::remove_file(&path).unwrap();
+        let error = atomic_write_checked(&path, b"newer", Some(&current)).unwrap_err();
+        assert!(error.starts_with("FILE_NOT_FOUND: "), "{error}");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -2043,6 +2290,63 @@ mod tests {
             b"destination"
         );
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copies_and_cross_volume_moves_keep_the_download_mark() {
+        let root = test_directory("zone-identifier");
+        let mark = b"[ZoneTransfer]\r\nZoneId=3\r\n".to_vec();
+        let marked = root.join("downloaded.md");
+        fs::write(&marked, b"downloaded").unwrap();
+        fs::write(stream_path(&marked, ZONE_IDENTIFIER_STREAM), &mark).unwrap();
+        let plain = root.join("local.md");
+        fs::write(&plain, b"local").unwrap();
+        let read_mark = |path: &Path| fs::read(stream_path(path, ZONE_IDENTIFIER_STREAM)).ok();
+
+        let copied = root.join("copied.md");
+        copy_file_no_replace(&marked, &copied).unwrap();
+        assert_eq!(fs::read(&copied).unwrap(), b"downloaded");
+        assert_eq!(read_mark(&copied), Some(mark.clone()));
+
+        let plain_copy = root.join("plain-copy.md");
+        copy_file_no_replace(&plain, &plain_copy).unwrap();
+        assert_eq!(read_mark(&plain_copy), None);
+
+        let folder = root.join("folder");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("inner.md"), b"inner").unwrap();
+        fs::write(
+            stream_path(&folder.join("inner.md"), ZONE_IDENTIFIER_STREAM),
+            &mark,
+        )
+        .unwrap();
+        let folder_copy = root.join("folder-copy");
+        copy_dir_recursive(&folder, &folder_copy, DirectoryCopyMode::Copy).unwrap();
+        assert_eq!(read_mark(&folder_copy.join("inner.md")), Some(mark.clone()));
+
+        let moved = root.join("moved.md");
+        move_across_devices(&marked, &moved, false).unwrap();
+        assert!(!marked.exists());
+        assert_eq!(read_mark(&moved), Some(mark.clone()));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copies_to_a_volume_without_streams_are_made_without_the_mark() {
+        const ERROR_ACCESS_DENIED: i32 = 5;
+        let mark = b"[ZoneTransfer]\r\nZoneId=3\r\n";
+        // FAT/exFAT volumes and some shares refuse the stream name itself.
+        for code in [50, 87, 123] {
+            assert!(store_zone_identifier(Err(io::Error::from_raw_os_error(code)), mark).is_ok());
+        }
+        assert!(store_zone_identifier(
+            Err(io::Error::from_raw_os_error(ERROR_ACCESS_DENIED)),
+            mark
+        )
+        .is_err());
     }
 
     #[test]
@@ -2124,6 +2428,45 @@ mod tests {
     }
 
     #[test]
+    fn app_navigation_stays_on_the_app_origin() {
+        let allowed = |url: &str| is_app_navigation_allowed(&tauri::Url::parse(url).unwrap(), None);
+        assert!(allowed(
+            "http://tauri.localhost/offline-md-editor-viewer.html"
+        ));
+        assert!(allowed(
+            "https://tauri.localhost/offline-md-editor-viewer.html#heading"
+        ));
+        assert!(allowed("tauri://localhost/offline-md-editor-viewer.html"));
+        assert!(!allowed("https://example.invalid/"));
+        assert!(!allowed("http://tauri.localhost.example.invalid/"));
+        assert!(!allowed("http://localhost/"));
+        assert!(!allowed("tauri://example.invalid/"));
+        assert!(!allowed("file:///C:/notes/a.md"));
+        assert!(!allowed("data:text/html,x"));
+    }
+
+    #[test]
+    fn app_navigation_allows_the_dev_server_only_when_one_is_given() {
+        let dev_server = tauri::Url::parse("http://127.0.0.1:1430").unwrap();
+        let allowed = |url: &str| {
+            is_app_navigation_allowed(&tauri::Url::parse(url).unwrap(), Some(&dev_server))
+        };
+        assert!(allowed(
+            "http://127.0.0.1:1430/offline-md-editor-viewer.html"
+        ));
+        assert!(allowed(
+            "http://tauri.localhost/offline-md-editor-viewer.html"
+        ));
+        assert!(!allowed("http://127.0.0.1:1431/"));
+        assert!(!allowed("https://127.0.0.1:1430/"));
+        assert!(!allowed("https://example.invalid/"));
+        assert!(!is_app_navigation_allowed(
+            &tauri::Url::parse("http://127.0.0.1:1430/").unwrap(),
+            None
+        ));
+    }
+
+    #[test]
     fn close_guard_stays_disabled_until_frontend_ready() {
         assert!(!should_prevent_close(false));
         assert!(should_prevent_close(true));
@@ -2155,8 +2498,9 @@ mod tests {
         perms.set_readonly(true);
         fs::set_permissions(&target, perms).expect("set readonly");
 
-        let result = atomic_write(&target, b"# replaced\n");
-        assert!(result.is_err(), "writing to a read-only target must fail");
+        let error = atomic_write(&target, b"# replaced\n")
+            .expect_err("writing to a read-only target must fail");
+        assert!(error.starts_with("FILE_LOCKED: "), "{error}");
 
         let after = fs::read(&target).expect("read target");
         assert_eq!(after, original, "the original file must be preserved");
@@ -2165,7 +2509,7 @@ mod tests {
             .expect("read dir")
             .filter_map(|entry| entry.ok())
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.contains(".tmp."))
+            .filter(|name| name.starts_with(ATOMIC_WRITE_TEMP_PREFIX))
             .collect();
         assert!(
             leftovers.is_empty(),
@@ -2181,6 +2525,69 @@ mod tests {
             let _ = fs::set_permissions(&target, perms);
         }
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_by_another_app_is_reported_as_locked_and_kept() {
+        use sha2::{Digest, Sha256};
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = test_directory("held-by-another-app");
+        let path = root.join("document.md");
+        fs::write(&path, b"current").unwrap();
+        let current = format!("{:x}", Sha256::digest(b"current"));
+        // 1 = other apps may only read it (FILE_SHARE_READ), 0 = they may not even read it.
+        for share_mode in [1, 0] {
+            let holder = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(share_mode)
+                .open(&path)
+                .unwrap();
+            let error = atomic_write_checked(&path, b"new", Some(&current)).unwrap_err();
+            assert!(error.starts_with("FILE_LOCKED: "), "{share_mode}: {error}");
+            drop(holder);
+            assert_eq!(fs::read(&path).unwrap(), b"current");
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        }
+        atomic_write_checked(&path, b"new", Some(&current)).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn write_errors_carry_a_code_the_frontend_can_translate() {
+        for (raw, prefix) in [
+            (5, "FILE_LOCKED: "),
+            (32, "FILE_LOCKED: "),
+            (33, "FILE_LOCKED: "),
+            (39, "DISK_FULL: "),
+            (112, "DISK_FULL: "),
+            (2, "FILE_NOT_FOUND: "),
+            (3, "FILE_NOT_FOUND: "),
+        ] {
+            let text = describe_write_error(&io::Error::from_raw_os_error(raw));
+            assert!(text.starts_with(prefix), "{raw}: {text}");
+        }
+        // Anything else keeps the text of the system.
+        assert_eq!(
+            describe_write_error(&io::Error::other("something else")),
+            "something else"
+        );
+    }
+
+    #[test]
+    fn guarded_write_saves_a_file_whose_name_is_near_the_length_limit() {
+        use sha2::{Digest, Sha256};
+        let root = test_directory("long-name");
+        // 250 characters: allowed for the file itself, but too long for a temporary
+        // name built by appending a suffix to it.
+        let name = format!("{}.md", "n".repeat(247));
+        let path = root.join(&name);
+        fs::write(&path, b"current").unwrap();
+        let current = format!("{:x}", Sha256::digest(b"current"));
+        atomic_write_checked(&path, b"saved", Some(&current)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"saved");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -2324,6 +2731,75 @@ mod tests {
         let _ = fs::remove_dir_all(outside_root);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn allowlist_accepts_a_junction_folder_chosen_in_the_dialog() {
+        let root = test_directory("allowlist-junction");
+        let real = root.join("real");
+        fs::create_dir(&real).unwrap();
+        fs::write(real.join("note.md"), b"note").unwrap();
+        // A junction exercises the Windows reparse-point path without administrator rights.
+        assert!(Command::new("pwsh")
+            .current_dir(&root)
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "New-Item -ItemType Junction -Path linked -Target (Resolve-Path real) -ErrorAction Stop | Out-Null"])
+            .status().unwrap().success());
+        let junction = root.join("linked");
+
+        let allowlist = WorkspaceAllowlist::default();
+        allowlist
+            .authorize_workspace_path(&junction)
+            .expect("a junction folder picked in the dialog is authorized");
+        assert!(allowlist
+            .ensure_within_allowed_roots(&junction.join("note.md"))
+            .is_ok());
+        assert!(allowlist
+            .ensure_within_allowed_roots(&real.join("note.md"))
+            .is_ok());
+        // Direct operations on the link itself stay rejected.
+        assert!(reject_symlink_or_reparse(&path_to_string(&junction)).is_err());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn allowlist_keeps_remembered_folders_that_are_missing_at_startup() {
+        let root = test_directory("allowlist-persist");
+        let present = root.join("present");
+        let later = root.join("later");
+        fs::create_dir(&present).unwrap();
+        fs::create_dir(&later).unwrap();
+        let missing = path_to_string(&root.join("unplugged-drive-folder"));
+        let persist = root.join(WORKSPACE_ROOTS_FILE_NAME);
+        fs::write(
+            &persist,
+            format!("{}\n{}\n", missing, path_to_string(&present)),
+        )
+        .unwrap();
+
+        let allowlist = WorkspaceAllowlist::load_from(Some(persist.clone()));
+        assert!(allowlist.ensure_within_allowed_roots(&present).is_ok());
+        allowlist.authorize_workspace_path(&later).unwrap();
+        let saved = fs::read_to_string(&persist).unwrap();
+        let lines: Vec<&str> = saved.lines().collect();
+        assert!(
+            lines.contains(&missing.as_str()),
+            "a folder that is missing now must stay remembered: {lines:?}"
+        );
+        assert_eq!(lines.len(), 3);
+
+        // The total stays within the cap even with unresolved lines.
+        for index in 0..MAX_WORKSPACE_ROOTS {
+            let folder = root.join(format!("folder-{index}"));
+            fs::create_dir(&folder).unwrap();
+            allowlist.authorize_workspace_path(&folder).unwrap();
+        }
+        let saved = fs::read_to_string(&persist).unwrap();
+        assert_eq!(saved.lines().count(), MAX_WORKSPACE_ROOTS);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn allowlist_empty_rejects_until_authorized() {
         let root = test_directory("allowlist-empty");
@@ -2336,5 +2812,63 @@ mod tests {
             .expect("authorize via file parent");
         assert!(allowlist.ensure_within_allowed_roots(&file).is_ok());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn file_stamp_checks_allowlist_links_and_missing_files() {
+        let root = test_directory("file-stamp-root");
+        let outside = test_directory("file-stamp-outside");
+        let file = root.join("note.md");
+        let outside_file = outside.join("secret.md");
+        let missing = root.join("gone.md");
+        fs::write(&file, b"hello stamp").unwrap();
+        fs::write(&outside_file, b"outside").unwrap();
+
+        let allowlist = WorkspaceAllowlist::default();
+        allowlist.authorize_workspace_path(&root).unwrap();
+
+        let present = read_file_stamp_in_allowlist(&allowlist, &path_to_string(&file)).unwrap();
+        assert!(present.exists);
+        assert_eq!(present.size, 11);
+        assert!(present.modified > 0);
+
+        let absent = read_file_stamp_in_allowlist(&allowlist, &path_to_string(&missing)).unwrap();
+        assert!(!absent.exists);
+        assert_eq!(absent.size, 0);
+        assert_eq!(absent.modified, 0);
+
+        let denied =
+            read_file_stamp_in_allowlist(&allowlist, &path_to_string(&outside_file)).unwrap_err();
+        assert!(denied.starts_with("NOT_AUTHORIZED:"), "{denied}");
+
+        let nul_err = read_file_stamp_in_allowlist(&allowlist, "bad\0path.md").unwrap_err();
+        assert_eq!(nul_err, "Invalid path.");
+
+        #[cfg(windows)]
+        {
+            let target_dir = root.join("real-dir");
+            fs::create_dir(&target_dir).unwrap();
+            assert!(Command::new("pwsh")
+                .current_dir(&root)
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "New-Item -ItemType Junction -Path linked-dir -Target (Resolve-Path real-dir) -ErrorAction Stop | Out-Null",
+                ])
+                .status()
+                .unwrap()
+                .success());
+            let linked = root.join("linked-dir");
+            let link_err =
+                read_file_stamp_in_allowlist(&allowlist, &path_to_string(&linked)).unwrap_err();
+            assert!(
+                link_err.contains("Reparse") || link_err.contains("Symbolic"),
+                "{link_err}"
+            );
+        }
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside);
     }
 }

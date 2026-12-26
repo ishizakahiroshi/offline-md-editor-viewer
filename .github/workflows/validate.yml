@@ -64,7 +64,12 @@ jobs:
 
       - name: Run tracked browser and boundary tests
         run: |
+          node scripts/ci/test-browser-editor-rendering.mjs
           node scripts/ci/test-browser-editor-state.mjs
+          node scripts/ci/test-browser-dialogs.mjs
+          node scripts/ci/test-browser-tabs.mjs
+          node scripts/ci/test-browser-find.mjs
+          node scripts/ci/test-browser-i18n.mjs
           node scripts/ci/test-browser-ui-layout.mjs
           node scripts/ci/test-browser-math.mjs
           node scripts/ci/test-pane-zoom.mjs
@@ -74,6 +79,7 @@ jobs:
           node scripts/ci/test-tauri-ipc-lifecycle-contracts.mjs
           node scripts/ci/test-encoding-fixtures.mjs
           node scripts/ci/test-workspace-references.mjs
+          node scripts/ci/test-browser-links-images.mjs
           node scripts/ci/test-reading-features.mjs
           node scripts/ci/test-browser-sharing.mjs
 
@@ -128,6 +134,9 @@ jobs:
       - name: Check version and MSIX manifest consistency
         shell: pwsh
         run: ./scripts/ci/check-consistency.ps1
+
+      - name: Check the release tag version gate
+        run: node scripts/ci/test-release-tag-version.mjs
 
   desktop:
     name: Windows desktop lint

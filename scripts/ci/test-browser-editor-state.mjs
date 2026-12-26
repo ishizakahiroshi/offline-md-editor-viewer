@@ -175,6 +175,7 @@ const context = {
   sourceCompositionChanged: false,
   sourceCompositionFlushText: null,
   sourceProgrammaticChange: false,
+  sourceTabLeavesEditor: false,
   activeDocumentId: "document-a",
   STORAGE_OUTLINE_VISIBLE_KEY: "outline",
   fileState: {
@@ -230,18 +231,31 @@ const context = {
   setTimeout: fakeSetTimeout,
   clearTimeout: fakeClearTimeout,
   renderDebounceTimer: null,
+  deferredMetricsTimer: null,
   RENDER_DEBOUNCE_MS: 150,
+  DEFERRED_METRICS_DEBOUNCE_MS: 150,
+  lastPreviewRenderMs: 0,
+  findState: { matches: [], currentIndex: -1, error: "", capped: false, pending: false },
+  sourceFindHighlight: { textContent: "" },
   setStatus: () => {},
   t: (_group, key) => key,
   setEncodingSelectValue: () => {},
   updateFileStatusBarVisibility: () => {},
   setReadOnlyMode: () => {},
   setAppDocumentTitle: () => {},
+  renderSaveState: () => { counters.saveState = (counters.saveState || 0) + 1; },
+  scheduleDocumentDraftSave: () => { counters.draft = (counters.draft || 0) + 1; },
   setDirtyState(isDirty) {
     context.fileState.unsaved = isDirty;
     counters.dirty += 1;
   },
   updateEditorMetrics: () => { counters.metrics += 1; },
+  updateEditorMetricsImmediate: () => { counters.immediateMetrics = (counters.immediateMetrics || 0) + 1; },
+  updateByteCountStatus: () => {},
+  updateTextMetrics: () => {},
+  scheduleOutlineRefresh: () => {},
+  updateEofMarker: () => {},
+  updateScrollSyncAnchors: () => {},
   isFindBarOpen: () => true,
   refreshFindMatches: () => { counters.find += 1; },
   scheduleMirroredSelectionUpdate: () => { counters.mirror += 1; },
@@ -264,10 +278,19 @@ const context = {
 for (const name of [
   "updateEncodingControls",
   "prepareSourceChange",
+  "getAdaptivePreviewDebounceMs",
   "scheduleSourceRender",
+  "scheduleDeferredEditorMetrics",
   "runSourceChangePipeline",
   "pushDocumentUndoSnapshot",
   "applySourceTextChange",
+  "applySourceRangeChange",
+  "getLineStart",
+  "parseListMarker",
+  "findListItemAbove",
+  "getSourceIndentUnit",
+  "getSourceTabEdit",
+  "handleSourceTabKey",
   "handleSourceCompositionStart",
   "handleSourceCompositionEnd",
   "handleSourceInput",
@@ -282,16 +305,28 @@ for (const name of [
   vm.runInNewContext(`${code}\nthis[${JSON.stringify(name)}] = ${name};`, context);
 }
 
+context.fileState.unsaved = false;
 context.applySourceTextChange("after", 1, 6);
 assert.equal(context.source.value, "after", "programmatic replacement updates source text");
 assert.equal(counters.dirty, 1, "programmatic replacement marks the document dirty");
-assert.equal(counters.metrics, 1, "programmatic replacement runs editor metrics");
-assert.equal(counters.find, 1, "programmatic replacement refreshes find state once");
+assert.equal(counters.immediateMetrics, 1, "programmatic replacement runs immediate editor metrics");
+assert.equal(counters.find, 0, "find refresh waits for the 150ms deferred timer");
 assert.equal(counters.mirror, 1, "programmatic replacement refreshes selection mirror");
+assert.equal(counters.saveState, 1, "pipeline refreshes save-state bar on edit");
+assert.equal(counters.draft, 1, "pipeline schedules draft backup on edit");
 flushTimers();
+assert.equal(counters.find, 1, "programmatic replacement refreshes find state once after debounce");
 assert.equal(counters.render, 1, "programmatic replacement schedules preview rendering");
 
-Object.assign(counters, { dirty: 0, metrics: 0, find: 0, mirror: 0, render: 0 });
+// Subsequent edit while already unsaved skips redundant setDirtyState but keeps draft/saveState hooks running.
+context.applySourceTextChange("after2", 1, 6);
+assert.equal(counters.dirty, 1, "subsequent edit does not re-trigger setDirtyState while already dirty");
+assert.equal(counters.saveState, 2, "subsequent edit still refreshes save-state bar");
+assert.equal(counters.draft, 2, "subsequent edit still refreshes draft backup timer");
+flushTimers();
+
+Object.assign(counters, { dirty: 0, metrics: 0, immediateMetrics: 0, find: 0, mirror: 0, render: 0, saveState: 0, draft: 0 });
+context.fileState.unsaved = false;
 context.source.value = "日本";
 context.handleSourceCompositionStart();
 // The syntax-highlight overlay paints the text and `#source` is transparent underneath it, but the
@@ -300,13 +335,15 @@ context.handleSourceCompositionStart();
 assert.ok(shellClasses.has("is-composing"), "composition start marks the shell as composing");
 context.handleSourceInput({ isComposing: true });
 assert.equal(counters.dirty, 1, "IME input marks dirty immediately");
-assert.equal(counters.metrics, 0, "IME input defers metrics while composing");
+assert.equal(counters.immediateMetrics, 0, "IME input defers immediate metrics while composing");
+assert.equal(counters.draft, 1, "IME input schedules draft backup immediately");
 context.handleSourceCompositionEnd();
 assert.ok(!shellClasses.has("is-composing"), "composition end clears the composing marker");
-assert.equal(counters.metrics, 1, "IME composition end flushes metrics once");
+assert.equal(counters.immediateMetrics, 1, "IME composition end flushes immediate metrics once");
 context.handleSourceInput({ isComposing: false });
-assert.equal(counters.metrics, 1, "duplicate post-composition input is coalesced");
+assert.equal(counters.immediateMetrics, 1, "duplicate post-composition input is coalesced");
 flushTimers();
+assert.equal(counters.find, 1, "IME composition refreshes find once after debounce");
 assert.equal(counters.render, 1, "IME composition schedules one preview render");
 
 context.source.value = "first";
@@ -334,6 +371,96 @@ historyKey("z", true);
 assert.equal(context.source.value, "first", "the source redo shortcut uses the active document stack");
 historyKey("z");
 assert.equal(context.source.value, "before", "one shortcut can undo a programmatic edit without a native history event");
+
+// Tab indents the text instead of leaving it. "|" marks the caret, or both ends of the selection.
+function pressTab(marked, { shift = false, name = "note.md", readOnly = false, event = {} } = {}) {
+  const [before, ...rest] = marked.split("|");
+  const selected = rest.length > 1 ? rest[0] : "";
+  context.source.value = before + selected + rest.at(-1);
+  context.source.setSelectionRange(before.length, before.length + selected.length);
+  Object.assign(context.fileState, { name, readOnly, undoStack: [], redoStack: [] });
+  let prevented = false;
+  context.handleSourceTabKey({ key: "Tab", shiftKey: shift, preventDefault() { prevented = true; }, ...event });
+  context.fileState.readOnly = false;
+  return { prevented, text: showSelection() };
+}
+function showSelection() {
+  const { value, selectionStart, selectionEnd } = context.source;
+  return selectionStart === selectionEnd
+    ? value.slice(0, selectionStart) + "|" + value.slice(selectionStart)
+    : value.slice(0, selectionStart) + "|" + value.slice(selectionStart, selectionEnd) + "|" + value.slice(selectionEnd);
+}
+for (const [title, before, after, name] of [
+  ["a bullet", "- 日程|", "  - 日程|"],
+  ["an empty bullet", "- 会場\n- |", "- 会場\n  - |"],
+  ["a task", "- [ ] 手紙|", "  - [ ] 手紙|"],
+  ["a caret at the head of the line", "|- 日程", "  |- 日程"],
+  ["a number", "1. 駐車場\n2. ごみ|", "1. 駐車場\n   2. ごみ|"],
+  ["a wide number", "10. 駐車場\n- ごみ|", "10. 駐車場\n    - ごみ|"],
+  ["a bullet below a number", "1. 駐車場\n\n- 案内板|", "1. 駐車場\n\n   - 案内板|"],
+  ["a bullet below a nested one", "1. a\n   - b\n   - c|", "1. a\n   - b\n     - c|"],
+  ["a bullet of the next list", "1. a\n\n本文\n\n- b|", "1. a\n\n本文\n\n  - b|"],
+  ["a number after a bullet that is not nested", "1. a\n  - b\n2. c|", "1. a\n  - b\n   2. c|"],
+  ["three selected lines", "|- a\n- b\n- c|", "|  - a\n  - b\n  - c|"],
+  ["selected lines below a number", "1. a\n2. |b\n   - c\n3. d|", "1. a\n   2. |b\n      - c\n   3. d|"],
+  ["a selection that ends at the head of a line", "|- a\n- b\n|- c", "|  - a\n  - b\n|- c"],
+  ["empty lines in between", "|a\n\nb|\n", "|  a\n\n  b|\n"],
+  ["a list in a file indented with tabs", "- a\n\t- b\n- c|", "- a\n\t- b\n\t- c|", "tabs.md"],
+]) {
+  const tabbed = pressTab(before, { name });
+  assert.deepEqual(tabbed, { prevented: true, text: after }, "Tab: " + title);
+  assert.equal(context.fileState.undoStack.length, 1, "one step to undo: " + title);
+  assert.deepEqual(pressTab(after, { name, shift: true }), { prevented: true, text: before }, "Shift+Tab: " + title);
+}
+for (const [title, before, after, name] of [
+  ["text", "本|文", "本  |文"],
+  ["text in a file indented with tabs", "\ta\nb|", "\ta\nb\t|"],
+  ["a cell", "- 5|\tb", "- 5\t|\tb", "budget.tsv"],
+]) assert.deepEqual(pressTab(before, { name }), { prevented: true, text: after }, "Tab in " + title);
+assert.equal(pressTab("本|文|です").text, "  本|文|です", "Tab does not replace a selected word");
+for (const [title, before, after] of [
+  ["one level of text", "    本文|", "  本文|"],
+  ["a single space", " 本文|", "本文|"],
+  ["a tab", "\t本文|", "本文|"],
+  ["a caret inside the indent", "本文\n | 本文", "本文\n|本文"],
+  ["nothing to take back", "本文|", "本文|"],
+]) assert.deepEqual(pressTab(before, { shift: true }), { prevented: true, text: after }, "Shift+Tab: " + title);
+assert.equal(context.fileState.undoStack.length, 0, "a key press that changes nothing leaves nothing to undo");
+assert.equal(pressTab("\ta\tb|", { shift: true, name: "budget.tsv" }).text, "a\tb|", "Shift+Tab in a .tsv takes one tab back");
+
+pressTab("- 日程|");
+historyKey("z");
+assert.equal(showSelection(), "- 日程|", "undo takes the indent back");
+historyKey("y");
+assert.equal(showSelection(), "  - 日程|", "redo puts it back in");
+
+const untouched = { prevented: false, text: "- 日程|" };
+assert.deepEqual(pressTab("- 日程|", { readOnly: true }), untouched, "Tab is left alone in a read-only document");
+for (const event of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+  assert.deepEqual(pressTab("- 日程|", { event }), untouched, "Tab is left alone with " + Object.keys(event)[0]);
+}
+context.sourceIsComposing = true;
+assert.deepEqual(pressTab("- 日程|"), untouched, "Tab is left alone while text is being converted");
+context.sourceIsComposing = false;
+
+const pressKey = (key, more = {}) => context.handleSourceTabKey({ key, preventDefault() { assert.fail(key + " is taken"); }, ...more });
+pressKey("Escape");
+assert.deepEqual(pressTab("- 日程|"), untouched, "Tab after Esc moves to the next control");
+pressKey("Shift", { shiftKey: true });
+assert.deepEqual(pressTab("- 日程|", { shift: true }), untouched, "Shift+Tab after Esc moves to the previous control");
+pressKey("a");
+assert.equal(pressTab("- 日程|").prevented, true, "any other key makes Tab indent again");
+pressKey("Escape", { isComposing: true });
+assert.equal(pressTab("- 日程|").prevented, true, "Esc that cancels a conversion does not make Tab leave the text");
+pressKey("Escape");
+pressKey("Process", { keyCode: 229 });
+assert.equal(pressTab("- 日程|").prevented, true, "starting a conversion makes Tab indent again");
+assert.match(html, /source\.addEventListener\("keydown", handleSourceTabKey\);/);
+for (const type of ["pointerdown", "blur"]) {
+  assert.ok(html.includes(`source.addEventListener("${type}", () => { sourceTabLeavesEditor = false; });`), type + " makes Tab indent again");
+}
+assert.match(html, /<textarea id="source"[^>]* aria-describedby="sourceTabHelp"/, "a screen reader says how to leave the text");
+assert.ok(html.includes('document.getElementById("sourceTabHelp").textContent = t("ui", "sourceTabHelp");'), "in the chosen language");
 
 // Seeded as composing: switching tabs mid-conversion must clear the marker, otherwise the next
 // document keeps the overlay hidden and the textarea opaque.
@@ -377,6 +504,7 @@ vm.runInNewContext(`
   const documentStates = new Map();
   let activeDocumentId = "document-a";
   let renderDebounceTimer = null;
+  let deferredMetricsTimer = 999;
   let findGeneration = 0;
   let regexFindRequestId = 0;
   let sourceIsComposing = false;
@@ -498,24 +626,31 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
   assert.equal(stable.docs.get("document-a").readOnly, true, "the confirmed document becomes read-only");
 }
 
-// BUG-TABS-ASYNC-ENCODING-001: encodingSelect の change ハンドラは、確認/描画待ちの間に
+// BUG-TABS-ASYNC-ENCODING-001: encodingSelect の change ハンドラは、見本の窓/描画待ちの間に
 // document tab が切り替わっても、切り替わった後の文書へ decode 結果を書き込んではならない。
 // ハンドラ本体を HTML からそのまま抽出して実行し、回帰させないことを確認する。
 {
-  function buildEncodingHarness(startUnsaved) {
+  function buildEncodingHarness(startUnsaved, requested = "shift_jis") {
     const docs = new Map([
-      ["document-a", { id: "document-a", hasContent: true, unsaved: startUnsaved, buffer: new ArrayBuffer(4), bom: false, encoding: "utf-8", text: "before-a" }],
-      ["document-b", { id: "document-b", hasContent: true, unsaved: false, buffer: new ArrayBuffer(4), bom: false, encoding: "utf-8", text: "before-b" }],
+      ["document-a", { id: "document-a", hasContent: true, unsaved: startUnsaved, buffer: new ArrayBuffer(4), bom: false, encoding: "utf-8", text: "before-a", fileWork: null }],
+      ["document-b", { id: "document-b", hasContent: true, unsaved: false, buffer: new ArrayBuffer(4), bom: false, encoding: "utf-8", text: "before-b", fileWork: null }],
     ]);
+    const body = {};
     const harness = {
       activeDocumentId: "document-a",
-      encodingSelect: { value: "shift_jis" },
+      document: { body, activeElement: body },
+      encodingSelect: {
+        value: requested,
+        options: ["auto", "utf-8", "shift_jis", "utf-16le"].map((value) => ({ value })),
+        focused: 0,
+        focus() { this.focused += 1; },
+      },
       bomCheckbox: { checked: false },
       lineEndingSelect: { value: "lf" },
       source: { value: "before-a" },
       t: (_group, key) => key,
       setStatus: () => {},
-      setEncodingSelectValue: () => {},
+      setDirtyStateCalls: [],
       updateByteCountStatus: () => {},
       updateEditorMetrics: () => {},
       decodeMarkdownBuffer: () => ({ text: "auto-decoded", encoding: "utf-8", hasBom: false }),
@@ -535,22 +670,47 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
         return true;
       },
     });
+    harness.setDirtyState = (isDirty) => {
+      harness.setDirtyStateCalls.push(isDirty);
+      const state = docs.get(harness.activeDocumentId);
+      if (state) state.unsaved = isDirty;
+    };
     harness.setLoadedMarkdownCalls = [];
-    harness.setLoadedMarkdown = (text, encoding) => {
+    harness.setLoadedMarkdown = (text, encoding, { encodingChosen }) => {
       harness.setLoadedMarkdownCalls.push({ documentId: harness.activeDocumentId, text, encoding });
       const state = docs.get(harness.activeDocumentId);
       state.text = text;
       state.encoding = encoding;
+      state.encodingChosen = encodingChosen;
       state.unsaved = false;
     };
-    const confirmDeferred = makeDeferred();
-    harness.openConfirmDialog = () => confirmDeferred.promise;
-    harness.resolveConfirm = confirmDeferred.resolve;
+    // The window with the sample. Resolved with the chosen encoding, or with "" for Cancel and Esc.
+    const samples = new Map([...docs.keys()].map((id) => [id, [makeDeferred()]]));
+    const activeSamples = new Map();
+    harness.openedSamples = [];
+    harness.openEncodingSample = (state, encoding) => {
+      harness.openedSamples.push([state.id, encoding]);
+      const queue = samples.get(state.id);
+      const next = queue.shift() || makeDeferred();
+      activeSamples.set(state.id, next);
+      return next.promise;
+    };
+    harness.queueSample = (id = "document-a") => {
+      const d = makeDeferred();
+      samples.get(id).push(d);
+      return d;
+    };
+    harness.resolveSample = (encoding, id = "document-a") => (activeSamples.get(id) || samples.get(id)[0]).resolve(encoding);
     const paintDeferred = makeDeferred();
-    harness.waitForPaint = () => paintDeferred.promise;
+    const paintReached = makeDeferred();
+    harness.paintReached = paintReached.promise;
+    harness.waitForPaint = () => { paintReached.resolve(); return paintDeferred.promise; };
     harness.resolvePaint = paintDeferred.resolve;
     vm.runInNewContext(`
+      ${extractFunction("queueFileWork")}
       ${extractFunction("updateEncodingControls")}
+      ${extractFunction("setEncodingSelectValue")}
+      ${extractFunction("decodeWithChosenEncoding")}
       async function runEncodingChange() ${extractArrowFunctionBody('encodingSelect.addEventListener("change", async () => {')}
       this.runEncodingChange = runEncodingChange;
     `, harness);
@@ -558,23 +718,29 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
     return harness;
   }
 
-  const driftedDuringConfirm = buildEncodingHarness(true);
-  const pendingConfirmDrift = driftedDuringConfirm.runEncodingChange();
-  assertEncodingControls(driftedDuringConfirm, true, "format controls are busy while confirming");
-  driftedDuringConfirm.activeDocumentId = "document-b";
-  const pendingSecondDecode = driftedDuringConfirm.runEncodingChange();
-  driftedDuringConfirm.resolveConfirm(true);
-  await pendingConfirmDrift;
-  assert.equal(driftedDuringConfirm.setLoadedMarkdownCalls.length, 0, "leaving the tab during the encoding confirm skips applying the decode anywhere");
-  assert.equal(driftedDuringConfirm.docs.get("document-a").text, "before-a", "the original document's text is untouched after the tab was left");
-  assert.equal(driftedDuringConfirm.docs.get("document-b").text, "before-b", "the newly active document is not overwritten by another tab's encoding change");
-  assertEncodingControls(driftedDuringConfirm, true, "completion in A keeps the in-progress B controls disabled");
-  driftedDuringConfirm.resolvePaint();
+  const driftedDuringSample = buildEncodingHarness(true);
+  const pendingSampleDrift = driftedDuringSample.runEncodingChange();
+  assertEncodingControls(driftedDuringSample, true, "format controls are busy while the sample is shown");
+  driftedDuringSample.activeDocumentId = "document-b";
+  driftedDuringSample.encodingSelect.value = "utf-16le";
+  const pendingSecondDecode = driftedDuringSample.runEncodingChange();
+  driftedDuringSample.resolveSample("shift_jis");
+  await pendingSampleDrift;
+  assert.equal(driftedDuringSample.setLoadedMarkdownCalls.length, 0, "leaving the tab while the sample is shown skips applying the decode anywhere");
+  assert.equal(driftedDuringSample.docs.get("document-a").text, "before-a", "the original document's text is untouched after the tab was left");
+  assert.equal(driftedDuringSample.docs.get("document-b").text, "before-b", "the newly active document is not overwritten by another tab's encoding change");
+  assertEncodingControls(driftedDuringSample, true, "completion in A keeps the in-progress B controls disabled");
+  driftedDuringSample.resolveSample("utf-16le", "document-b");
+  driftedDuringSample.resolvePaint();
   await pendingSecondDecode;
-  assertEncodingControls(driftedDuringConfirm, false, "finishing B enables B's format controls");
+  assertEncodingControls(driftedDuringSample, false, "finishing B enables B's format controls");
+  assert.deepEqual(driftedDuringSample.setLoadedMarkdownCalls, [{ documentId: "document-b", text: "decoded-as-utf-16le", encoding: "utf-16le" }],
+    "B is read again in the encoding that was chosen for B");
 
   const driftedDuringPaint = buildEncodingHarness(false);
   const pendingPaintDrift = driftedDuringPaint.runEncodingChange();
+  driftedDuringPaint.resolveSample("shift_jis");
+  await driftedDuringPaint.paintReached;
   driftedDuringPaint.activeDocumentId = "document-b";
   driftedDuringPaint.resolvePaint();
   await pendingPaintDrift;
@@ -583,6 +749,9 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
 
   const stableEncoding = buildEncodingHarness(false);
   const pendingStableEncoding = stableEncoding.runEncodingChange();
+  assert.deepEqual(stableEncoding.openedSamples, [["document-a", "shift_jis"]], "the sample is shown even when nothing is unsaved");
+  assert.equal(stableEncoding.encodingSelect.value, "utf-8", "the field shows the encoding in use until another one is chosen");
+  stableEncoding.resolveSample("shift_jis");
   stableEncoding.resolvePaint();
   await pendingStableEncoding;
   assert.deepEqual(
@@ -591,6 +760,179 @@ assert.equal(counters.persistedOutline, 1, "normal outline changes persist");
     "confirming without switching tabs still applies the decoded text to the confirmed document"
   );
   assert.equal(stableEncoding.docs.get("document-a").text, "decoded-as-shift_jis", "the target document receives the decoded text");
+  assert.equal(stableEncoding.docs.get("document-a").encodingChosen, true, "an encoding chosen by hand is remembered as such");
+
+  const autoEncoding = buildEncodingHarness(false, "auto");
+  autoEncoding.docs.get("document-a").encodingChosen = true;
+  const pendingAutoEncoding = autoEncoding.runEncodingChange();
+  autoEncoding.resolveSample("auto");
+  autoEncoding.resolvePaint();
+  await pendingAutoEncoding;
+  assert.equal(autoEncoding.docs.get("document-a").text, "auto-decoded", "Auto reads the file in the detected encoding");
+  assert.equal(autoEncoding.docs.get("document-a").encodingChosen, false, "Auto takes the choice by hand back");
+
+  // The same text in both encodings, such as plain ASCII: only the encoding changes.
+  for (const [requested, chosen] of [["shift_jis", true], ["auto", false]]) {
+    const sameText = buildEncodingHarness(false, requested);
+    sameText.decodeBuffer = () => "before-a";
+    sameText.decodeMarkdownBuffer = () => ({ text: "before-a", encoding: "utf-8", hasBom: false });
+    sameText.docs.get("document-a").encodingChosen = !chosen;
+    const pendingSameText = sameText.runEncodingChange();
+    sameText.resolveSample(requested);
+    sameText.resolvePaint();
+    await pendingSameText;
+    assert.equal(sameText.setLoadedMarkdownCalls.length, 0, "the same text is not loaded again");
+    assert.equal(sameText.docs.get("document-a").encodingChosen, chosen, "the choice is kept for the same text: " + requested);
+    assert.deepEqual(sameText.setDirtyStateCalls, [false], "identical-text encoding change updates dirty/save state");
+  }
+
+  // An encoding reread chosen while a save is still writing waits for the save and re-opens the sample if buffer changed.
+  {
+    const racing = buildEncodingHarness(true, "shift_jis");
+    const docA = racing.docs.get("document-a");
+    let finishSave;
+    docA.fileWork = new Promise(resolve => { finishSave = resolve; });
+    const sample2 = racing.queueSample("document-a");
+    const pendingRace = racing.runEncodingChange();
+    racing.resolveSample("shift_jis");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(racing.setLoadedMarkdownCalls.length, 0, "reread waits for in-flight fileWork before applying");
+    docA.buffer = new ArrayBuffer(8);
+    docA.fileWork = null;
+    finishSave(true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(racing.openedSamples.length, 2, "sample re-opens when save changed the buffer");
+    sample2.resolve("shift_jis");
+    racing.resolvePaint();
+    await pendingRace;
+    assert.equal(racing.setLoadedMarkdownCalls.length, 1, "applies after the new buffer is confirmed");
+  }
+
+  for (const unsaved of [true, false]) {
+    const cancelled = buildEncodingHarness(unsaved);
+    const before = { ...cancelled.docs.get("document-a") };
+    const pendingCancel = cancelled.runEncodingChange();
+    cancelled.resolveSample("");
+    await pendingCancel;
+    assert.deepEqual({ ...cancelled.docs.get("document-a") }, { ...before, encodingChangeInProgress: false }, "Cancel changes nothing in the document");
+    assert.equal(cancelled.source.value, "before-a", "Cancel leaves the text alone");
+    assert.equal(cancelled.encodingSelect.value, "utf-8", "Cancel leaves the encoding alone");
+    assertEncodingControls(cancelled, false, "Cancel gives the format controls back");
+    assert.equal(cancelled.encodingSelect.focused, 1, "the keyboard goes back to the field");
+  }
+
+  const newDocument = buildEncodingHarness(true);
+  newDocument.docs.get("document-a").buffer = null;
+  newDocument.setDirtyState = (isDirty) => { newDocument.shownAsUnsaved = isDirty; };
+  await newDocument.runEncodingChange();
+  assert.deepEqual(newDocument.openedSamples, [], "a document without a file has nothing to read again");
+  assert.equal(newDocument.docs.get("document-a").encoding, "shift_jis", "it is saved in the encoding that was picked");
+  assert.equal(newDocument.docs.get("document-a").encodingChosen, true, "choosing an encoding before saving marks encodingChosen");
+  assert.equal(newDocument.shownAsUnsaved, true, "and the state in the status bar is brought up to date");
+
+  const typedMeanwhile = buildEncodingHarness(false);
+  const pendingTyped = typedMeanwhile.runEncodingChange();
+  typedMeanwhile.resolveSample("shift_jis");
+  await typedMeanwhile.paintReached;
+  typedMeanwhile.source.value = "before-a, typed";
+  typedMeanwhile.resolvePaint();
+  await pendingTyped;
+  assert.equal(typedMeanwhile.setLoadedMarkdownCalls.length, 0, "text typed after the choice is not thrown away");
+}
+assert.match(extractFunction("setLoadedMarkdown"), /fileState\.encodingChosen = !!options\.encodingChosen;/, "a newly loaded file starts without a choice by hand");
+
+// The window itself: what it shows for a file, and what it answers.
+{
+  class FakeElement {
+    constructor(tag) {
+      Object.assign(this, { tag, children: [], listeners: {}, attributes: {}, textContent: "", hidden: false, disabled: false });
+      this.classList = { add: (name) => { this.className = [this.className, name].filter(Boolean).join(" "); } };
+    }
+    append(...items) { this.children.push(...items); }
+    add(item) { this.children.push(item); }
+    after(item) { this.next = item; }
+    get options() { return this.children; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); }
+    async fire(type) { for (const listener of this.listeners[type] || []) await listener({ stopPropagation() {} }); }
+    focus() { sampleContext.focused = this; }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.fire("close"); }
+    remove() {}
+  }
+  const encodings = { auto: "Auto", "utf-8": "UTF-8", shift_jis: "Shift_JIS", "euc-jp": "EUC-JP", "iso-2022-jp": "ISO-2022-JP", "utf-16le": "UTF-16LE" };
+  const sampleContext = {
+    TextDecoder, Uint8Array, Promise, Math,
+    currentLang: "en",
+    document: { createElement: (tag) => new FakeElement(tag), body: new FakeElement("body") },
+    Option: function (textContent, value) { return { textContent, value }; },
+    encodingSelect: { options: Object.entries(encodings).map(([value, textContent]) => ({ value, textContent })) },
+    t: (_group, key) => key + ({ encodingUnreadable: "={count}", encodingDetected: "={encoding}" }[key] || ""),
+  };
+  vm.runInNewContext(["editingDialog", "editingButton", "getEncodingSample", "decodeWithChosenEncoding", "openEncodingSample", "decodeBuffer",
+    "countMatches", "scoreDecodedText", "decodeCandidate", "decodeBestJapaneseText", "looksLikeUtf16WithoutBom", "decodeMarkdownBuffer"]
+    .map(extractFunction).join("\n") + "\nthis.api = { getEncodingSample, openEncodingSample };", sampleContext);
+  const { getEncodingSample, openEncodingSample } = sampleContext.api;
+  const openSample = (state, requested) => {
+    const answer = openEncodingSample(state, requested);
+    const dialog = sampleContext.document.body.children.at(-1);
+    const [, body, message, actions] = dialog.children;
+    const [label, sample] = body.children;
+    return { answer, dialog, message, sample, select: label.children[1], warning: message.next, cancel: actions.children[0], reread: actions.children[1] };
+  };
+  const text = "# Notes\n" + "plain\n".repeat(30) + "日本語の行\n" + "続き\n".repeat(30);
+  const state = { buffer: new TextEncoder().encode(text).buffer, unsaved: false, bom: false };
+
+  const wrong = openSample(state, "iso-2022-jp");
+  const unreadable = new TextDecoder("iso-2022-jp").decode(state.buffer).split("\uFFFD").length - 1;
+  assert.ok(unreadable > 100);
+  assert.equal(wrong.message.textContent, "encodingUnreadable=" + unreadable, "the unreadable characters of the whole file are counted");
+  assert.match(wrong.sample.textContent, /\uFFFD/, "and the sample shows them");
+  assert.equal(sampleContext.focused, wrong.cancel, "the focus starts on Cancel");
+  assert.equal(wrong.warning.hidden, true, "no warning without unsaved edits");
+  wrong.select.value = "utf-8";
+  await wrong.select.fire("change");
+  assert.equal(wrong.message.textContent, "encodingUnreadable=0", "choosing another encoding in the window shows its sample");
+  const lines = wrong.sample.textContent.split("\n");
+  assert.equal(lines.length, 20, "the sample is short");
+  assert.equal(lines.indexOf("日本語の行"), 5, "and starts just above the first Japanese line");
+  assert.equal(wrong.sample.attributes["aria-label"], "encodingLabel: UTF-8");
+  await wrong.reread.fire("click");
+  assert.equal(await wrong.answer, "utf-8", "the answer is the encoding shown last");
+
+  const auto = openSample(state, "auto");
+  assert.equal(auto.message.textContent, "encodingDetected=UTF-8 · encodingUnreadable=0", "Auto names the detected encoding");
+  await auto.cancel.fire("click");
+  assert.equal(await auto.answer, "", "Cancel answers nothing");
+  const escaped = openSample(state, "shift_jis");
+  escaped.dialog.close();
+  assert.equal(await escaped.answer, "", "Esc closes the window and answers nothing");
+
+  const changing = openSample(state, "utf-8");
+  Object.assign(state, { buffer: new TextEncoder().encode("新しい中身").buffer, unsaved: true });
+  await changing.reread.fire("click");
+  assert.equal(changing.dialog.open, true, "a file that has changed meanwhile is shown first");
+  assert.equal(changing.sample.textContent, "新しい中身");
+  assert.equal(changing.warning.hidden, false, "with the warning about unsaved edits");
+  await changing.reread.fire("click");
+  assert.equal(await changing.answer, "utf-8");
+
+  // If the buffer disappears (e.g. Undo save back to an unsaved buffer) while the sample is open, close cleanly.
+  const vanished = openSample({ buffer: new TextEncoder().encode("abc").buffer, unsaved: false, bom: false }, "utf-8");
+  vanished.stateRef = null;
+  const vanishedState = { buffer: new TextEncoder().encode("abc").buffer, unsaved: false, bom: false };
+  const vanished2 = openSample(vanishedState, "utf-8");
+  vanishedState.buffer = null;
+  await vanished2.reread.fire("click");
+  assert.equal(vanished2.dialog.open, false, "sample closes cleanly when buffer vanishes");
+  assert.equal(await vanished2.answer, "", "vanished buffer answers nothing without throwing");
+  vanished.dialog.close();
+
+  assert.equal(getEncodingSample(""), "");
+  assert.equal(getEncodingSample("a\r\nb\rc"), "a\nb\nc", "a text without Japanese is shown from the top");
+  assert.equal(getEncodingSample("a\n".repeat(50) + "é\nb").split("\n")[5], "é", "or from its first letter outside ASCII");
+  const long = getEncodingSample("x".repeat(9000) + "日" + "y".repeat(900000));
+  assert.ok(long.length < 400 && long.includes("x日y"), "one very long line is cut around the first Japanese letter");
 }
 
 const literalCalls = new Set();
@@ -606,6 +948,143 @@ assert.match(html, /if \(!licenseTextsOverlay\.hidden\) \{ closeLicenseTextsDial
 assert.match(html, /if \(!aboutOverlay\.hidden\) \{ closeAboutDialog\(\); return; \}/);
 assert.match(html, /status\.noFilesMatchFilter/);
 assert.match(html, /const documentStates = new Map\(\)/, "document states are stored independently");
-assert.match(html, /const documentId = activeDocumentId;[\s\S]*const snapshot = \{[\s\S]*text: source\.value/, "save captures its target document before awaiting");
+assert.match(html, /async function saveFile\((?:(?!await )[\s\S])*const documentId = activeDocumentId;(?:(?!await )[\s\S])*const snapshot = getSaveSnapshot\(state\);/,
+  "save captures its target document before awaiting");
+assert.match(html, /function getSaveSnapshot\(state\) \{\s*const front = state\.id === activeDocumentId;[\s\S]*?text: front \? source\.value : state\.text,/,
+  "the document in front is read from the screen, any other from its own state");
+
+// Diff view: long documents, CRLF normalization, hidden toggling, omitted count, and custom inputs.
+{
+  class DiffEl {
+    constructor(tag) {
+      this.tag = tag;
+      this.children = [];
+      this.textContent = "";
+      this.className = "";
+      this.hidden = false;
+      this.focused = 0;
+      const set = new Set();
+      this.classList = {
+        add: (...names) => names.forEach(n => set.add(n)),
+        remove: (...names) => names.forEach(n => set.delete(n)),
+        contains: n => set.has(n),
+      };
+    }
+    replaceChildren(...items) { this.children = items; }
+    appendChild(item) { this.children.push(item); }
+    focus() { this.focused += 1; }
+  }
+  let lang = "en";
+  const diffCtx = {
+    Uint16Array, Math, Array, String,
+    get currentLang() { return lang; },
+    fileState: { hasContent: true, baselineText: "", unsaved: false, handle: {} },
+    source: { value: "" },
+    diffOverlay: new DiffEl("div"),
+    diffTitle: new DiffEl("h2"),
+    diffDiskLabel: new DiffEl("div"),
+    diffEditedLabel: new DiffEl("div"),
+    diffSummary: new DiffEl("div"),
+    diffBody: new DiffEl("div"),
+    diffDiskPre: new DiffEl("pre"),
+    diffEditedPre: new DiffEl("pre"),
+    diffEmpty: new DiffEl("div"),
+    diffCloseBtn: new DiffEl("button"),
+    document: { createElement: tag => new DiffEl(tag) },
+    closeCommandPalette: () => {},
+    closeRecentFiles: () => {},
+    t: (_g, key) => ({
+      diffTitle: lang === "ja" ? "未保存の変更" : "Unsaved changes",
+      diffDisk: lang === "ja" ? "保存時" : "Saved",
+      diffEdited: lang === "ja" ? "編集中" : "Current",
+      diffNoChanges: lang === "ja" ? "差分はありません" : "No differences",
+      diffSummary: "+{add} / ~{chg} / -{del}",
+      diffOmittedLines: lang === "ja" ? "ほか {count} 行は比べていません" : "{count} more lines were not compared",
+    })[key] || key,
+  };
+  diffCtx.diffOverlay.hidden = true;
+  const diffCode = ["lcsDiffLines", "renderDiffSide", "openDiffView", "closeDiffView"].map(extractFunction).join("\n");
+  vm.runInNewContext(`let currentDiffViewOptions = null;\n${diffCode}\nthis.api = { lcsDiffLines, openDiffView, closeDiffView, getOptions: () => currentDiffViewOptions };`, diffCtx);
+  const { lcsDiffLines, openDiffView, closeDiffView } = diffCtx.api;
+
+  // 1. 3,000-line document where only line 2,500 differs: that line must be highlighted.
+  const base3k = Array.from({ length: 3000 }, (_, i) => `line ${i + 1}`);
+  const edit3k = base3k.slice();
+  edit3k[2499] = "line 2500 edited";
+  diffCtx.fileState.baselineText = base3k.join("\n");
+  diffCtx.source.value = edit3k.join("\n");
+  openDiffView();
+  assert.equal(diffCtx.diffBody.hidden, false, "diff body is shown");
+  assert.equal(diffCtx.diffEmpty.hidden, true, "diff empty is hidden");
+  assert.equal(diffCtx.diffSummary.textContent, "+0 / ~1 / -0", "3,000-line doc detects edit at line 2,500");
+  assert.equal(diffCtx.diffDiskPre.children[2499].className, "diff-line-chg");
+  assert.equal(diffCtx.diffEditedPre.children[2499].className, "diff-line-chg");
+  assert.equal(diffCtx.diffEditedPre.children[2499].textContent, "line 2500 edited");
+
+  // 2. Opening with no differences, then editing 1 char and reopening must hide "No differences".
+  diffCtx.fileState.baselineText = "alpha\nbeta";
+  diffCtx.source.value = "alpha\nbeta";
+  openDiffView();
+  assert.equal(diffCtx.diffEmpty.hidden, false, "empty notice shown when identical");
+  assert.equal(diffCtx.diffBody.hidden, true, "diff body hidden when identical");
+  assert.equal(diffCtx.diffEmpty.textContent, "No differences");
+  diffCtx.source.value = "alpha\nbeta!";
+  openDiffView();
+  assert.equal(diffCtx.diffEmpty.hidden, true, "empty notice hidden once a difference exists");
+  assert.equal(diffCtx.diffBody.hidden, false, "diff body shown once a difference exists");
+  assert.equal(diffCtx.diffSummary.textContent, "+0 / ~1 / -0");
+
+  // 3. CRLF baseline vs LF source with identical text counts as no differences.
+  diffCtx.fileState.baselineText = "first\r\nsecond\r\nthird";
+  diffCtx.source.value = "first\nsecond\nthird";
+  openDiffView();
+  assert.equal(diffCtx.diffEmpty.hidden, false, "CRLF vs LF only is treated as no differences");
+  assert.equal(diffCtx.diffBody.hidden, true);
+  assert.equal(diffCtx.diffEmpty.textContent, "No differences");
+
+  // 4. More than 2,000 lines remaining after trimming prefix/suffix reports how many lines were not compared.
+  const leftWide = Array.from({ length: 2400 }, (_, i) => `L-${i}`);
+  const rightWide = Array.from({ length: 2400 }, (_, i) => `R-${i}`);
+  const wideOps = lcsDiffLines(leftWide, rightWide);
+  assert.ok(wideOps.some(op => op.type === "omitted" && op.count === 400), "reports 400 omitted lines");
+  diffCtx.fileState.baselineText = leftWide.join("\n");
+  diffCtx.source.value = rightWide.join("\n");
+  openDiffView();
+  assert.match(diffCtx.diffSummary.textContent, /400 more lines were not compared/);
+  assert.ok(diffCtx.diffDiskPre.children.some(el => el.textContent.includes("400 more lines were not compared")));
+
+  // 5. Custom left/right texts and labels stay intact when redrawn after a language change.
+  diffCtx.fileState.baselineText = "live baseline";
+  diffCtx.source.value = "live source";
+  const custom = {
+    leftText: "disk version\r\nline 2",
+    rightText: "my version\nline 2",
+    title: () => lang === "ja" ? "外部の変更との違い" : "External change diff",
+    leftLabel: () => lang === "ja" ? "ディスク" : "On disk",
+    rightLabel: () => lang === "ja" ? "自分" : "Yours",
+  };
+  openDiffView(custom);
+  assert.equal(diffCtx.diffTitle.textContent, "External change diff");
+  assert.equal(diffCtx.diffDiskLabel.textContent, "On disk");
+  assert.equal(diffCtx.diffEditedLabel.textContent, "Yours");
+  assert.equal(diffCtx.diffDiskPre.children[0].textContent, "disk version");
+  assert.equal(diffCtx.diffEditedPre.children[0].textContent, "my version");
+  lang = "ja";
+  openDiffView(diffCtx.api.getOptions());
+  assert.equal(diffCtx.diffTitle.textContent, "外部の変更との違い", "custom title follows language switch");
+  assert.equal(diffCtx.diffDiskLabel.textContent, "ディスク");
+  assert.equal(diffCtx.diffDiskPre.children[0].textContent, "disk version", "custom content is not replaced by live source");
+  closeDiffView();
+  assert.equal(diffCtx.api.getOptions(), null, "closing diff clears stored custom content");
+  // Passing an Event object directly must not bypass !fileState.hasContent or be stored as custom options.
+  diffCtx.Event = class FakeEvent {};
+  diffCtx.fileState.hasContent = false;
+  diffCtx.diffOverlay.hidden = true;
+  openDiffView(new diffCtx.Event());
+  assert.equal(diffCtx.diffOverlay.hidden, true, "Event passed to openDiffView does not open when no content");
+  assert.equal(diffCtx.api.getOptions(), null);
+  assert.match(html, /\.diff-body\[hidden\],\s*\.diff-empty\[hidden\]\s*\{\s*display:\s*none;\s*\}/, "CSS hides [hidden] diff panels");
+  assert.match(html, /if \(!diffOverlay\.hidden\) openDiffView\(currentDiffViewOptions\);/, "language change keeps current diff view content");
+}
 
 console.log("OK browser editor state contracts");

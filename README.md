@@ -56,11 +56,11 @@ The npm package is a small launcher that bundles the browser edition only. The W
 ## Why you might like it
 
 - **No build, no install.** The browser edition is a single HTML file you open directly. The Windows desktop edition installs from the Microsoft Store, or runs as a portable `.exe` you can drop on a USB stick.
-- **Your files stay yours.** File content is never uploaded anywhere. Save writes back to the original file on your disk.
+- **Your files stay yours.** File content is never uploaded anywhere. Save writes back to the original file on your disk. Backup copies of unsaved text and the list of documents you had open stay on this computer only; you can turn this off in Settings.
 - **Preview matches what you write.** Live preview updates as you type, with synced left/right scrolling.
 - **Math formulas render in the preview.** Write TeX as `$...$` for inline math and `$$...$$` for display math.
 - **Folder browsing.** Point it at a folder once and pick from a left-side tree — handy for note collections or docs trees.
-- **Navigate and focus quickly.** Command palette (`Ctrl/Cmd+K`), heading outline panel, distraction-free Zen mode, recent files list, and an unsaved-changes diff view.
+- **Navigate and focus quickly.** Command palette (`Ctrl/Cmd+K`), heading outline panel, distraction-free Focus mode, recent files list, and an unsaved-changes diff view.
 - **Writing stats at a glance.** The status bar shows character / word counts and estimated reading time, and the toolbar shows the current file name and full path, each with one-click copy.
 - **Readable defaults.** Dark/blue/light themes tuned for headings, tables, quotes, and syntax-highlighted code blocks. Adjustable font size.
 - **UI in 13 languages.** English, 日本語, 简体中文, 繁體中文, Español, Deutsch, 한국어, Português (Brasil), Русский, Tiếng Việt, Français, Italiano, Bahasa Indonesia.
@@ -91,18 +91,52 @@ flowchart LR
     C -.live update.-> D
 ```
 
-Edits on the left source pane update the right preview pane in real time. `Save (Overwrite)` writes back to the original file. You can also open a single file without choosing a folder.
+Edits on the left source pane update the right preview pane in real time. `Save (Overwrite)` writes back to the original file without asking, and the left end of the status bar shows `● Unsaved` or the time you saved. The app still stops and asks when saving would lose characters, and it does not overwrite a file that another app has changed. When you return to the app after another app changes a document you have not edited, the new content is loaded in place with a button to restore or view the previous text; if you also have unsaved edits, a notice lets you view the differences, use the new content, save yours as a copy, or (after trying to save) overwrite with your text. `Undo save` next to that time puts the file back to how it was before the last save and keeps the text on screen. You can also open a single file without choosing a folder.
 
-In edit mode, use `Ctrl/Cmd+F` to open the floating find bar and `Ctrl/Cmd+H` or `Ctrl/Cmd+R` to expand replace controls. `Enter` moves to the next match, `Shift+Enter` moves to the previous match, and `Esc` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. `(?<=foo)bar`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
+Use `Ctrl/Cmd+F` (or the find button in the active pane header) to open the find bar at the top of the visible pane — whether in edit mode, read-only mode, or preview-only view. In edit mode with the source pane visible, `Ctrl/Cmd+H` or `Ctrl/Cmd+R` also expands replace controls. `Enter` moves to the next match, `Shift+Enter` moves to the previous match, and `Esc` closes the bar. The find bar supports case-sensitive, whole-word, and regular-expression search. Note: in regular-expression replace, lookbehind/lookahead assertions that rely on surrounding text (e.g. `(?<=foo)bar`) may not replace correctly, because the replacement is applied to each matched substring rather than the full document.
+
+In edit mode, `Tab` indents and `Shift+Tab` takes the indent back. On a list item, or with text selected, whole lines move by one level. Elsewhere `Tab` inserts two spaces, or a tab character in `.tsv` files and in files already indented with tabs. To leave the text with the keyboard, press `Esc` and then `Tab`.
+
+If a document opens with garbled text, choose another encoding in the status bar. A window shows how the text reads in that encoding and how many characters cannot be read. The document stays as it is until you press `Re-read with this encoding`.
 
 MathJax renders TeX math in the Markdown preview. Write inline math as `$...$` and display math as `$$...$$`. Prices such as `$5 and $10` stay plain text, `\$` always shows a dollar sign, and code spans and code blocks stay literal. Turn off the Math typesetting setting to show the TeX source as text.
 
-Press `Ctrl/Cmd+K` (or `Ctrl/Cmd+Shift+P`) to open the command palette and run most editor actions from the keyboard. Zen mode hides the surrounding panels so you can focus on writing; press `Esc` to exit.
+Press `Ctrl/Cmd+K` (or `Ctrl/Cmd+Shift+P`) to open the command palette and run most editor actions from the keyboard. Focus mode hides the surrounding panels so you can focus on writing; click `Exit focus mode (Esc)` or press `Esc` to return.
 Click the percentage button (100%) in the source or preview header to open − / Reset to 100% / + controls. Ctrl + scroll over either pane also changes its text size in 10 percentage point steps (50–200%). Scroll up to enlarge and down to shrink. Ctrl+0 resets the last pointed-to or focused pane to 100%. The current percentage stays visible in the header. Pane zoom lasts until the app is reloaded; the App font size setting controls the whole interface and is the 100% baseline.
 
-Open documents are listed as tabs above the editor. Click a tab to switch. Each document keeps its own text, undo history, cursor position, encoding, BOM, line ending and read-only state, so switching tabs never mixes one document's settings into another. `+` opens a new untitled tab. `New` creates a file in the opened folder when a folder is open, and otherwise opens an untitled tab; either way it no longer replaces what you are currently editing. A tab with unsaved changes is marked, and closing it asks whether to save, discard, or go back. Closing the window asks the same for each unsaved document in turn, and cancelling any one of them stops the exit.
+Open documents are listed as tabs above the editor. Click a tab to switch. Each document keeps its own text, undo history, cursor position, encoding, BOM, line ending and read-only state, so switching tabs never mixes one document's settings into another. `+` opens a new untitled tab (or switches to an untouched empty untitled tab if one is already open). `New` creates a file in the opened folder when a folder is open, and otherwise opens or reuses an empty untitled tab; either way it no longer replaces what you are currently editing. A tab with unsaved changes is marked, and closing it asks whether to save, discard, or go back. Closing the window asks the same for each unsaved document in turn, and cancelling any one of them stops the exit.
 
 Right-clicking a tab, or an empty area of the tab row, opens a context menu for creating a new tab, closing tabs (this one, others, or those to the right), and copying the file name or path. The desktop app also adds an item there to open the file's folder in Explorer.
+
+## Keyboard Shortcuts
+
+Press `F1` (or choose `Keyboard shortcuts` in the command palette) to view this list inside the app. Shortcuts marked **Windows desktop only** are reserved by normal browser tabs.
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl/Cmd+K / Ctrl/Cmd+Shift+P` | Command palette |
+| `F1` | Keyboard shortcuts |
+| `F6` | Move focus to next pane |
+| `Shift+F6` | Move focus to previous pane |
+| `Ctrl/Cmd+S` | Save |
+| `Ctrl/Cmd+Shift+S` | Save as |
+| `Ctrl/Cmd+P` | Print / PDF |
+| `Ctrl/Cmd+F` | Find |
+| `Ctrl/Cmd+H / Ctrl/Cmd+R` | Replace |
+| `Enter` | Next match (in find bar) |
+| `Shift+Enter` | Previous match (in find bar) |
+| `Ctrl/Cmd+Z` | Undo (in editor) |
+| `Ctrl/Cmd+Y / Ctrl/Cmd+Shift+Z` | Redo (in editor) |
+| `Tab` | Indent (in editor) |
+| `Shift+Tab` | Outdent (in editor) |
+| `Esc → Tab` | Leave editor with keyboard |
+| `Ctrl+0` | Reset pane text size to 100% |
+| `Ctrl/Cmd+W` | Close this tab *(Windows desktop only)* |
+| `Ctrl/Cmd+PageUp / PageDown` | Switch open document tabs *(Windows desktop only)* |
+| `F2` | Rename focused item (in folder list) |
+| `Ctrl/Cmd+C` | Copy focused item (in folder list) |
+| `Ctrl/Cmd+V` | Paste copied item (in folder list) |
+| `Esc` | Close topmost dialog, menu, bar, or focus mode |
 
 ## Use in the Browser
 
@@ -116,6 +150,8 @@ The standalone HTML is completely self-contained: `marked`, `DOMPurify`, `encodi
 1. Download `offline-md-editor-viewer.html` (or extract it from the browser ZIP) and open it in Google Chrome (double-click or drag & drop onto Chrome)
 2. Load a `.md` file (drag & drop or file picker)
 3. Edit on the left, then click `Save (Overwrite)`
+
+To save under another name, use `Save As`. If you choose another file that already has content, the browser empties that file before the app can read it, so its earlier content is not kept.
 
 > **If you cloned the repository:** Open `apps/browser/offline-md-editor-viewer.html` and keep `apps/browser/lib/` next to it. The source HTML loads its bundled libraries from that folder; removing `lib/` will break Markdown rendering and math typesetting. Note that the "Show full license texts" link in About shows empty content in the source version — full license texts are only embedded in release builds. Use the `LICENSES/` directory directly for license files.
 
@@ -135,7 +171,7 @@ The exe is portable: no installation required, and it runs from a USB drive. The
 - Double-click `offline-md-editor-viewer.exe` to launch (no installation required)
 - Open a file or folder from the toolbar, then edit and save
 
-Folder access is smoother than the browser edition: the last folder path is remembered and reopened without re-prompting. If you do not need to carry settings over, the exe works by itself. On first launch, an `offline-md-editor-viewer-userdata/` directory is created next to the exe for WebView2 user data. To carry settings to another PC or USB drive, move the exe and `offline-md-editor-viewer-userdata/` together. Unsigned executables may show a SmartScreen warning on first launch.
+Folder access is smoother than the browser edition: the last folder path is remembered and reopened without re-prompting, and `Reopen last session` restores your previous tabs, cursor, and scroll position without permission prompts. If you do not need to carry settings over, the exe works by itself. On first launch, an `offline-md-editor-viewer-userdata/` directory is created next to the exe for WebView2 user data. To carry settings to another PC or USB drive, move the exe and `offline-md-editor-viewer-userdata/` together. Unsigned executables may show a SmartScreen warning on first launch.
 
 There are no plans for a macOS desktop package, so please use the browser edition on macOS. A Linux desktop package is under consideration; use the browser edition on Linux in the meantime.
 
@@ -245,7 +281,11 @@ The app remembers some preferences in your browser's local storage so you don't 
 - Math typesetting in the preview (on by default; turn it off to show TeX as text)
 - File list sort order and tool-row visibility
 - Card (file list / source / preview) visibility and width
-- Recent files list and outline panel visibility
+- Outline panel visibility
+- Recent files list, backup copies of unsaved text, and last open tabs (stored in IndexedDB; up to 3 recent window sessions are kept so `Reopen last session` can restore your previous folder, tabs, and reading position). Backup copies hold the document text itself and are removed when you save, choose "Discard and close", turn off "Remember drafts and open documents" in Settings, use "Clear now", or after 30 days. When served from a web server, other pages on the same origin can read this storage; in Chrome, even when opened as a local HTML file (`file://`), other local HTML files opened in the same browser profile can read it. In the Windows desktop edition, this data stays inside `offline-md-editor-viewer-userdata`.
+- Print settings (color, dark page, text size) and the preview reading layout
+- Heading bookmarks (stored in IndexedDB)
+- Earlier versions of the documents whose save history you turned on. This is the document text itself, stored in IndexedDB and removed after 7 days, when the app next starts; to delete it sooner, use "Delete this file’s history" in the save history window. Reset settings does not remove it.
 - Last opened folder handle (stored in IndexedDB; permission may still be re-prompted on next use)
 
 These values stay on the device and browser profile where you set them. They are not synced across devices or browsers. They are cleared if you clear site data, use a private/incognito window, or switch browsers.
@@ -254,7 +294,8 @@ These values stay on the device and browser profile where you set them. They are
 
 - Tested browser edition target: latest stable Google Chrome
 - In Chrome, File System Access API is available by default, so `Save (Overwrite)`, folder picker, and overwrite access usually work without additional setup
-- Other browsers are not release-tested; viewing/editing/preview may work, but local overwrite save and folder access may be unavailable
+- Where the browser cannot write to your files (Firefox and Safari, or a page served over `http://` from another computer), `Save` becomes `Download`: the edited document is downloaded with the encoding, BOM and line endings you chose, and the original file stays as it is. The page cannot tell whether a download was received, so the document still counts as unsaved
+- Other browsers are not release-tested; viewing/editing/preview may work, but folder access may be unavailable
 - The Windows desktop app does not run in a regular browser; it runs on the Chromium-based Microsoft Edge WebView2 Runtime. Windows 11 usually includes it, but some environments may require installing WebView2 Runtime.
 
 ## Limitations
@@ -264,6 +305,8 @@ These values stay on the device and browser profile where you set them. They are
 - Left/right scroll sync is ratio-based, so exact alignment is not guaranteed
 - Folder listing requires explicit browser permission. In Chrome, this uses the standard File System Access API; other browsers may not provide the same local folder access.
 - In the browser edition, folders such as Desktop, Documents, and Downloads may be blocked if the browser treats them as protected or special locations, even after the user selects them.
+- In documents over 300,000 characters total, wrapped line numbers may drift from their lines.
+- Local images in Markdown (PNG, JPEG, GIF, and WebP) display in the preview when the document's folder is opened (in the Windows desktop edition, images in the same folder also display when opening a single file). When an image cannot be loaded, an inline placeholder explains the reason and offers an `Open folder` button when needed. Inline base64 data-URL images are excluded from the single-line preview pause limit up to 8,000,000 characters total; beyond that, the document text is still rendered without the inline images.
 
 ## License
 

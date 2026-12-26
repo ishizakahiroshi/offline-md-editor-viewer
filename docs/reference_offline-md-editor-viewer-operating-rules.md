@@ -1,6 +1,6 @@
 # offline-md-editor-viewer の製品・配布ルール
 
-> 最終更新: 2026-12-18(金) 08:26:40
+> 最終更新: 2026-12-25(金) 21:35:00
 
 `CLAUDE.md` から降格した、ブラウザ版・Tauri 版・配布物で共有する規約の正本。実装の詳細はコードと CI の検査へ委ね、ここでは判断の境界だけを固定する。
 
@@ -15,6 +15,7 @@
 
 - Browser の全量ファイル読み込み（開く・読む経路）は Desktop と同じ 64 MiB 上限を、`arrayBuffer()` より前に検査する。ツリーの移動・コピー・名前変更・外部ドロップは中身を読まないので、`arrayBuffer()` を使わず `File`（Blob）をそのまま writable へ渡す。
 - Browser の `localStorage` 操作は `safeLocalStorageGet` / `safeLocalStorageSet` / `safeLocalStorageRemove` 経由に限定し、既存のキー接頭辞・JSON 形式を変えない。
+- 最近のファイル・書きかけの控え・前回の続き用の IndexedDB は `offline-md-editor-recovery`（版 1、棚は `recent`・`drafts`・`sessions`、`schema: 1` 以外は消さずに無視）として分離し、既存の `offline_md_editor_viewer_directory` / `offline-md-editor-versions` の版は上げない。
 - ファイル・フォルダ機能の変更は Browser / Tauri の backend、state、context menu、keyboard shortcut、README 英日、HTML 内蔵英日を一組で確認する。
 - この領域を変更したら `node scripts/ci/check-browser-runtime-safety.mjs` を更新・実行する。
 

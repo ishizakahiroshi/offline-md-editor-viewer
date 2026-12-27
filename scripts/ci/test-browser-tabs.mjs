@@ -213,7 +213,8 @@ window.addEventListener("load", () => {
   }, 80);
 });
 </script>`;
-  let patchedHtml = html;
+  let patchedHtml = html.replace("async function restoreRecoveryDraft(",
+    "window.__restoreDraft = restoreRecoveryDraft;\n$&");
   if (headScript) {
     patchedHtml = patchedHtml.replace("<head>", `<head><script>${headScript}</script>`);
   }
@@ -282,6 +283,63 @@ const mockFileOpenerHeadScript = `
 `;
 
 try {
+  const delayed = runChromiumScenario("close-while-reading", async () => {
+    const src = document.getElementById("source");
+    const tick = () => new Promise(resolve => setTimeout(resolve, 25));
+    async function startRead(name) {
+      const handle = window.__MAKE_HANDLE__(name, "disk");
+      const file = await handle.getFile();
+      let release;
+      handle.getFile = async () => {
+        handle.getFile = async () => file;
+        return { ...file, arrayBuffer: () => new Promise(resolve => {
+          release = () => resolve(file.arrayBuffer());
+        }) };
+      };
+      window.__NEXT_FILES__.push([handle]);
+      document.getElementById("openBtn").click();
+      await tick();
+      if (!release) throw new Error("read did not start");
+      return { handle, release };
+    }
+    const first = await startRead("late.md");
+    document.querySelector(".document-tab.is-active .document-tab-close").click();
+    await tick();
+    if (src.readOnly || src.disabled) throw new Error("editor is not writable");
+    const input = inputType => src.dispatchEvent(new InputEvent("beforeinput", { inputType, cancelable: true }));
+    input("insertText");
+    src.value = "draft";
+    src.dispatchEvent(new Event("input", { bubbles: true }));
+    first.release();
+    await tick();
+    const values = [src.value];
+    input("historyUndo");
+    values.push(src.value);
+    input("historyRedo");
+    values.push(src.value);
+    const other = () => document.querySelector(".document-tab:not(.is-active) .document-tab-select");
+    if (other()) {
+      other().click();
+      values.push(src.value);
+      other().click();
+      values.push(src.value);
+    }
+    const next = await startRead("restore.md");
+    await window.__restoreDraft({ id: "test", fileName: next.handle.name, fileHandle: next.handle, text: "restored" });
+    next.release();
+    await tick();
+    const restored = src.value;
+    const same = window.__MAKE_HANDLE__("same.md", "text");
+    window.__NEXT_FILES__.push([same], [same]);
+    document.getElementById("openBtn").click();
+    document.getElementById("openBtn").click();
+    await tick();
+    const tabs = [...document.querySelectorAll("#documentTabs .document-tab-name")];
+    const count = name => tabs.filter(tab => tab.textContent === name).length;
+    return [values, restored, count("restore.md"), count("same.md")];
+  }, { headScript: mockFileOpenerHeadScript });
+  assert.deepEqual(delayed, [["draft", "", "draft", "disk", "draft"], "restored", 1, 1]);
+
   // Scenario A: Repeated New reuse, typed untitled spawns 2nd, cleared named & 0-byte files spawn new untitled, mid-load New keeps typed text
   const untitledResults = runChromiumScenario(
     "untitled-reuse-and-mid-load",

@@ -2175,7 +2175,7 @@ assert.match(
 
   // In-memory browser directory & file handles where separate handle wrappers can refer to the
   // same underlying entry (id) and removing an entry invalidates old handles (NotFoundError).
-  const makeBrowserFs = () => {
+  const makeBrowserFs = (afterWrite, beforeRemove, beforeCreate) => {
     let nextId = 1;
     const makeDir = (name) => {
       const id = nextId++;
@@ -2198,6 +2198,7 @@ assert.match(
         isSameEntry: async other => !!other && other._id === id,
         resolve: async other => other ? resolveInDir(dirSelf, other._id) : null,
         getFileHandle: async (childName, { create = false } = {}) => {
+          if (create) beforeCreate?.(dirSelf, childName);
           const item = entries.get(childName);
           if (item) {
             if (item.kind !== "file") {
@@ -2227,8 +2228,13 @@ assert.match(
           entries.set(childName, dirObj);
           return dirObj.wrap();
         },
-        removeEntry: async (childName) => {
+        async *values() {
+          for (const item of [...entries.values()]) yield item.wrap();
+        },
+        removeEntry: async (childName, { recursive = false } = {}) => {
           const item = entries.get(childName);
+          beforeRemove?.(childName);
+          if (!recursive && item?.entries?.size) throw new Error("not empty");
           if (!item) {
             const err = new Error("not found"); err.name = "NotFoundError"; throw err;
           }
@@ -2251,7 +2257,8 @@ assert.match(
             }
             return {
               size: record.data.byteLength,
-              lastModified: Date.now(),
+              slice: (start, end) => new Blob([record.data.slice(start, end)]),
+              lastModified: 1,
               arrayBuffer: async () => record.data.slice().buffer,
               stream: () => ({ pipeTo: async (dest) => { await dest.write(record.data.slice()); await dest.close(); } }),
             };
@@ -2267,7 +2274,7 @@ assert.match(
                 else if (chunk && typeof chunk.arrayBuffer === "function") next = new Uint8Array(await chunk.arrayBuffer());
                 else if (chunk instanceof ArrayBuffer) next = new Uint8Array(chunk.slice(0));
               },
-              close: async () => { record.data = next; },
+              close: async () => { record.data = next; afterWrite?.(record); },
               abort: async () => {},
             };
           },
@@ -2377,48 +2384,6 @@ assert.match(
     appendMovedTreeNode: (target, node) => { if (target) target.children.push(node); else ctx.dirState.files.push(node); },
     hasLoadedTargetNameCollision: () => false,
     isValidRenameTarget: () => true,
-    webDirectoryEntryExists: async (parent, name) => {
-      try { await parent.getFileHandle(name, { create: false }); return true; } catch (_e) {}
-      try { await parent.getDirectoryHandle(name, { create: false }); return true; } catch (_e) {}
-      return false;
-    },
-    copyFileHandleToDirectory: async (srcHandle, targetDir, name) => {
-      const data = await (await srcHandle.getFile()).arrayBuffer();
-      const dest = await targetDir.getFileHandle(name, { create: true });
-      const w = await dest.createWritable();
-      await w.write(data);
-      await w.close();
-      return dest;
-    },
-    copyDirectoryHandleToDirectory: async (srcDirHandle, targetParent, name) => {
-      const findDir = (node, id) => {
-        if (node._id === id) return node;
-        for (const item of node.entries.values()) {
-          if (item.kind === "dir") {
-            const found = findDir(item, id);
-            if (found) return found;
-          }
-        }
-        return null;
-      };
-      const copyTree = async (srcObj, destHandle) => {
-        for (const [childName, item] of srcObj.entries.entries()) {
-          if (item.kind === "dir") {
-            const sub = await destHandle.getDirectoryHandle(childName, { create: true });
-            await copyTree(item, sub);
-          } else {
-            const fh = await destHandle.getFileHandle(childName, { create: true });
-            const w = await fh.createWritable();
-            await w.write(item.data.slice());
-            await w.close();
-          }
-        }
-      };
-      const srcObj = findDir(root, srcDirHandle._id);
-      const created = await targetParent.getDirectoryHandle(name, { create: true });
-      if (srcObj) await copyTree(srcObj, created);
-      return created;
-    },
     window: { showSaveFilePicker: async () => otherFile.wrap() },
     getSuggestedSaveName: () => "other.md",
     refillPickedFile: async () => {},
@@ -2433,10 +2398,104 @@ assert.match(
     "applyMovedBrowserFileMatches", "collectMovedBrowserDirMatches", "applyMovedBrowserDirMatches",
     "isPathInsideDirectory", "getNodeParentPath", "getNestedFileHandle",
     "isMoveIntoInvalidTarget", "updateWebMovedNode", "updateActiveMovedEntry",
+    "webDirectoryEntryExists", "resolveUniqueWebName", "copyFileHandleToDirectory",
+    "copyDirectoryContents", "copyDirectoryHandleToDirectory",
     "refreshMovedBrowserDocumentHandles", "fsRenameEntry", "fsMoveEntry",
     "renameDirectoryEntry", "moveDirectoryEntry",
   ]) {
     vm.runInContext(extractFunction(name), ctx);
+  }
+
+  for (const race of ["single", "child", "empty", "subdir", "failure"]) {
+    const parent = makeBrowserFs(file => {
+      if (file.name !== "first") return;
+      const copy = target.entries.get("folder");
+      if (race === "empty") copy.addFile("note", "");
+      if (race === "subdir") copy.addDir("nested").addFile("extra", "external");
+      if (race === "failure") copy.addFile("extra", "external");
+    }, null, (dir, name) => {
+      if (name !== "note") return;
+      if (race === "failure") throw new Error("fixture copy failure");
+      if (race === "single" || race === "child") dir.addFile(name, "external");
+    });
+    const target = parent.addDir("target");
+    const single = race === "single";
+    const folder = single ? parent : parent.addDir("folder");
+    if (!single) folder.addFile("first", "keep");
+    const nested = race === "subdir" ? folder.addDir("nested") : folder;
+    const note = nested.addFile("note", "source");
+    const entry = single
+      ? { kind: "file", name: "note", fileHandle: note.wrap() }
+      : { kind: "dir", name: "folder", directoryHandle: folder.wrap() };
+    const expected = race === "failure" ? /fixture copy failure/
+      : race === "empty" || race === "subdir" ? /moveExists/ : { code: "FILE_CHANGED" };
+    await assert.rejects(ctx.fsMoveEntry({ ...entry, parentDirectoryHandle: parent.wrap() },
+      { directoryHandle: target.wrap() }), expected);
+    if (!single) {
+      assert.equal(parent.entries.get("folder"), folder);
+      assert.equal(dec(folder.entries.get("first").data), "keep");
+    }
+    if (race === "subdir") assert.equal(folder.entries.get("nested"), nested);
+    assert.equal(dec(nested.entries.get("note").data), "source");
+    const copy = single ? target : target.entries.get("folder");
+    if (!single) assert.equal(dec(copy.entries.get("first").data), "keep");
+    const dest = race === "subdir" ? copy.entries.get("nested") : copy;
+    const kept = race === "subdir" || race === "failure" ? "extra" : "note";
+    assert.equal(dec(dest.entries.get(kept).data), race === "empty" ? "" : "external");
+    if (race === "subdir") assert.equal(dest.entries.has("note"), false);
+  }
+
+  for (const change of ["add", "edit", "replace", "single", "destination", "late"]) {
+    const parent = makeBrowserFs(file => {
+      if (file.name !== "note") return;
+      if (change === "add") folder.addFile("extra", "new");
+      if (change === "replace") folder.addFile("note", "old");
+      if (change === "edit" || change === "single") note.data = enc("new");
+      if (change === "destination") file.data = enc("new");
+    }, name => {
+      if (change === "late" && name === "folder") folder.addFile("extra", "new");
+    });
+    const target = parent.addDir("target");
+    const single = change === "single";
+    const folder = single ? parent : parent.addDir("folder");
+    const first = folder.addFile("first", "keep");
+    const note = folder.addFile("note", "old");
+    const entry = single
+      ? { kind: "file", name: "note", fileHandle: note.wrap() }
+      : { kind: "dir", name: "folder", directoryHandle: folder.wrap() };
+    await assert.rejects(ctx.fsMoveEntry({ ...entry, parentDirectoryHandle: parent.wrap() },
+      { directoryHandle: target.wrap() }), change);
+    const copy = single ? target : target.entries.get("folder");
+    assert.equal(dec(copy.entries.get("note").data), change === "destination" ? "new" : "old");
+    if (!single) assert.equal(parent.entries.get("folder"), folder);
+    if (change === "add" || change === "late") assert.equal(dec(folder.entries.get("extra").data), "new");
+    if (change !== "late") {
+      assert.equal(folder.entries.get("first"), first);
+      const edited = change === "edit" || change === "single";
+      assert.equal(dec(folder.entries.get("note").data), edited ? "new" : "old");
+    }
+  }
+
+  // An edit can keep both size and timestamp while the final handles are being checked.
+  for (const changed of ["source", "destination"]) {
+    const parent = makeBrowserFs();
+    const target = parent.addDir("target");
+    const note = parent.addFile("note", "old");
+    const source = note.wrap();
+    const sameEntry = source.isSameEntry;
+    let checks = 0;
+    source.isSameEntry = async other => {
+      if (++checks === 3) {
+        const edited = changed === "source" ? note : target.entries.get("note");
+        edited.data = enc("new");
+      }
+      return sameEntry(other);
+    };
+    await assert.rejects(ctx.fsMoveEntry({
+      kind: "file", name: "note", fileHandle: source, parentDirectoryHandle: parent.wrap(),
+    }, { directoryHandle: target.wrap() }), /Move interrupted/);
+    assert.equal(dec(parent.entries.get("note").data), changed === "source" ? "new" : "old");
+    assert.equal(dec(target.entries.get("note").data), changed === "destination" ? "new" : "old");
   }
 
   // 1. Rename a file whose tree handle differs from the open document's handle (e.g., after rescan).

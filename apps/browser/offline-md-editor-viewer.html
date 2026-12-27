@@ -16441,43 +16441,44 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const intentEpochAtStart = options.intentEpochAtStart !== undefined
           ? options.intentEpochAtStart
           : (typeof userTabIntentEpoch === "number" ? userTabIntentEpoch : 0);
-        const existing = await findDocumentForIdentity({
-          tauriPath: options.tauriPath || "",
-          fileHandle: options.fileHandle || null,
-        });
-        if (existing) {
+        // A pending read must never become the editor, a close fallback or a draft target.
+        let existing = await findDocumentForIdentity(options);
+        let loaded;
+        if (!existing || existing.closed) {
+          loaded = await options.load();
+          // An open or restore can finish during the read or even during isSameEntry().
+          let nextId;
+          do {
+            nextId = nextDocumentId;
+            existing = await findDocumentForIdentity(options);
+          } while ((!existing || existing.closed) && nextId !== nextDocumentId);
+        }
+        const sameIntent = typeof userTabIntentEpoch !== "number" || userTabIntentEpoch === intentEpochAtStart;
+        const activate = options.activate !== false && activeDocumentId === activeAtStart && sameIntent;
+        if (existing && !existing.closed) {
           updateDocumentDirectoryMetadata(existing, metadata);
-          if (options.activate !== false) selectDocumentTab(existing.id, { focus: false });
+          if (activate) selectDocumentTab(existing.id, { focus: false });
           if (typeof rememberDocumentAsRecent === "function") Promise.resolve(rememberDocumentAsRecent(existing)).catch(() => {});
           if (typeof scheduleSessionSave === "function") scheduleSessionSave();
           if (options.statusMessage) setStatus(options.statusMessage, options.statusIsError || false);
           return existing;
         }
 
-        const state = addDocumentState({
-          name: fileName,
-          loading: true,
-          ...metadata,
-        });
-        const token = beginFileLoad(state.id);
+        const state = addDocumentState({ name: fileName, ...metadata });
         try {
-          const loaded = await options.load();
-          if (!isFileLoadCurrent(token)) return null;
-          state.loading = false;
           const applied = applyLoadedContent(fileName, loaded, options.fileHandle || null, {
             viewModeKey: options.viewModeKey !== undefined ? options.viewModeKey : fileName,
             documentId: state.id,
           });
-          if (!applied || !isFileLoadCurrent(token)) {
+          if (!applied) {
             closeDocumentState(state.id);
-            if (!applied && loaded && isBinaryBuffer(loaded.buffer)) {
+            if (loaded && isBinaryBuffer(loaded.buffer)) {
               setStatus(t("status", "chooseMdOnly") + fileName, true);
             }
             return null;
           }
           updateDocumentDirectoryMetadata(state, metadata);
-          const sameIntent = (typeof userTabIntentEpoch !== "number" || userTabIntentEpoch === intentEpochAtStart);
-          if (options.activate !== false && activeDocumentId === activeAtStart && sameIntent) {
+          if (activate) {
             if (!activateDocumentState(state.id)) {
               closeDocumentState(state.id);
               return null;
@@ -20980,15 +20981,18 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
       }
 
       // Copy source file handle into targetParentHandle, auto-resolving name collisions.
-      async function copyFileHandleToDirectory(sourceHandle, targetParentHandle, name) {
-        const destName = await resolveUniqueWebName(targetParentHandle, name);
+      async function copyFileHandleToDirectory(sourceHandle, targetParentHandle, name, moving = false) {
+        const destName = moving ? name : await resolveUniqueWebName(targetParentHandle, name);
         // Pass the File (Blob) through so the writable streams it instead of
         // allocating the whole file; tree copies have no size limit.
         const sourceFile = await sourceHandle.getFile();
+        if (moving && await webDirectoryEntryExists(targetParentHandle, destName)) throw new Error(t("status", "moveExists"));
         const targetHandle = await targetParentHandle.getFileHandle(destName, { create: true });
         try {
-          await writeFileHandleBytes(targetHandle, sourceFile);
+          await writeFileHandleBytes(targetHandle, sourceFile, moving ? new ArrayBuffer(0) : undefined);
         } catch (err) {
+          // create:true can return a file created by somebody else.
+          if (moving) throw err;
           try {
             await targetParentHandle.removeEntry(destName);
           } catch (_cleanupErr) {
@@ -20999,28 +21003,35 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         return targetHandle;
       }
 
-      // Internal helper: copy directory contents into an already-created targetHandle (no collision check).
-      async function copyDirectoryContents(sourceHandle, targetHandle) {
+      // Only moves supply a list of copied entries. Never merge them into an existing tree.
+      async function copyDirectoryContents(sourceHandle, targetHandle, copied = null) {
         for await (const child of sourceHandle.values()) {
+          const childFile = child.kind === "file" ? await child.getFile() : null;
+          if (copied && await webDirectoryEntryExists(targetHandle, child.name)) throw new Error(t("status", "moveExists"));
           if (child.kind === "file") {
-            const childFile = await child.getFile();
             const childDest = await targetHandle.getFileHandle(child.name, { create: true });
-            await writeFileHandleBytes(childDest, childFile);
+            await writeFileHandleBytes(childDest, childFile, copied ? new ArrayBuffer(0) : undefined);
+            if (copied) copied.push({ source: child, target: childDest });
           } else if (child.kind === "directory") {
             const subDir = await targetHandle.getDirectoryHandle(child.name, { create: true });
-            await copyDirectoryContents(child, subDir);
+            const children = copied && [];
+            await copyDirectoryContents(child, subDir, children);
+            if (copied) copied.push({ source: child, target: subDir, children });
           }
         }
       }
 
       // Copy source directory handle into targetParentHandle, auto-resolving name collisions.
       // BUG-WEB-COPY-PARTIAL-001: 途中失敗時は dest を best-effort で掃除し、部分コピー残骸を残さない（Rust copy_dir_recursive と同方針）。
-      async function copyDirectoryHandleToDirectory(sourceHandle, targetParentHandle, name) {
-        const destName = await resolveUniqueWebName(targetParentHandle, name);
+      async function copyDirectoryHandleToDirectory(sourceHandle, targetParentHandle, name, copied = null) {
+        const destName = copied ? name : await resolveUniqueWebName(targetParentHandle, name);
+        if (copied && await webDirectoryEntryExists(targetParentHandle, destName)) throw new Error(t("status", "moveExists"));
         const targetHandle = await targetParentHandle.getDirectoryHandle(destName, { create: true });
         try {
-          await copyDirectoryContents(sourceHandle, targetHandle);
+          await copyDirectoryContents(sourceHandle, targetHandle, copied);
         } catch (err) {
+          // A partial move destination may already contain unrelated files.
+          if (copied) throw err;
           try {
             await targetParentHandle.removeEntry(destName, { recursive: true });
           } catch (_cleanupErr) { /* best-effort */ }
@@ -21440,16 +21451,63 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           return { tauriPath: movedPath };
         }
         const targetParentHandle = targetEntry ? targetEntry.directoryHandle : dirState.handle;
-        const sourceParentHandle = entry.parentDirectoryHandle;
-        let movedHandle;
-        if (entry.kind === "dir") {
-          movedHandle = await copyDirectoryHandleToDirectory(entry.directoryHandle, targetParentHandle, entry.name);
-          await sourceParentHandle.removeEntry(entry.name, { recursive: true });
-        } else {
-          movedHandle = await copyFileHandleToDirectory(entry.fileHandle, targetParentHandle, entry.name);
-          await sourceParentHandle.removeEntry(entry.name);
+        const source = entry.kind === "dir" ? entry.directoryHandle : entry.fileHandle;
+        const children = entry.kind === "dir" ? [] : null;
+        const target = children
+          ? await copyDirectoryHandleToDirectory(source, targetParentHandle, entry.name, children)
+          : await copyFileHandleToDirectory(source, targetParentHandle, entry.name, true);
+
+        const conflict = new Error("Move interrupted. Check both locations.");
+        async function compareContents([a, b]) {
+          if (a.size !== b.size) throw conflict;
+          const chunk = 1024 * 1024;
+          for (let i = 0; i < a.size; i += chunk) {
+            const bytes = await Promise.all([a, b].map(file => file.slice(i, i + chunk).arrayBuffer()));
+            if (!equalFileBytes(...bytes)) throw conflict;
+          }
         }
-        return { handle: movedHandle };
+        async function check(parent, dest, item, remove) {
+          const { source, target, children } = item;
+          const lookup = children ? "getDirectoryHandle" : "getFileHandle";
+          const verifyHandles = async () => {
+            if (!await isSameBrowserHandle(source, await parent[lookup](source.name)) ||
+                !await isSameBrowserHandle(target, await dest[lookup](target.name))) throw conflict;
+          };
+          await verifyHandles();
+          const readFiles = () => Promise.all([source.getFile(), target.getFile()]);
+          const files = children ? null : await readFiles();
+          if (children) {
+            for (const dir of [source, target]) {
+              let count = 0;
+              for await (const child of dir.values()) count++;
+              if (count !== children.length) throw conflict;
+            }
+            for (const child of children) await check(source, target, child, remove);
+          } else {
+            await compareContents(files);
+          }
+          if (remove) {
+            await verifyHandles();
+            if (files) {
+              const readUnchanged = async () => {
+                const latest = await readFiles();
+                if (latest.some((f, i) => f.size !== files[i].size || f.lastModified !== files[i].lastModified)) throw conflict;
+                return latest;
+              };
+              // Timestamps can be coarse. Compare the fresh snapshots after resolving both names.
+              await compareContents(await readUnchanged());
+              await verifyHandles();
+              await readUnchanged();
+            }
+            await parent.removeEntry(source.name);
+          }
+        }
+
+        // Check the entire copy before removing anything, then recheck each recorded entry.
+        const root = { source, target, children };
+        await check(entry.parentDirectoryHandle, targetParentHandle, root, false);
+        await check(entry.parentDirectoryHandle, targetParentHandle, root, true);
+        return { handle: target };
       }
 
       async function fsCreateDirectory(parentEntry, name) {
@@ -27229,10 +27287,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             if (!path) return;
             const intent = beginDirectoryStartupIntent("associated-file");
             try {
-              // C3: 読み込み世代は loadTauriFilePath -> openDocumentTab が対象文書ごとに
-              // 発番する。ここで beginFileLoad() を呼ぶと起動直後の無題タブに対する
-              // トークンになり、実際に開いた文書と対応しない。開いた文書がまだ生きて
-              // いるかで判定する。
+              // 読み込み完了後に登録された文書がまだ開いているかで判定する。
               const launched = await loadTauriFilePath(path, { beginIntent: false });
               if (!launched || !isDirectoryStartupIntentCurrent(intent)) return;
 

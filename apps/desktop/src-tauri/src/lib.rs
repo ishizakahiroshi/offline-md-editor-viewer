@@ -1215,17 +1215,28 @@ fn move_across_devices(
     destination: &Path,
     source_is_dir: bool,
 ) -> Result<(), String> {
+    move_across_devices_with(source, destination, source_is_dir, move_without_replace)
+}
+
+fn move_across_devices_with(
+    source: &Path,
+    destination: &Path,
+    source_is_dir: bool,
+    publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<(), String> {
     let parent = destination
         .parent()
         .ok_or_else(|| "Target path has no parent directory.".to_string())?;
     let temporary = unique_temp_sibling(parent).map_err(|err| err.to_string())?;
-    if source_is_dir {
-        copy_dir_recursive(source, &temporary, DirectoryCopyMode::Move)?;
+    move_stamp(source, source_is_dir).map_err(|err| err.to_string())?;
+    let copied = if source_is_dir {
+        copy_dir_recursive(source, &temporary, DirectoryCopyMode::Move)?
     } else {
         copy_file_no_replace(source, &temporary)?;
-    }
+        CopiedEntry::File
+    };
 
-    if let Err(err) = move_without_replace(&temporary, destination) {
+    if let Err(err) = publish(&temporary, destination) {
         remove_owned_path(&temporary, source_is_dir);
         if is_already_exists_error(&err) {
             return Err("ALREADY_EXISTS: An item with that name already exists.".to_string());
@@ -1233,14 +1244,12 @@ fn move_across_devices(
         return Err(format!("Could not finalize the moved item: {}", err));
     }
 
-    let remove_result = if source_is_dir {
-        fs::remove_dir_all(source)
-    } else {
-        fs::remove_file(source)
-    };
+    // Preflight the whole tree before deleting anything. Recheck each entry at removal.
+    let remove_result = check_move_copy(source, destination, &copied, false)
+        .and_then(|_| check_move_copy(source, destination, &copied, true));
     if let Err(err) = remove_result {
         return Err(format!(
-            "Copied to {} but failed to remove the original: {}. The complete copy is at the new location; the original may still exist.",
+            "Move stopped after copying to {}: {}. Check both locations.",
             path_to_string(destination),
             err
         ));
@@ -1609,12 +1618,112 @@ enum DirectoryCopyMode {
     Move,
 }
 
-fn copy_dir_recursive(src: &Path, dest: &Path, mode: DirectoryCopyMode) -> Result<(), String> {
+enum CopiedEntry {
+    File,
+    Directory(Vec<(std::ffi::OsString, CopiedEntry)>),
+}
+
+fn indirect_entry(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x0400 != 0 {
+            return true; // FILE_ATTRIBUTE_REPARSE_POINT
+        }
+    }
+    meta.file_type().is_symlink()
+}
+
+fn move_stamp(path: &Path, directory: bool) -> io::Result<(u64, Option<SystemTime>)> {
+    let meta = fs::symlink_metadata(path)?;
+    let expected = if directory {
+        meta.is_dir()
+    } else {
+        meta.is_file()
+    };
+    if !expected || indirect_entry(&meta) {
+        return Err(io::Error::other("Unexpected move entry type"));
+    }
+    Ok((meta.len(), meta.modified().ok()))
+}
+
+fn check_move_copy(
+    source: &Path,
+    destination: &Path,
+    copied: &CopiedEntry,
+    remove: bool,
+) -> io::Result<()> {
+    let conflict = || io::Error::other("Contents changed during move");
+    let directory = matches!(copied, CopiedEntry::Directory(_));
+    let original = move_stamp(source, directory)?;
+    let copy = move_stamp(destination, directory)?;
+    match copied {
+        CopiedEntry::Directory(children) => {
+            for path in [source, destination] {
+                let count = fs::read_dir(path)?.try_fold(0, |n, entry| entry.map(|_| n + 1))?;
+                if count != children.len() {
+                    return Err(conflict());
+                }
+            }
+            for (name, child) in children {
+                check_move_copy(&source.join(name), &destination.join(name), child, remove)?;
+            }
+            if remove {
+                move_stamp(destination, true)?;
+                move_stamp(source, true)?;
+                fs::remove_dir(source)?;
+            }
+        }
+        CopiedEntry::File => {
+            if original.0 != copy.0 {
+                return Err(conflict());
+            }
+            let mut options = fs::OpenOptions::new();
+            options.read(true);
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                options.share_mode(1 | 4); // Allow reads and deletion, deny writers during comparison.
+            }
+            let mut a = options.open(source)?;
+            let mut b = options.open(destination)?;
+            let mut left = vec![0; 65536];
+            let mut right = vec![0; left.len()];
+            loop {
+                let n = a.read(&mut left)?;
+                if n == 0 {
+                    if b.read(&mut right)? != 0 {
+                        return Err(conflict());
+                    }
+                    break;
+                }
+                b.read_exact(&mut right[..n])?;
+                if left[..n] != right[..n] {
+                    return Err(conflict());
+                }
+            }
+            if remove {
+                if move_stamp(destination, false)? != copy || move_stamp(source, false)? != original
+                {
+                    return Err(conflict());
+                }
+                fs::remove_file(source)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn copy_dir_recursive(
+    src: &Path,
+    dest: &Path,
+    mode: DirectoryCopyMode,
+) -> Result<CopiedEntry, String> {
     // The root is claimed with create_dir, so cleanup on failure can only remove a directory
     // created by this operation. No existing destination is ever replaced.
     fs::create_dir(dest).map_err(|err| err.to_string())?;
     match copy_dir_recursive_inner(src, dest, 0, mode) {
-        Ok(()) => Ok(()),
+        Ok(copied) => Ok(copied),
         Err(e) => {
             let _ = fs::remove_dir_all(dest);
             Err(e)
@@ -1627,7 +1736,8 @@ fn copy_dir_recursive_inner(
     dest: &Path,
     depth: usize,
     mode: DirectoryCopyMode,
-) -> Result<(), String> {
+) -> Result<CopiedEntry, String> {
+    let mut children = Vec::new();
     if depth > MAX_COPY_DEPTH {
         return Err("Directory tree is too deep to copy.".to_string());
     }
@@ -1636,14 +1746,7 @@ fn copy_dir_recursive_inner(
         let src_child = entry.path();
         // symlink を辿らず種別判定。symlink はコピー対象から除外（ループ・脱出防止）
         let meta = fs::symlink_metadata(&src_child).map_err(|err| err.to_string())?;
-        let indirect = meta.file_type().is_symlink();
-        #[cfg(windows)]
-        let indirect = {
-            use std::os::windows::fs::MetadataExt;
-            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-            indirect || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        };
-        if indirect {
+        if indirect_entry(&meta) {
             // A move will delete the source after copying. Never omit an entry in that case.
             if matches!(mode, DirectoryCopyMode::Move) {
                 return Err(
@@ -1654,14 +1757,21 @@ fn copy_dir_recursive_inner(
             continue;
         }
         let dest_child = dest.join(entry.file_name());
-        if meta.is_dir() {
+        let child = if meta.is_dir() {
             fs::create_dir(&dest_child).map_err(|err| err.to_string())?;
-            copy_dir_recursive_inner(&src_child, &dest_child, depth + 1, mode)?;
+            copy_dir_recursive_inner(&src_child, &dest_child, depth + 1, mode)?
         } else {
+            if matches!(mode, DirectoryCopyMode::Move) && !meta.is_file() {
+                return Err("Cannot move special files across drives.".to_string());
+            }
             copy_file_no_replace(&src_child, &dest_child)?;
+            CopiedEntry::File
+        };
+        if matches!(mode, DirectoryCopyMode::Move) {
+            children.push((entry.file_name(), child));
         }
     }
-    Ok(())
+    Ok(CopiedEntry::Directory(children))
 }
 
 #[tauri::command]
@@ -2347,6 +2457,49 @@ mod tests {
             mark
         )
         .is_err());
+    }
+
+    #[test]
+    fn cross_volume_move_keeps_changes_after_publication() {
+        for change in ["add", "edit", "single", "destination"] {
+            let root = test_directory("move-race");
+            let src = root.join("source");
+            let dst = root.join("moved");
+            let dir = change != "single";
+            if dir {
+                fs::create_dir_all(src.join("nested")).unwrap();
+                fs::write(src.join("first"), b"keep").unwrap();
+            }
+            let (note, copy) = if dir {
+                (src.join("nested/note"), dst.join("nested/note"))
+            } else {
+                (src.clone(), dst.clone())
+            };
+            fs::write(&note, b"old").unwrap();
+            let result = move_across_devices_with(&src, &dst, dir, |tmp, target| {
+                move_without_replace(tmp, target)?;
+                match change {
+                    "add" => fs::write(src.join("nested/extra"), b"new"),
+                    "destination" => fs::write(&copy, b"new"),
+                    _ => fs::write(&note, b"new"),
+                }
+            });
+            assert!(result.is_err());
+            if dir {
+                assert_eq!(fs::read(src.join("first")).unwrap(), b"keep");
+            }
+            if change == "add" {
+                assert_eq!(fs::read(src.join("nested/extra")).unwrap(), b"new");
+            }
+            let (original, moved) = match change {
+                "add" => (b"old", b"old"),
+                "destination" => (b"old", b"new"),
+                _ => (b"new", b"old"),
+            };
+            assert_eq!(fs::read(note).unwrap(), original);
+            assert_eq!(fs::read(copy).unwrap(), moved);
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

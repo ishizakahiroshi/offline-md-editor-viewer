@@ -71,11 +71,14 @@ assert.equal(loaded.buffer.byteLength, 4);
 
 // Tree move / copy / rename / external drop stream the File into the writable
 // instead of allocating it whole, so they need no size limit.
-for (const name of ["copyFileHandleToDirectory", "copyDirectoryContents", "copyWebkitEntryToHandle", "fsRenameEntry"]) {
+for (const name of ["copyFileHandleToDirectory", "copyDirectoryContents", "copyWebkitEntryToHandle", "fsMoveEntry", "fsRenameEntry"]) {
   const start = html.indexOf(`async function ${name}(`);
   assert.notEqual(start, -1, `missing tree function: ${name}`);
   const end = html.indexOf("\n      async function ", start + 1);
   assert.ok(!html.slice(start, end).includes(".arrayBuffer()"), `${name} must not read the whole file with arrayBuffer()`);
+  if (name === "fsMoveEntry" || name === "fsRenameEntry") {
+    assert.match(html.slice(start, end), /await removeVerifiedMoveSource\(/, `${name} must verify before removing`);
+  }
 }
 
 // Image maps: a click on <area href> is not an <a>, so it skipped the link handler and

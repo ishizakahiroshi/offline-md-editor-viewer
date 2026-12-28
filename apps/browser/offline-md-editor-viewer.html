@@ -16399,7 +16399,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           if (state.handle === fileHandle) return state;
           if (typeof state.handle.isSameEntry === "function") {
             try {
-              if (await state.handle.isSameEntry(fileHandle)) return state;
+              const handle = state.handle;
+              if (await handle.isSameEntry(fileHandle) && !state.closed && state.handle === handle) return state;
             } catch (_err) {
               // A stale browser handle is not an identity match.
             }
@@ -16452,6 +16453,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             nextId = nextDocumentId;
             existing = await findDocumentForIdentity(options);
           } while ((!existing || existing.closed) && nextId !== nextDocumentId);
+        }
+        // A tree rename can finish before this read registers a tab. Retry with the original focus intent.
+        const entry = options.directoryEntry;
+        if (entry && (options.tauriPath ? entry.tauriPath !== options.tauriPath : (entry.fileHandle || null) !== options.fileHandle)) {
+          return loadDirectoryEntry(entry, activeAtStart, intentEpochAtStart);
         }
         const sameIntent = typeof userTabIntentEpoch !== "number" || userTabIntentEpoch === intentEpochAtStart;
         const activate = options.activate !== false && activeDocumentId === activeAtStart && sameIntent;
@@ -17168,13 +17174,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         clearDocumentDraftTimers(state);
         if (state.closed || !state.unsaved || !state.hasContent) return false;
         if (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled()) return false;
-        if (!options.ignoreComposing && state.id === activeDocumentId && typeof sourceIsComposing !== "undefined" && sourceIsComposing) {
+        const composing = () => !options.ignoreComposing && state.id === activeDocumentId
+          && typeof sourceIsComposing !== "undefined" && sourceIsComposing;
+        if (composing()) {
           scheduleDocumentDraftSave(state);
           return false;
         }
         const docGen = state.draftGeneration || 0;
         const clearGen = draftClearGeneration;
-        const snapshot = captureDraftSnapshot(state);
+        const buffer = state.buffer;
         const baseDigest = await resolveDraftBaseDigest(state);
         const isStale = () => state.closed
           || !state.unsaved
@@ -17182,6 +17190,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           || clearGen !== draftClearGeneration
           || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled());
         if (isStale()) return false;
+        // Hashing can outlast a save, a rename or a newer draft.
+        if (state.buffer !== buffer || composing()) return flushDocumentDraft(state, options);
+        const snapshot = captureDraftSnapshot(state);
         snapshot.baseDigest = baseDigest;
         if (!options.force && state.draftLastSavedSnapshot && sameDraftSnapshot(state.draftLastSavedSnapshot, snapshot)) {
           return false;
@@ -17312,11 +17323,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           };
         }
         const rows = await recoveryStoreReadAll("drafts").catch(() => []);
-        if (!rows.length) return null;
         const kind = info.kind || "file";
         const matched = [];
+        // An open tab may create its first draft or switch targets during the copy.
+        const openId = info.openDoc && getDraftRecordId(info.openDoc.state);
+        if (openId) matched.push({ id: openId, ...info.openDoc });
         for (const row of rows) {
-          if (!row || row.tauriPath || !row.fileHandle) continue;
+          if (!row || row.id === openId || row.tauriPath || !row.fileHandle) continue;
           const sameRoot = !!(row.rootHandle && dirState.handle
             && await isSameBrowserHandle(row.rootHandle, dirState.handle));
           if (kind === "file") {
@@ -17350,6 +17363,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const isStale = () => clearGen !== draftClearGeneration
           || (typeof isKeepWorkEnabled === "function" && !isKeepWorkEnabled());
         const syncOpenSnapshot = (row) => {
+          const pending = pendingRecoveryDrafts.items.find(item => item.id === row.id);
+          if (pending) {
+            Object.assign(pending, row);
+            renderNotices();
+          }
           if (typeof documentStates === "undefined" || !documentStates || row.windowId !== windowInstanceId) return;
           const openState = documentStates.get(row.documentId);
           if (openState && openState.draftLastSavedSnapshot) {
@@ -17425,6 +17443,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             const row = byId.get(item.id);
             if (!row) continue;
             if (matches.kind === "file" && update.newHandle) {
+              if (item.state && item.state.handle !== update.newHandle) continue;
               const next = { ...row, fileHandle: update.newHandle, fileName: update.newName || row.fileName };
               if (item.sameRoot) {
                 next.rootHandle = dirState.handle;
@@ -17555,7 +17574,8 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (record.fileHandle) {
           for (const state of documentStates.values()) {
             if (!state || state.closed || !state.handle || state.handle.tauriPath) continue;
-            if (await isSameBrowserHandle(state.handle, record.fileHandle)) return state;
+            const handle = state.handle;
+            if (await isSameBrowserHandle(handle, record.fileHandle) && !state.closed && state.handle === handle) return state;
           }
         }
         return null;
@@ -17600,12 +17620,30 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           const bom = !!record.bom;
           const lineEnding = record.lineEnding === "crlf" || record.lineEnding === "cr" ? record.lineEnding : "lf";
 
-          const existing = await findOpenDocumentForStoredRecord(record);
+          const root = !isTauri && record.fileHandle && dirState.handle;
+          let resolvedPath = null;
+          let existing;
           let existingBufferMatchesDigest = false;
-          if (existing && !existing.closed && !existing.unsaved && existing.buffer instanceof ArrayBuffer
-              && record.baseDigest && record.baseDigest !== "unknown") {
-            const existingDigest = await hashFileBytes(existing.buffer).catch(() => "unknown");
-            existingBufferMatchesDigest = existingDigest === record.baseDigest;
+          // A tab can open, close or change targets while we resolve its folder or hash its buffer.
+          while (true) {
+            const nextId = nextDocumentId;
+            existing = await findOpenDocumentForStoredRecord(record);
+            if (existing && !existing.closed) {
+              if (existing.unsaved || !(existing.buffer instanceof ArrayBuffer)
+                  || !record.baseDigest || record.baseDigest === "unknown") break;
+              const { handle, buffer } = existing;
+              const digest = await hashFileBytes(buffer).catch(() => "unknown");
+              if (existing.closed || existing.handle !== handle) continue;
+              existingBufferMatchesDigest = existing.buffer === buffer && digest === record.baseDigest;
+              break;
+            }
+            if (root && record.rootHandle && await isSameBrowserHandle(record.rootHandle, root)) {
+              resolvedPath = record.entryPath || "";
+            } else if (root && typeof root.resolve === "function") {
+              const parts = await root.resolve(record.fileHandle).catch(() => null);
+              if (Array.isArray(parts) && parts.length) resolvedPath = parts.join("/");
+            }
+            if (nextId === nextDocumentId) break;
           }
           let restoredState = null;
 
@@ -17679,18 +17717,10 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                 directoryRootHandle = record.rootHandle || null;
                 directoryRootName = record.rootName || "";
                 directoryEntryPath = record.entryPath || "";
-                if (typeof dirState !== "undefined" && dirState.handle && typeof dirState.handle !== "string") {
-                  if (directoryRootHandle && await isSameBrowserHandle(directoryRootHandle, dirState.handle)) {
-                    directoryRootHandle = dirState.handle;
-                    directoryRootName = dirState.displayName || dirState.handle.name || directoryRootName;
-                  } else if (typeof dirState.handle.resolve === "function") {
-                    const resolved = await dirState.handle.resolve(handle).catch(() => null);
-                    if (Array.isArray(resolved) && resolved.length) {
-                      directoryRootHandle = dirState.handle;
-                      directoryRootName = dirState.displayName || dirState.handle.name || directoryRootName;
-                      directoryEntryPath = resolved.join("/");
-                    }
-                  }
+                if (resolvedPath !== null && dirState.handle === root) {
+                  directoryRootHandle = root;
+                  directoryRootName = dirState.displayName || root.name || directoryRootName;
+                  directoryEntryPath = resolvedPath;
                 }
               }
               baseDigest = handle ? (record.baseDigest || "unknown") : "";
@@ -17747,10 +17777,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
 
           // Try hydrating buffer/baselineText silently (never prompts for permission).
           if (restoredState.handle && !restoredState.buffer) {
-            const origBytes = await readOriginalFileSilently(restoredState.handle);
+            const handle = restoredState.handle;
+            const origBytes = await readOriginalFileSilently(handle);
             if (origBytes instanceof ArrayBuffer && !restoredState.closed) {
               const origDigest = await hashFileBytes(origBytes).catch(() => "unknown");
-              if (record.baseDigest && record.baseDigest !== "unknown" && origDigest === record.baseDigest) {
+              // A save or reload may already have installed a newer baseline.
+              if (!restoredState.closed && restoredState.handle === handle && !restoredState.buffer
+                  && origDigest !== "unknown" && origDigest === restoredState.baseDigest) {
                 restoredState.buffer = origBytes;
                 restoredState.baseDigest = "";
                 if (typeof decodeDiskBytesForState === "function") {
@@ -17765,9 +17798,9 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
             }
           }
 
-          // Persist a fresh draft for the current window BEFORE deleting the old crashed-window draft.
+          // Keep the old draft until its replacement or a clean save has succeeded.
           const wroteNewDraft = await flushDocumentDraft(restoredState, { force: true, ignoreComposing: true });
-          if (wroteNewDraft) {
+          if (wroteNewDraft || (restoredState.savedAt && !restoredState.unsaved)) {
             await queueDraftStoreWork(async () => {
               await recoveryStoreDelete("drafts", record.id).catch(() => {});
             }).catch(() => {});
@@ -18937,6 +18970,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               if (compareBuffer) {
                 changedElsewhere = !equalFileBytes(original, compareBuffer);
               } else if (target.baseDigest && target.baseDigest !== "unknown") {
+                const baseDigest = target.baseDigest; // Recovery may hydrate the buffer and clear this during hashing.
                 let currentDigest = "unknown";
                 try {
                   if (typeof hashFileBytes === "function") currentDigest = await hashFileBytes(original);
@@ -18944,7 +18978,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
                   currentDigest = "unknown";
                 }
                 if (currentDigest === "unknown") unknownBaseDigest = true;
-                else changedElsewhere = currentDigest !== target.baseDigest;
+                else changedElsewhere = currentDigest !== baseDigest;
               } else if (target.baseDigest === "unknown" || original.byteLength > 0) {
                 unknownBaseDigest = true;
               }
@@ -20815,13 +20849,13 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         if (btn) btn.scrollIntoView({ block: "nearest" });
       }
 
-      async function loadDirectoryEntry(entry) {
-        const activeAtStart = activeDocumentId;
-        const intentEpochAtStart = typeof userTabIntentEpoch === "number" ? userTabIntentEpoch : 0;
+      async function loadDirectoryEntry(entry, activeAtStart = activeDocumentId,
+          intentEpochAtStart = typeof userTabIntentEpoch === "number" ? userTabIntentEpoch : 0) {
         if (entry.tauriPath) {
           const entryName = entry.name || getPathFileName(entry.tauriPath);
           const rootPath = typeof dirState.handle === "string" ? dirState.handle : "";
           const state = await openDocumentTab({
+            directoryEntry: entry,
             activeAtStart,
             intentEpochAtStart,
             fileName: entryName,
@@ -20847,13 +20881,15 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           return state;
         }
         // BUG-LOAD-BINARY-WEB-001: binary 拒否時は entryPath / selection を更新しない（Tauri 分岐と揃える）。
-        const file = entry.fileHandle ? await entry.fileHandle.getFile() : entry.file;
+        const fileHandle = entry.fileHandle || null;
+        const file = fileHandle ? await fileHandle.getFile() : entry.file;
         if (!file) return;
         const state = await openDocumentTab({
+          directoryEntry: entry,
           activeAtStart,
           intentEpochAtStart,
           fileName: file.name,
-          fileHandle: entry.fileHandle || null,
+          fileHandle,
           viewModeKey: file,
           metadata: {
             directoryRootHandle: dirState.handle,
@@ -21456,7 +21492,11 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
         const target = children
           ? await copyDirectoryHandleToDirectory(source, targetParentHandle, entry.name, children)
           : await copyFileHandleToDirectory(source, targetParentHandle, entry.name, true);
+        await removeVerifiedMoveSource(entry.parentDirectoryHandle, targetParentHandle, { source, target, children });
+        return { handle: target };
+      }
 
+      async function removeVerifiedMoveSource(sourceParent, targetParent, root) {
         const conflict = new Error("Move interrupted. Check both locations.");
         async function compareContents([a, b]) {
           if (a.size !== b.size) throw conflict;
@@ -21483,7 +21523,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               if (count !== children.length) throw conflict;
             }
             for (const child of children) await check(source, target, child, remove);
-          } else {
+          } else if (!remove) {
             await compareContents(files);
           }
           if (remove) {
@@ -21497,17 +21537,17 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
               // Timestamps can be coarse. Compare the fresh snapshots after resolving both names.
               await compareContents(await readUnchanged());
               await verifyHandles();
-              await readUnchanged();
+              // A same-size edit can land during the last name lookup without
+              // changing the timestamp. Compare the bytes of that last read too.
+              await compareContents(await readUnchanged());
             }
             await parent.removeEntry(source.name);
           }
         }
 
         // Check the entire copy before removing anything, then recheck each recorded entry.
-        const root = { source, target, children };
-        await check(entry.parentDirectoryHandle, targetParentHandle, root, false);
-        await check(entry.parentDirectoryHandle, targetParentHandle, root, true);
-        return { handle: target };
+        await check(sourceParent, targetParent, root, false);
+        await check(sourceParent, targetParent, root, true);
       }
 
       async function fsCreateDirectory(parentEntry, name) {
@@ -21584,7 +21624,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           throw error;
         }
         try {
-          await writeFileHandleBytes(newHandle, oldFile);
+          await writeFileHandleBytes(newHandle, oldFile, new ArrayBuffer(0));
         } catch (err) {
           // Remove only the empty file this rename just created; the original stays.
           const created = await parentHandle.getFileHandle(newName).catch(() => null);
@@ -21593,7 +21633,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           }
           throw err;
         }
-        await parentHandle.removeEntry(entry.name);
+        await removeVerifiedMoveSource(parentHandle, parentHandle, { source: oldHandle, target: newHandle });
         return { handle: newHandle };
       }
 
@@ -21705,6 +21745,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           ? await collectStoredDraftMoveMatches({
               kind: entry.kind,
               oldHandle,
+              openDoc: movedMatches?.doc,
               oldDirHandle: entry.kind === "dir" ? entry.directoryHandle : null,
               oldDisplayPath,
             }).catch(() => null)
@@ -22138,7 +22179,7 @@ Get-FileHash .\\offline-md-editor-viewer-desktop-vX.X.X-win-x64-portable.zip -Al
           ? await collectStoredRecentMoveMatches({ kind: "file", oldHandle, oldDisplayPath }).catch(() => null)
           : null;
         const draftMoveMatches = (!isTauri && typeof collectStoredDraftMoveMatches === "function")
-          ? await collectStoredDraftMoveMatches({ kind: "file", oldHandle, oldDisplayPath }).catch(() => null)
+          ? await collectStoredDraftMoveMatches({ kind: "file", oldHandle, oldDisplayPath, openDoc: movedMatches?.doc }).catch(() => null)
           : null;
         const sessionMoveMatches = (!isTauri && typeof collectStoredSessionMoveMatches === "function")
           ? await collectStoredSessionMoveMatches({ kind: "file", oldHandle, oldDisplayPath }).catch(() => null)

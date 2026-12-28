@@ -268,6 +268,7 @@ function makeStreamOnlyFile(label) {
   return {
     label,
     size: 5,
+    slice: (start, end) => new Blob(["bytes"]).slice(start, end),
     async arrayBuffer() { throw new Error(`whole-file arrayBuffer() used for ${label}`); },
   };
 }
@@ -285,7 +286,7 @@ function makeRecordingFileHandle(name, writes, options = {}) {
         async abort() {},
       };
     },
-    async getFile() { return { size: options.size ?? 0 }; },
+    async getFile() { return writes.find(item => item.name === name)?.data ?? new Blob([]); },
     async isSameEntry(other) { return other === handle; },
   };
   return handle;
@@ -294,11 +295,13 @@ function makeRecordingFileHandle(name, writes, options = {}) {
 const copyContext = {
   console,
   isTauri: false,
+  MAX_FILE_BYTES: 64 * 1024 * 1024,
   resolveUniqueWebName: async (_parent, name) => name,
   getFileFromEntry: async (entry) => entry.file,
   readEntriesBatch: async () => [],
 };
 for (const name of [
+  "readSaveTarget", "equalFileBytes", "isSameBrowserHandle", "removeVerifiedMoveSource",
   "writeFileHandleBytes",
   "copyFileHandleToDirectory",
   "copyDirectoryContents",
@@ -338,6 +341,7 @@ function makeRenameParent(options = {}) {
       parent.created = makeRecordingFileHandle(name, parent.writes, options);
       return parent.created;
     }
+    if (parent.source?.name === name) return parent.source;
     if (parent.created && parent.created.name === name) return parent.created;
     throw { name: "NotFoundError" };
   };
@@ -348,9 +352,10 @@ function makeRenameParent(options = {}) {
 
 const renameSource = makeStreamOnlyFile("rename");
 const renameParent = makeRenameParent();
+renameParent.source = { name: "old.bin", async getFile() { return renameSource; } };
 await copyContext.fsRenameEntry({
   name: "old.bin",
-  fileHandle: { async getFile() { return renameSource; } },
+  fileHandle: renameParent.source,
   parentDirectoryHandle: renameParent,
 }, "new.bin");
 assert.equal(renameParent.writes.at(-1)?.data, renameSource, "rename streams the source File");
@@ -2400,7 +2405,7 @@ assert.match(
     "isMoveIntoInvalidTarget", "updateWebMovedNode", "updateActiveMovedEntry",
     "webDirectoryEntryExists", "resolveUniqueWebName", "copyFileHandleToDirectory",
     "copyDirectoryContents", "copyDirectoryHandleToDirectory",
-    "refreshMovedBrowserDocumentHandles", "fsRenameEntry", "fsMoveEntry",
+    "refreshMovedBrowserDocumentHandles", "removeVerifiedMoveSource", "fsRenameEntry", "fsMoveEntry",
     "renameDirectoryEntry", "moveDirectoryEntry",
   ]) {
     vm.runInContext(extractFunction(name), ctx);
@@ -2477,7 +2482,7 @@ assert.match(
   }
 
   // An edit can keep both size and timestamp while the final handles are being checked.
-  for (const changed of ["source", "destination"]) {
+  for (const [changed, when] of [["source", 3], ["destination", 3], ["source", 4], ["destination", 4]]) {
     const parent = makeBrowserFs();
     const target = parent.addDir("target");
     const note = parent.addFile("note", "old");
@@ -2485,7 +2490,7 @@ assert.match(
     const sameEntry = source.isSameEntry;
     let checks = 0;
     source.isSameEntry = async other => {
-      if (++checks === 3) {
+      if (++checks === when) {
         const edited = changed === "source" ? note : target.entries.get("note");
         edited.data = enc("new");
       }
@@ -2496,6 +2501,36 @@ assert.match(
     }, { directoryHandle: target.wrap() }), /Move interrupted/);
     assert.equal(dec(parent.entries.get("note").data), changed === "source" ? "new" : "old");
     assert.equal(dec(target.entries.get("note").data), changed === "destination" ? "new" : "old");
+  }
+
+  // A browser rename copies first. A same-length save to either name must survive.
+  for (const change of ["source", "destination", "before write", "late source", "late destination"]) {
+    const parent = makeBrowserFs();
+    const original = parent.addFile("old.md", "old");
+    const source = original.wrap();
+    const sameEntry = source.isSameEntry;
+    let checks = 0;
+    source.isSameEntry = async other => {
+      if (++checks === 4 && change.startsWith("late ")) {
+        const edited = change === "late source" ? original : parent.entries.get("new.md");
+        edited.data = enc("new");
+      }
+      return sameEntry(other);
+    };
+    const write = ctx.writeFileHandleBytes;
+    ctx.writeFileHandleBytes = async (...args) => {
+      const copy = parent.entries.get("new.md");
+      if (change === "before write") copy.data = enc("new");
+      await write(...args);
+      if (change === "source") original.data = enc("new");
+      if (change === "destination") copy.data = enc("new");
+    };
+    await assert.rejects(ctx.fsRenameEntry({
+      name: original.name, fileHandle: source, parentDirectoryHandle: parent.wrap(),
+    }, "new.md"), change === "before write" ? { code: "FILE_CHANGED" } : /Move interrupted/);
+    ctx.writeFileHandleBytes = write;
+    assert.equal(dec(parent.entries.get("old.md").data), change.endsWith("source") ? "new" : "old");
+    assert.equal(dec(parent.entries.get("new.md").data), change.endsWith("source") ? "old" : "new");
   }
 
   // 1. Rename a file whose tree handle differs from the open document's handle (e.g., after rescan).
@@ -4532,7 +4567,11 @@ assert.match(
         documentStates.set(s.id, s);
         return s;
       },
-      activateDocumentState: id => { ctx.activeDocumentId = id; },
+      activateDocumentState: id => {
+        ctx.activeDocumentId = id;
+        ctx.source.value = documentStates.get(id).text;
+        return true;
+      },
       closeDocumentState: id => {
         const s = documentStates.get(id);
         if (!s) return;
@@ -4580,6 +4619,7 @@ assert.match(
       const DRAFT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
       const DRAFT_LOCK_PREFIX = "offline-md-editor-window:";
       let draftClearGeneration = 0;
+      let pendingRecoveryDrafts = { items: [], locksSupported: true };
       let draftStoreQueue = Promise.resolve();
       let draftWriteFailureNoticed = false;
       const pendingDraftDeletePromises = new Set();
@@ -4876,7 +4916,7 @@ assert.match(
     const extendRecovery = (h) => {
       vm.runInContext(`
         const RECOVERY_NOTICE_MAX_ROWS = 5;
-        let pendingRecoveryDrafts = { items: [], locksSupported: true };
+        let nextDocumentId = 1;
         const restoringDraftIds = new Set();
         const EXTERNAL_CHECK_RETRY_MS = 1000;
         const EXTERNAL_WRITE_SETTLE_MS = 1000;
@@ -4884,6 +4924,7 @@ assert.match(
         let currentLang = "en";
       `, h.ctx);
       Object.assign(h.ctx, {
+        renderNotices: () => {},
         buildCopySuggestedName: name => name.replace(/(\.[^.]+)?$/, " (2)$1"),
         isPlainTextFileName: () => false,
         readFileStamp: async handle => handle._stamp || { exists: true, modified: 1000, size: (handle._disk?.byteLength || 0) },
@@ -4898,6 +4939,7 @@ assert.match(
         decodeDiskBytesForState: (_s, buf) => ({ text: new TextDecoder().decode(buf) }),
       });
       for (const name of [
+        "createDocumentState", "getNextUnusedUntitledNumber", "addDocumentState", "findDocumentForIdentity",
         "formatDraftTimestamp", "formatDraftExpiryDate", "getDraftDisplayName",
         "loadRecoverableDrafts", "findOpenDocumentForStoredRecord", "readOriginalFileSilently",
         "restoreRecoveryDraft", "discardRecoveryDraft", "renderRecoveryDraftsNotice",
@@ -5089,6 +5131,198 @@ assert.match(
     const dNew = hNoLock.makeDoc("doc-new", { text: "1234567890", unsaved: true });
     assert.equal(await hNoLock.ctx.flushDocumentDraft(dNew), false, "refuses to evict non-expired other-window draft when locks unsupported");
     assert.ok(hNoLock.stores.get("drafts").has("other-live:doc-x"), "other live window draft survives when locks unsupported");
+
+    // A rename while the recovery notice is visible must retarget its Restore action too.
+    for (const isTauri of [false, true]) {
+      const { ctx, notices } = extendRecovery(makeDraftHarness({ isTauri }));
+      const oldHandle = { name: "old.md" }, newHandle = { name: "new.md" };
+      const oldTauriPath = "fixture/old.md", newTauriPath = "fixture/new.md";
+      await ctx.recoveryStorePut("drafts", {
+        id: "prior:1", windowId: "prior", updatedAt: ctx.Date.now(), fileName: oldHandle.name, text: "draft",
+        ...(isTauri ? { tauriPath: oldTauriPath } : { fileHandle: oldHandle }),
+      });
+      const pending = await ctx.checkStartupRecoveryDrafts();
+      const matches = await ctx.collectStoredDraftMoveMatches({ kind: "file", oldHandle, oldTauriPath });
+      await ctx.applyStoredDraftMoveMatches(matches, { newHandle, newTauriPath, newName: newHandle.name });
+      assert.ok(notices.at(-1).rows[0].text().includes("new.md"));
+      const doc = await ctx.restoreRecoveryDraft(pending.items[0]);
+      assert.equal(isTauri ? doc.handle.tauriPath : doc.handle, isTauri ? newTauriPath : newHandle);
+    }
+
+    // A tab can finish opening while the restored file's folder is being resolved.
+    for (const unsaved of [false, true]) {
+      const { ctx } = extendRecovery(makeDraftHarness());
+      const started = Promise.withResolvers(), folder = Promise.withResolvers();
+      ctx.dirState.handle = { resolve() { started.resolve(); return folder.promise; } };
+      const restoring = ctx.restoreRecoveryDraft({ id: "prior:2", fileHandle: fh, fileName: fh.name, text: "draft" });
+      await started.promise;
+      const opened = ctx.addDocumentState({ name: fh.name, handle: fh, text: "live", unsaved });
+      folder.resolve([fh.name]);
+      const doc = await restoring;
+      assert.equal(doc.handle, unsaved ? null : fh);
+      assert.equal(doc.text, "draft");
+      assert.equal(opened.text, unsaved ? "live" : "draft");
+    }
+
+    // Recovery can finish reading the original during a save comparison or after the write.
+    for (const timing of ["during", "after"]) {
+      const { ctx, stores } = extendRecovery(makeDraftHarness());
+      const started = Promise.withResolvers(), read = Promise.withResolvers();
+      ctx.readOriginalFileSilently = () => { started.resolve(); return read.promise; };
+      const record = { id: "prior:3", fileHandle: { ...fh, _disk: origBytes }, baseDigest: origDigest, text: "saved" };
+      await ctx.recoveryStorePut("drafts", record);
+      const restoring = ctx.restoreRecoveryDraft(record);
+      await started.promise;
+      assert.equal(ctx.source.value, record.text);
+      if (timing === "during") {
+        const hash = ctx.hashFileBytes;
+        ctx.hashFileBytes = async bytes => {
+          ctx.hashFileBytes = hash;
+          read.resolve(origBytes);
+          await restoring;
+          return hash(bytes);
+        };
+      }
+      assert.equal(await ctx.runSave(), true);
+      if (timing === "after") read.resolve(origBytes);
+      const doc = await restoring;
+      assert.equal(doc.baselineText, record.text);
+      assert.equal(stores.get("drafts").has(record.id), false);
+      ctx.source.value += "!";
+      ctx.setDirtyState(true);
+      assert.equal(await ctx.runSave(), true);
+    }
+
+    // A reload during digest comparison must not authorize overwriting the new bytes.
+    {
+      const { ctx, makeDoc } = extendRecovery(makeDraftHarness());
+      const doc = makeDoc("doc-1", { buffer: origBytes });
+      const hash = ctx.hashFileBytes;
+      ctx.hashFileBytes = async bytes => {
+        ctx.hashFileBytes = hash;
+        doc.buffer = doc.handle._disk = new TextEncoder().encode("external").buffer;
+        return hash(bytes);
+      };
+      await ctx.restoreRecoveryDraft({ id: "prior:4", fileHandle: doc.handle, baseDigest: origDigest, text: "draft" });
+      assert.equal(ctx.source.value, "draft");
+      await assert.rejects(ctx.saveFile(), { code: "FILE_CHANGED" });
+      assert.equal(new TextDecoder().decode(doc.handle._disk), "external");
+    }
+
+    // The old digest can finish last, after both a rename and a more recent backup.
+    for (const composing of [false, true]) {
+      const { ctx, makeDoc, stores } = makeDraftHarness();
+      const doc = makeDoc("doc-1", { unsaved: true });
+      const hash = ctx.hashFileBytes, pending = Promise.withResolvers();
+      ctx.hashFileBytes = () => pending.promise;
+      ctx.source.value = "first";
+      const first = ctx.flushDocumentDraft(doc);
+      ctx.hashFileBytes = hash;
+      doc.name = "new.md";
+      doc.handle = { name: doc.name };
+      ctx.source.value = "later";
+      await ctx.flushDocumentDraft(doc);
+      if (composing) {
+        ctx.sourceIsComposing = true;
+        ctx.source.value = "unfinished";
+      }
+      pending.resolve(await hash(doc.buffer));
+      await first;
+      const saved = stores.get("drafts").get(ctx.getDraftRecordId(doc));
+      assert.equal(await saved.body.text(), "later");
+      assert.equal(saved.fileHandle, doc.handle);
+    }
+
+    // Save As can finish while the browser compares the old handle.
+    for (const action of ["open", "restore"]) {
+      const { ctx, makeDoc } = extendRecovery(makeDraftHarness());
+      const doc = makeDoc("doc-1");
+      doc.handle.isSameEntry = async () => {
+        doc.handle = { name: "other.md" };
+        return true;
+      };
+      if (action === "open") {
+        assert.equal(await ctx.findDocumentForIdentity({ fileHandle: fh }), null);
+      } else {
+        const restored = await ctx.restoreRecoveryDraft({ id: "prior:5", fileHandle: fh, text: "draft" });
+        assert.equal(restored.handle, fh);
+        assert.equal(doc.text, "orig");
+      }
+    }
+
+    // Reopening or saving under another name invalidates the tab found before hashing.
+    for (const action of ["reopen", "saveAs"]) {
+      const { ctx, makeDoc } = extendRecovery(makeDraftHarness());
+      const doc = makeDoc("doc-1", { handle: fh, buffer: origBytes });
+      const hash = ctx.hashFileBytes;
+      ctx.hashFileBytes = async bytes => {
+        ctx.hashFileBytes = hash;
+        if (action === "reopen") {
+          ctx.closeDocumentState(doc.id);
+          ctx.addDocumentState({ name: fh.name, handle: fh, unsaved: true, text: "live" });
+        } else {
+          doc.handle = { name: "other.md" };
+        }
+        return hash(bytes);
+      };
+      const restored = await ctx.restoreRecoveryDraft({ id: "prior:6", fileHandle: fh, baseDigest: origDigest, text: "draft" });
+      assert.equal(restored.handle, action === "reopen" ? null : fh);
+      assert.equal(restored.text, "draft");
+    }
+
+    // An old read finishing after a tree rename must reuse the tab opened under the new name.
+    for (const isTauri of [false, true]) {
+      const { ctx, documentStates } = extendRecovery(makeDraftHarness({ isTauri }));
+      const entryFor = name => ({ name, path: name, ...(isTauri
+        ? { tauriPath: "fixture/" + name }
+        : { fileHandle: { name, getFile: async () => ({ name }) } }) });
+      const entry = entryFor("old.md");
+      const started = Promise.withResolvers(), read = Promise.withResolvers();
+      const load = () => { started.resolve(); return read.promise; };
+      ctx.dirState.selectedPaths = new Set();
+      Object.assign(ctx, {
+        beginDirectoryStartupIntent() {}, updateActiveSelection() {}, getPathFileName: path => path.split("/").pop(),
+        readMarkdownFile: load, readTauriMarkdownFile: load, getLoadedStatus: () => "",
+        isBinaryBuffer: () => false, detectLineEnding: () => "lf", getFileViewMode: () => "markdown",
+      });
+      for (const name of ["loadDirectoryEntry", "openDocumentTab", "getTauriFileHandle",
+        "applyLoadedContent", "updateDocumentDirectoryMetadata"]) vm.runInContext(extractFunction(name), ctx);
+      const opening = ctx.loadDirectoryEntry(entry);
+      await started.promise;
+      Object.assign(entry, entryFor("new.md"));
+      const handle = isTauri ? ctx.getTauriFileHandle(entry.tauriPath) : entry.fileHandle;
+      const live = ctx.addDocumentState({ name: entry.name, handle, text: "edited", unsaved: true });
+      ctx.activateDocumentState(live.id);
+      read.resolve({ text: "old", buffer: origBytes });
+      assert.equal(await opening, live);
+      assert.equal(documentStates.size, 1);
+      assert.equal(ctx.source.value, "edited");
+    }
+
+    // The first backup can appear during a rename, or Save As can replace a previous one.
+    for (const saveAs of [false, true]) {
+      const { ctx, makeDoc, stores } = makeDraftHarness();
+      const doc = makeDoc("doc-1", { unsaved: true });
+      ctx.source.value = "first";
+      if (saveAs) await ctx.flushDocumentDraft(doc);
+      const matches = await ctx.collectStoredDraftMoveMatches({
+        kind: "file", oldHandle: doc.handle, openDoc: { state: doc, sameRoot: false },
+      });
+      if (saveAs) {
+        const handle = { name: "other.md", requestPermission: async () => "granted" };
+        ctx.ensureWritableHandle = async () => ({ handle, existing: false });
+        assert.equal(await ctx.runSave({ forcePick: true }), true);
+        ctx.setDirtyState(true);
+      }
+      ctx.source.value = "second";
+      await ctx.flushDocumentDraft(doc);
+      const newHandle = { name: "renamed.md" };
+      if (!saveAs) doc.handle = newHandle;
+      await ctx.applyStoredDraftMoveMatches(matches, { newHandle, newName: newHandle.name });
+      const saved = stores.get("drafts").get(ctx.getDraftRecordId(doc));
+      assert.equal(saved.fileHandle, doc.handle);
+      assert.equal(await saved.body.text(), "second");
+    }
   }
 }
 
